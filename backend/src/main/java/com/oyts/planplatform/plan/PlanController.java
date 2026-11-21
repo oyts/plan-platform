@@ -158,8 +158,11 @@ public class PlanController {
     }
 
     @PostMapping("/tasks/{taskId}/complete")
-    PlanDtos.ProgressResponse complete(@AuthenticationPrincipal Jwt jwt, @PathVariable String taskId, @Valid @RequestBody PlanDtos.CompleteRequest request) {
-        return service.complete(jwt.getSubject(), taskId, request);
+    PlanDtos.ProgressResponse complete(@AuthenticationPrincipal Jwt jwt, @PathVariable String taskId, @Valid @RequestBody PlanDtos.CompleteRequest request,
+            @RequestParam(defaultValue = "false") boolean keepPlacement,
+            @RequestParam(defaultValue = "false") boolean useAcceptanceResult,
+            @RequestParam(required = false) Long taskVersion) {
+        return service.complete(jwt.getSubject(), taskId, request, keepPlacement, useAcceptanceResult, taskVersion);
     }
 
     @PostMapping("/tasks/{taskId}/manual-time")
@@ -175,8 +178,9 @@ public class PlanController {
     @GetMapping("/tasks/carryover")
     List<PlanDtos.TaskResponse> carryover(@AuthenticationPrincipal Jwt jwt,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return service.carryover(jwt.getSubject(), from, to);
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "false") boolean includePlaced) {
+        return service.carryover(jwt.getSubject(), from, to, includePlaced);
     }
 
     @GetMapping("/dashboard/today")

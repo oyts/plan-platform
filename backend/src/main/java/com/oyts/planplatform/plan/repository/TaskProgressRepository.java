@@ -14,4 +14,6 @@ public interface TaskProgressRepository extends JpaRepository<TaskProgress, Stri
     List<TaskProgress> findByTaskPlanOwnerId(String ownerId);
     @EntityGraph(attributePaths={"task","task.plan","task.tag"})
     List<TaskProgress> findTop501ByTaskPlanOwnerIdAndTaskDeletedAtIsNullAndStatusAndDeferToBetweenOrderByDeferToAscTaskSortOrderAsc(String ownerId,String status,java.time.LocalDate from,java.time.LocalDate to);
+    @EntityGraph(attributePaths={"task","task.plan","task.tag"})
+    List<TaskProgress> findTop501ByTaskPlanOwnerIdAndTaskPlanArchivedFalseAndTaskPlanDeletedAtIsNullAndTaskDeletedAtIsNullAndDeferToBetweenOrderByDeferToAscTaskSortOrderAsc(String ownerId,java.time.LocalDate from,java.time.LocalDate to);
 }

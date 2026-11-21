@@ -1,0 +1,124 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, useId } from 'vue';
+import { localDate, shiftDate } from '@/todos';
+import { scheduleWeek, validScheduleDate } from '@/scheduleWindow';
+
+const props=defineProps<{modelValue:string; min:string; disabled?:boolean}>();
+const emit=defineEmits<{'update:modelValue':[date:string]}>();
+const id=useId(), calendar=ref<HTMLDialogElement>(), trigger=ref<HTMLButtonElement>();
+const active=ref(localDate()), isOpen=ref(false);
+const month=computed(()=>active.value.slice(0,7));
+const weekDays=['一','二','三','四','五','六','日'];
+const weeks=computed(()=>{
+  const first=scheduleWeek(month.value+'-01').from;
+  return Array.from({length:6},(_,i)=>Array.from({length:7},(_,j)=>shiftDate(first,i*7+j)));
+});
+const title=computed(()=>`${month.value.slice(0,4)} 年 ${Number(month.value.slice(5))} 月`);
+const minMonth=computed(()=>props.min.slice(0,7));
+const titleOf=(date:string)=>date.replace(/^(\d{4})-(\d\d)-(\d\d)$/,'$1 年 $2 月 $3 日');
+function activate(next:string) {
+  if(!validScheduleDate(next))return;
+  active.value=next<props.min?props.min:next;
+  void nextTick(()=>calendar.value?.querySelector<HTMLButtonElement>(`[data-day="${active.value}"]`)?.focus({preventScroll:true}));
+}
+function open(){
+  if(props.disabled)return;
+  const chosen=validScheduleDate(props.modelValue)?props.modelValue:localDate();
+  isOpen.value=true;
+  calendar.value?.showModal();
+  activate(chosen);
+}
+function close(){
+  calendar.value?.close();
+  isOpen.value=false;
+  trigger.value?.focus({preventScroll:true});
+}
+function pick(date:string){
+  if(date&&(!validScheduleDate(date)||date<props.min))return;
+  emit('update:modelValue',date); close();
+}
+function moveMonths(offset:number, focus=true) {
+  const date=new Date(month.value+'-01T12:00:00Z');
+  date.setUTCMonth(date.getUTCMonth()+offset);
+  const nextMonth=date.toISOString().slice(0,7);
+  if(nextMonth<minMonth.value || date.getUTCFullYear()>9999)return;
+  date.setUTCMonth(date.getUTCMonth()+1,0);
+  const day=String(Math.min(Number(active.value.slice(8)),date.getUTCDate())).padStart(2,'0');
+  const next=nextMonth+'-'+day;
+  if(focus)activate(next);
+  else active.value=next<props.min?props.min:next;
+}
+function gridKey(event:KeyboardEvent){
+  let next:string|undefined;
+  switch(event.key){
+    case 'ArrowLeft':next=shiftDate(active.value,-1);break;
+    case 'ArrowRight':next=shiftDate(active.value,1);break;
+    case 'ArrowUp':next=shiftDate(active.value,-7);break;
+    case 'ArrowDown':next=shiftDate(active.value,7);break;
+    case 'Home':next=scheduleWeek(active.value).from;break;
+    case 'End':next=scheduleWeek(active.value).to;break;
+    case 'PageUp':event.preventDefault();moveMonths(event.shiftKey?-12:-1);return;
+    case 'PageDown':event.preventDefault();moveMonths(event.shiftKey?12:1);return;
+    default:return;
+  }
+  event.preventDefault();activate(next);
+}
+</script>
+
+<template>
+  <div class="schedule-date-control">
+    <span :id="`${id}-label`" class="calendar-label">补做日期</span>
+    <button ref="trigger" type="button" class="calendar-trigger" :aria-labelledby="`${id}-label ${id}-value`" aria-haspopup="dialog"
+      :aria-expanded="isOpen" :aria-controls="`${id}-calendar`" :disabled="disabled" @click="open" @keydown.down.prevent="open">
+      <span :id="`${id}-value`">{{ modelValue || '请选择日期' }}</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16m-11 4h.01m4 0h.01m-4 3h.01"/></svg>
+    </button>
+    <dialog :id="`${id}-calendar`" ref="calendar" class="schedule-calendar" :aria-labelledby="`${id}-heading`" @cancel.prevent="close" @click.self="close">
+      <section>
+        <header>
+          <h2 :id="`${id}-heading`">选择补做日期</h2>
+          <p>不能早于原计划日期 {{ min }}。</p>
+        </header>
+        <div class="picker-month">
+          <button type="button" class="btn arrow" aria-label="上个月" :disabled="month<=minMonth" @click="moveMonths(-1,false)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4"/></svg></button>
+          <strong :id="`${id}-month`" aria-live="polite">{{ title }}</strong>
+          <button type="button" class="btn arrow" aria-label="下个月" @click="moveMonths(1,false)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button>
+        </div>
+        <table role="grid" :aria-labelledby="`${id}-month`" @keydown="gridKey">
+          <thead><tr><th v-for="day in weekDays" :key="day" scope="col" :abbr="'星期'+day">{{ day }}</th></tr></thead>
+          <tbody><tr v-for="week in weeks" :key="week[0]">
+            <td v-for="date in week" :key="date" :aria-selected="date===modelValue">
+              <button type="button" class="calendar-day" :class="{ outside:!date.startsWith(month), chosen:date===modelValue }" :data-day="date"
+                :aria-label="titleOf(date)" :aria-current="date===localDate()?'date':undefined" :tabindex="date===active?0:-1"
+                :disabled="date<min" @click="pick(date)">{{ Number(date.slice(8)) }}</button>
+            </td>
+          </tr></tbody>
+        </table>
+        <footer><button type="button" class="btn" :disabled="!modelValue" @click="pick('')">清除选择</button><button type="button" class="btn" :disabled="localDate()<min" @click="pick(localDate())">今天</button><button type="button" class="btn" @click="close">取消</button></footer>
+      </section>
+    </dialog>
+  </div>
+</template>
+
+<style scoped>
+.calendar-label { display:block; margin-bottom:6px; color:var(--muted); font-size:.8rem; font-weight:650; }
+.calendar-trigger { display:flex; justify-content:space-between; gap:8px; align-items:center; width:100%; min-height:42px; padding:8px 11px; border:1px solid var(--line-strong); border-radius:7px; background:#fff; color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; text-align:left; cursor:pointer; }
+svg { width:16px; fill:none; stroke:#002fa7; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.schedule-calendar { width:min(calc(100vw - 32px),345px); max-height:calc(100dvh - 32px); padding:0; color:var(--ink); border:1px solid var(--line-strong); border-radius:10px; background:#fff; }
+.schedule-calendar::backdrop { background:#15203836; }
+.schedule-calendar section { padding:16px; }
+.schedule-calendar header h2 { margin:0 0 6px; font-size:1.05rem; }
+.schedule-calendar header p { margin:0 0 12px; color:var(--muted); font-size:.78rem; }
+.picker-month { display:flex; align-items:center; justify-content:space-between; margin-bottom:7px; }
+.picker-month .arrow { display:grid; place-items:center; min-width:34px; min-height:34px; padding:5px; }
+.schedule-calendar table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:center; font-variant-numeric:tabular-nums; }
+.schedule-calendar th { color:var(--muted); font-size:.78rem; font-weight:600; padding:5px 0; }
+.schedule-calendar td { padding:2px; }
+.calendar-day { display:grid; place-items:center; width:100%; min-height:33px; padding:0; border:1px solid transparent; border-radius:5px; background:#fff; color:var(--ink); cursor:pointer; }
+.calendar-day:not(:disabled):hover { background:#edf2fc; }
+.calendar-day[aria-current=date] { border-color:#a7bae2; }
+.calendar-day.chosen,.calendar-day.chosen:not(:disabled):hover { background:#002fa7; color:white; font-weight:700; }
+.calendar-day.outside:not(.chosen) { color:var(--muted); }
+.calendar-day:disabled { opacity:.43; cursor:not-allowed; }
+.schedule-calendar footer { margin-top:12px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; }
+</style>

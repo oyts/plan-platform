@@ -3,10 +3,10 @@ import { computed, onMounted, ref, watch } from 'vue';
 import { api, apiMessage } from '@/api/client';
 import type { PageResponse, Plan, Tag, Task, TimeEntry, TrashItem } from '@/types';
 import { downloadFile } from '@/download';
+import { formatLedgerSeconds as duration } from '@/scheduleWindow';
 const props = defineProps<{ routeOnly?: boolean }>();
 
 function shift(days: number) { const date = new Date(); date.setDate(date.getDate() + days); return date.toLocaleDateString('sv-SE'); }
-function duration(seconds: number) { const h = Math.floor(seconds / 3600); const m = Math.floor(seconds % 3600 / 60); const s = seconds % 60; return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; }
 const from = ref(shift(-29)); const to = ref(shift(0)); const page = ref(0); const size = ref(20); const ledger = ref<PageResponse<TimeEntry> | null>(null); const trash = ref<TrashItem[]>([]); const plans = ref<Plan[]>([]); const tags = ref<Tag[]>([]); const tasks = ref<Task[]>([]); const planId = ref(''); const tagId = ref(''); const taskId = ref(''); const source = ref(''); const error = ref(''); const busy = ref(false);
 function filterParams() { return { from: from.value, to: to.value, page: page.value, size: size.value, planId: planId.value || undefined, tagId: tagId.value || undefined, taskId: taskId.value || undefined, source: source.value || undefined }; }
 async function loadLedger() { if (props.routeOnly) return; try { ledger.value = (await api.get<PageResponse<TimeEntry>>('/time-entries', { params: filterParams() })).data; } catch (exception) { error.value = apiMessage(exception); } }

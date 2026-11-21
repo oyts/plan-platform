@@ -14,6 +14,7 @@ import ReflectionGuide from '@/components/ReflectionGuide.vue';
 import OperationsNotice from '@/components/OperationsNotice.vue';
 import DesktopNavigation from '@/components/DesktopNavigation.vue';
 import { serverScope } from '@/api/client';
+import { bindUiPreference } from '@/uiPreferences';
 import { resetLearning } from '@/learning';
 import { workspace, bindWorkspaceContext, resetWorkspaceContext } from '@/workspace';
 import { workspaceHome } from '@/workspaceModel';
@@ -22,6 +23,7 @@ import { isNativeClient } from '@/desktop';
 const auth = useAuthStore(); const router = useRouter();
 const productPage = computed(() => router.currentRoute.value.meta.landing || (router.currentRoute.value.path === '/' && !auth.user));
 const adminPage = computed(()=>router.currentRoute.value.meta.admin===true);
+watch(() => [auth.user?.id, serverScope()] as const, ([id, scope]) => bindUiPreference(scope, id ?? null), { immediate: true });
 watch(() => auth.user?.id, id => { if (id) bindWorkspaceContext(); else { resetWorkspaceContext(); resetLearning(); } }, { immediate: true });
 const queueNotice = ref('');
 const reconnecting = ref(false); const pageRevision = ref(0);
@@ -47,7 +49,7 @@ onMounted(() => { window.addEventListener('plan-platform:offline-queued', showQu
 onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', showQueueNotice); window.removeEventListener('plan-platform:session-invalidated', invalidated); window.removeEventListener('online', checkUpdates);document.removeEventListener('visibilitychange',checkUpdates);window.removeEventListener('focus',checkUpdates); window.clearTimeout(noticeTimer); window.clearInterval(updateTimer); });
 </script>
 <template>
-  <div class="app-shell">
+  <div class="app-shell" :class="{ 'workspace-shell': auth.user && !productPage && !adminPage }">
     <a class="skip-content" href="#main-content" @click.prevent="focusMain">跳到主要内容</a>
     <header v-if="auth.user && !productPage && !adminPage" class="site-header">
       <router-link class="brand" :to="workspaceHome(workspace.mode)"><strong>计划舱</strong><span>{{ workspace.mode === 'plan' ? '按时间安排任务' : workspace.mode === 'route' ? '按路径推进目标' : '随手记，逐项完成' }}</span></router-link>

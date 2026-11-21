@@ -45,14 +45,15 @@ public class TaskProgress extends BaseEntity {
         startedAt = null;
         return added;
     }
-    public void complete(String note, String acceptanceJson, Instant now) {
+    public void recordCompletion(String note, String acceptanceJson, Instant now, boolean keepPlacement, boolean partial) {
         everStarted=true;
         if (Status.RUNNING.name().equals(status)) pause(now);
-        status = Status.COMPLETED.name();
+        status = (partial ? Status.PARTIAL : Status.COMPLETED).name();
         this.note = note == null ? "" : note.trim();
         this.acceptanceJson = acceptanceJson;
-        this.completedAt = now;
-        this.deferTo = null;
+        this.completedAt = partial ? null : now;
+        if (partial) this.skipReason = "";
+        if (!keepPlacement) this.deferTo = null;
     }
     public void update(Status status, String note, String acceptanceJson, LocalDate deferTo, String skipReason) {
         if (status == Status.RUNNING || status == Status.PAUSED || status == Status.PARTIAL || status == Status.COMPLETED) everStarted=true;

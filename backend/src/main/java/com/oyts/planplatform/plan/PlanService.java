@@ -28,6 +28,7 @@ import com.oyts.planplatform.plan.repository.TaskTemplateRepository;
 import com.oyts.planplatform.plan.repository.TaskProgressRepository;
 import com.oyts.planplatform.plan.repository.TimeEntryRepository;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -335,17 +336,36 @@ public class PlanService {
     }
 
     @Transactional
-    public PlanDtos.ProgressResponse complete(String userId, String taskId, PlanDtos.CompleteRequest request) {
-        ownedTask(userId, taskId);
+    public PlanDtos.ProgressResponse complete(String userId, String taskId, PlanDtos.CompleteRequest request,
+                                               boolean keepPlacement, boolean useAcceptanceResult, Long taskVersion) {
+        PlanTask task = ownedTask(userId, taskId);
         TaskProgress current = progressFor(taskId);
+        if (useAcceptanceResult && (taskVersion == null || request.version() == null)) {
+            throw new IllegalArgumentException("保存验收结果需要任务和进度版本，请刷新后重试。");
+        }
         checkVersion(current.getVersion(), request.version());
+        boolean partial = false;
+        if (useAcceptanceResult) {
+            // The checklist may be edited independently from task progress.
+            entityManager.lock(task, LockModeType.OPTIMISTIC);
+            checkVersion(task.getVersion(), taskVersion);
+            List<String> criteria = read(task.getAcceptanceJson(), STRING_LIST);
+            List<Boolean> checks = request.acceptanceChecks();
+            if (checks == null || checks.size() != criteria.size() || checks.stream().anyMatch(java.util.Objects::isNull)) {
+                throw new IllegalArgumentException("验收结果与当前任务清单不一致，请刷新后重试。");
+            }
+            partial = checks.contains(false);
+            if (partial && current.getStatus() == TaskProgress.Status.COMPLETED) {
+                throw new ConflictException("任务已完成，不能改记为部分完成。");
+            }
+        }
         Instant started = current.getStartedAt();
         Instant ended = Instant.now();
         if (started != null) {
             long seconds = Math.max(0, java.time.Duration.between(started, ended).getSeconds());
             if (seconds > 0) timeEntries.save(new TimeEntry(current, started, ended, seconds, "TIMER"));
         }
-        current.complete(request.note(), json(request.acceptanceChecks()), ended);
+        current.recordCompletion(request.note(), json(request.acceptanceChecks()), ended, keepPlacement || partial, partial);
         flushAndRefresh(current);
         return toProgress(current);
     }
@@ -380,9 +400,11 @@ public class PlanService {
 
     /** Returns only tasks explicitly scheduled for catch-up in the requested date rail. */
     @Transactional(readOnly = true)
-    public List<PlanDtos.TaskResponse> carryover(String userId, LocalDate from, LocalDate to) {
+    public List<PlanDtos.TaskResponse> carryover(String userId, LocalDate from, LocalDate to, boolean includePlaced) {
         validateRange(from, to);
-        var rows=progress.findTop501ByTaskPlanOwnerIdAndTaskDeletedAtIsNullAndStatusAndDeferToBetweenOrderByDeferToAscTaskSortOrderAsc(userId,TaskProgress.Status.DEFERRED.name(),from,to);
+        var rows = includePlaced
+            ? progress.findTop501ByTaskPlanOwnerIdAndTaskPlanArchivedFalseAndTaskPlanDeletedAtIsNullAndTaskDeletedAtIsNullAndDeferToBetweenOrderByDeferToAscTaskSortOrderAsc(userId,from,to)
+            : progress.findTop501ByTaskPlanOwnerIdAndTaskDeletedAtIsNullAndStatusAndDeferToBetweenOrderByDeferToAscTaskSortOrderAsc(userId,TaskProgress.Status.DEFERRED.name(),from,to);
         if(rows.size()>500)throw new IllegalArgumentException("此范围的延期任务超过 500 项，请缩小日期范围；不会静默截断。");
         return rows.stream()
             .sorted(java.util.Comparator.comparing(TaskProgress::getDeferTo)
