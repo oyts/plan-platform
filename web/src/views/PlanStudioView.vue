@@ -42,9 +42,12 @@ const visibleMilestones=computed(()=>milestones.value.slice(milestonePage.value*
 watch(milestonePages,count=>{milestonePage.value=Math.min(milestonePage.value,count-1);});
 const stopFrom = reactive<Record<string, string>>({});
 const batchPage=ref(0),BATCH_PAGE=4;
+const activeBatch=ref('');
 const batchPages=computed(()=>Math.max(1,Math.ceil(recurrences.value.length/BATCH_PAGE)));
 const visibleBatches=computed(()=>recurrences.value.slice(batchPage.value*BATCH_PAGE,(batchPage.value+1)*BATCH_PAGE));
 watch(batchPages,count=>{batchPage.value=Math.min(batchPage.value,count-1);});
+watch(batchPage,()=>{activeBatch.value='';});
+function toggleBatch(id:string){activeBatch.value=activeBatch.value===id?'':id;}
 const selectedTemplate = computed(() => templates.value.find(item => item.id === instantiate.templateId) ?? null);
 const sheet=ref<'template'|'milestone'|null>(null),sheetBusy=ref(false),sheetError=ref(''),activity=ref('');
 const confirmAction=ref<{title:string;message:string;action:string;run:()=>Promise<void>}|null>(null),confirmBusy=ref(false),confirmError=ref('');
@@ -224,7 +227,6 @@ onMounted(() => {void load();if(desk.value)void api.get<Task[]>(`/plans/${planId
         </div>
         <p v-else-if="!loading&&!loadError" class="empty">{{ templates.length?'没有匹配的模板。':'保存常用动作后，可快速创建单次或重复任务。' }}</p>
       </section>
-      <div class="pc-studio-right">
       <section class="studio-section instance-panel" aria-labelledby="pc-instance">
         <header class="section-title"><div><h2 id="pc-instance">创建任务实例</h2><p class="helper-text">按模板安排实例，创建后可独立编辑和完成。</p></div></header>
         <form class="pc-plan-fields pc-instance-fields" @submit.prevent="createFromTemplate">
@@ -236,17 +238,33 @@ onMounted(() => {void load();if(desk.value)void api.get<Task[]>(`/plans/${planId
           <div class="pc-plan-actions"><button class="btn primary" :disabled="!selectedTemplate||!plan||!!activity">{{ activity==='instance'?'创建中…':instantiate.mode==='ONCE'?'创建任务':'创建重复任务' }}</button></div>
         </form>
       </section>
-        <section class="studio-section pc-batches" aria-labelledby="pc-batches">
-          <header class="pc-batch-heading"><div><h2 id="pc-batches">重复任务批次</h2><span>{{ recurrences.length }} 批</span></div><p>从指定日期起跳过未完成的实例，保留历史记录。</p></header>
-          <article v-for="batch in visibleBatches" :key="batch.recurrenceId" class="pc-template-row pc-batch-row">
-            <div><strong>{{ batch.title }}</strong><small>{{ batch.firstDate }} 至 {{ batch.lastDate }} · {{ batch.completedCount }}/{{ batch.taskCount }} 已完成 · {{ batch.openCount }} 未完成</small><small>{{ batch.category }}</small></div>
-            <div class="pc-stop-actions"><ScheduleDatePicker v-model="stopFrom[batch.recurrenceId]" label="停止自" :min="batch.firstDate" :max="batch.lastDate" required/><button class="btn danger" type="button" :disabled="!batch.openCount||loading" @click="stopBatch(batch)">停止未来任务</button></div>
-          </article>
-          <p v-if="!recurrences.length&&!loading&&!loadError" class="empty">还没有重复任务批次。</p>
-          <div v-if="batchPages>1" class="pagination-bar" aria-label="批次分页"><span>第 {{ batchPage+1 }} / {{ batchPages }} 页</span><div class="pc-plan-actions"><button class="btn" type="button" :disabled="!batchPage" @click="batchPage--">上一页</button><button class="btn" type="button" :disabled="batchPage+1>=batchPages" @click="batchPage++">下一页</button></div></div>
-        </section>
-      </div>
     </div>
+    <section class="studio-section pc-batches" aria-labelledby="pc-batches">
+      <header class="pc-batch-heading"><div><h2 id="pc-batches">重复任务批次</h2><span>{{ recurrences.length }} 批</span></div><p>从指定日期起跳过未完成的实例，保留历史记录。</p></header>
+      <article v-for="batch in visibleBatches" :key="batch.recurrenceId" class="pc-batch-row" :class="{'pc-batch-row--open':activeBatch===batch.recurrenceId}">
+        <div class="pc-batch-summary">
+          <h3 :title="batch.title">{{ batch.title }}</h3>
+          <div class="pc-batch-meta">
+            <span><time :datetime="batch.firstDate">{{ batch.firstDate }}</time> 至 <time :datetime="batch.lastDate">{{ batch.lastDate }}</time></span>
+            <span>{{ batch.completedCount }}/{{ batch.taskCount }} 已完成 · {{ batch.openCount }} 未完成</span>
+          </div>
+          <button class="btn pc-batch-toggle" type="button" :aria-expanded="activeBatch===batch.recurrenceId"
+            :aria-label="`${activeBatch===batch.recurrenceId?'收起':'展开'} ${batch.title}`" :aria-controls="`pc-batch-${batch.recurrenceId}`" @click="toggleBatch(batch.recurrenceId)">
+            {{ activeBatch===batch.recurrenceId?'收起':'展开' }}
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>
+          </button>
+        </div>
+        <div v-show="activeBatch===batch.recurrenceId" :id="`pc-batch-${batch.recurrenceId}`" class="pc-batch-detail">
+          <template v-if="activeBatch===batch.recurrenceId">
+            <p v-if="batch.category" class="helper-text">分类：{{ batch.category }}</p>
+            <p v-if="!batch.openCount" class="helper-text">此批次没有可停止的未来任务。</p>
+            <div v-else class="pc-stop-actions"><ScheduleDatePicker v-model="stopFrom[batch.recurrenceId]" label="停止自" :min="batch.firstDate" :max="batch.lastDate" :disabled="loading" required/><button class="btn danger" type="button" :disabled="loading" @click="stopBatch(batch)">停止未来任务</button></div>
+          </template>
+        </div>
+      </article>
+      <p v-if="!recurrences.length&&!loading&&!loadError" class="empty">还没有重复任务批次。</p>
+      <div v-if="batchPages>1" class="pagination-bar" aria-label="批次分页"><span>第 {{ batchPage+1 }} / {{ batchPages }} 页 · {{ recurrences.length }} 批</span><div class="pc-plan-actions"><button class="btn" type="button" :disabled="!batchPage" @click="batchPage--">上一页</button><button class="btn" type="button" :disabled="batchPage+1>=batchPages" @click="batchPage++">下一页</button></div></div>
+    </section>
     </template>
     <AppSheet :open="!!sheet" :title="sheet==='template'?(editingTemplate?'编辑任务模板':'新增任务模板'):(editingMilestone?'编辑里程碑':'新增里程碑')" title-id="pc-studio-editor" :busy="sheetBusy" @close="closeStudioSheet">
       <form v-if="sheet==='template'" class="sheet-form pc-plan-fields" @submit.prevent="saveTemplate">

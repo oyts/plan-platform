@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ColorPicker from '@/components/ColorPicker.vue';
 import AppSheet from '@/components/AppSheet.vue';
-import { computed, onMounted, reactive, ref } from 'vue'; import { useRouter } from 'vue-router'; import { api, apiMessage, OfflineQueuedError } from '@/api/client'; import type { Plan } from '@/types';
+import { computed, onMounted, reactive, ref, watch } from 'vue'; import { useRouter } from 'vue-router'; import { api, apiMessage, OfflineQueuedError, serverScope } from '@/api/client'; import type { Plan } from '@/types';
 import LocalBadge from '@/components/LocalBadge.vue';
 import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import { restDaySummary } from '@/restDays';
@@ -9,6 +9,9 @@ import { useAuthStore } from '@/stores/auth';
 import { isSimplePlanDesktop, validPlanDate } from '@/pcPlanFields';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
+import PlanTagColor from '@/components/PlanTagColor.vue';
+import PlanTagPill from '@/components/PlanTagPill.vue';
+import { defaultTagPalette, readTagPalette, saveTagPalette } from '@/tagPalette';
 import '@/components/pcPlan.css';
 const plans=ref<Plan[]>([]);const error=ref('');const busy=ref(false);const router=useRouter();const today=new Date().toLocaleDateString('sv-SE');
 const draft=reactive({name:'',description:'',startDate:today,endDate:today,overallTagName:'总计',overallTagColor:'#002FA7',restDays:[] as number[]});
@@ -16,6 +19,12 @@ const auth = useAuthStore();
 const showCreate = ref(false);
 const loading = ref(true), loaded = ref(false), loadError = ref('');
 const desk = computed(isSimplePlanDesktop);
+const palette=ref(defaultTagPalette()),overallColorValid=ref(true);
+watch([showCreate,desk],([open,simple])=>{
+  if(!open||!simple)return;
+  const owner=auth.user?.id;
+  palette.value=owner?readTagPalette(localStorage,serverScope(),owner):defaultTagPalette();
+});
 const supportsRestDays = computed(() => auth.planRestDaysEnabled || plans.value.some(plan => plan.restDays !== undefined));
 async function load(){
   loading.value=true;loadError.value='';
@@ -23,7 +32,23 @@ async function load(){
   catch(e){loadError.value=apiMessage(e);}
   finally{loading.value=false;}
 }
-async function create(){if(busy.value)return;busy.value=true;error.value='';try{if(desk.value&&(!validPlanDate(draft.startDate)||!validPlanDate(draft.endDate,draft.startDate)))throw new Error('请选择有效的计划日期，结束日期不能早于开始日期。');if (draft.restDays.length && !supportsRestDays.value) throw new Error('当前服务器尚未支持休息日配置，请先升级服务器。'); const {data}=await api.post<Plan>('/plans',draft);await router.push(`/plans/${data.id}`);}catch(e){if(e instanceof OfflineQueuedError){showCreate.value=false;draft.name='';draft.description='';await load().catch(()=>undefined);}else error.value=apiMessage(e);}finally{busy.value=false;}}
+async function create(){
+  if(busy.value||(desk.value&&!overallColorValid.value))return;
+  const simple=desk.value,owner=auth.user?.id,scope=serverScope(),color=draft.overallTagColor;
+  busy.value=true;error.value='';
+  try {
+    if(simple&&(!validPlanDate(draft.startDate)||!validPlanDate(draft.endDate,draft.startDate)))throw new Error('请选择有效的计划日期，结束日期不能早于开始日期。');
+    if(draft.restDays.length&&!supportsRestDays.value)throw new Error('当前服务器尚未支持休息日配置，请先升级服务器。');
+    const {data}=await api.post<Plan>('/plans',draft);
+    if(simple&&owner&&auth.user?.id===owner&&serverScope()===scope){
+      try{palette.value=saveTagPalette(localStorage,scope,owner,color);}catch{/* Optional preference; the plan is already saved. */}
+    }
+    await router.push(`/plans/${data.id}`);
+  }catch(e){
+    if(e instanceof OfflineQueuedError){showCreate.value=false;draft.name='';draft.description='';await load();}
+    else error.value=apiMessage(e);
+  }finally{busy.value=false;}
+}
 onMounted(load);
 </script>
 <template>
@@ -49,8 +74,14 @@ onMounted(load);
         <div v-else class="form-grid"><label>开始日期<input v-model="draft.startDate" type="date" required /></label><label>结束日期<input v-model="draft.endDate" type="date" required /></label></div>
         <RestDaysPicker v-model="draft.restDays" :disabled="busy || !supportsRestDays" :wide="desk" />
         <p v-if="!supportsRestDays" class="helper-text">当前服务器未确认支持休息日配置。请升级并恢复连接后使用，不会静默丢弃选择。</p>
-        <div class="form-grid"><label>总标签<input v-model="draft.overallTagName" required /></label><ColorPicker v-model="draft.overallTagColor" label="标签颜色" /></div>
-        <button class="btn primary" :disabled="busy">{{busy?'正在保存…':'保存计划'}}</button>
+        <fieldset v-if="desk" class="pc-overall-tag" :disabled="busy">
+          <legend>总标签设置</legend>
+          <label>总标签名称<input v-model="draft.overallTagName" required /></label>
+          <div class="pc-tag-preview" role="group" aria-label="总标签预览"><span>实时预览</span><PlanTagPill :name="draft.overallTagName.trim() || '总标签'" :color="draft.overallTagColor"/></div>
+          <PlanTagColor v-model="draft.overallTagColor" :slots="palette" :disabled="busy" @validity="overallColorValid=$event"/>
+        </fieldset>
+        <div v-else class="form-grid"><label>总标签<input v-model="draft.overallTagName" required /></label><ColorPicker v-model="draft.overallTagColor" label="标签颜色" /></div>
+        <button class="btn primary" :disabled="busy||(desk&&!overallColorValid)">{{busy?'正在保存…':'保存计划'}}</button>
       </form>
       </AppSheet>
   </div>
