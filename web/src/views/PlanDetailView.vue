@@ -30,13 +30,14 @@ const plan = ref<Plan | null>(null);
 const tags = ref<Tag[]>([]);
 const tasks = ref<Task[]>([]);
 const error = ref('');
-const loading = ref(false);
+const loading = ref(true), loadError = ref('');
 const editingPlan = ref(false);
+const planEditVersion = ref<number>();
 const savingPlan = ref(false);
 const planDraft = reactive({ name: '', description: '', startDate: '', endDate: '', restDays: [] as number[] });
 const editingTask = ref<Task | null>(null);
 const taskEditorOpen = ref(false); const savingTask = ref(false);
-const taskQuery = ref(''); const taskFilter = ref('ALL'); const taskPage = ref(0); const pageSize = 10;
+const taskQuery = ref(''); const taskFilter = ref('ALL'); const taskPage = ref(0); const pageSize = computed(()=>desk.value?6:10);
 const editingTag = ref<Tag | null>(null);
 const tagDraft = reactive({ name: '', color: '#002FA7' });
 const tagOpen=ref(false),tagBusy=ref(false),tagError=ref(''),tagNameError=ref(false),tagColorValid=ref(true),tagNameInput=ref<HTMLInputElement>(),palette=ref(defaultTagPalette());
@@ -52,8 +53,8 @@ const sortedTasks = computed(() => [...tasks.value].sort((a, b) => a.date.locale
 const filteredTasks = computed(() => sortedTasks.value.filter(task =>
   (taskFilter.value === 'ALL' || (taskFilter.value === 'COMPLETED' ? task.progress.status === 'COMPLETED' : task.progress.status !== 'COMPLETED')) &&
   `${task.title} ${task.description}`.toLowerCase().includes(taskQuery.value.trim().toLowerCase())));
-const taskPages = computed(() => Math.max(1, Math.ceil(filteredTasks.value.length / pageSize)));
-const visibleTasks = computed(() => filteredTasks.value.slice(taskPage.value * pageSize, (taskPage.value + 1) * pageSize));
+const taskPages = computed(() => Math.max(1, Math.ceil(filteredTasks.value.length / pageSize.value)));
+const visibleTasks = computed(() => filteredTasks.value.slice(taskPage.value * pageSize.value, (taskPage.value + 1) * pageSize.value));
 watch([taskQuery, taskFilter], () => { taskPage.value = 0; });
 watch(taskPages, count => { taskPage.value = Math.min(taskPage.value, count - 1); });
 function openNewTask() { error.value=''; resetTask(); taskEditorOpen.value = true; }
@@ -65,18 +66,20 @@ function resetTask() {
 }
 function resetTag() { editingTag.value = null; Object.assign(tagDraft, { name: '', color: '#002FA7' }); }
 async function load() {
-  loading.value = true;
+  loading.value = true; loadError.value='';
   try {
   const [plansResponse, tagsResponse, tasksResponse] = await Promise.all([api.get<Plan[]>('/plans'), api.get<Tag[]>(`/plans/${planId}/tags`), api.get<Task[]>(`/plans/${planId}/tasks`)]);
   plan.value = plansResponse.data.find(item => item.id === planId) ?? null;
   tags.value = tagsResponse.data; tasks.value = tasksResponse.data;
   if (!editingTask.value && !taskDraft.tagId) taskDraft.tagId = tags.value.find(tag => !tag.overall)?.id ?? tags.value[0]?.id ?? '';
-  } finally { loading.value = false; }
+  } catch(e){loadError.value=apiMessage(e);}
+  finally { loading.value = false; }
 }
 function editPlan() {
   if (!plan.value || plan.value.localState) return;
   Object.assign(planDraft, { name: plan.value.name, description: plan.value.description, startDate: plan.value.startDate, endDate: plan.value.endDate, restDays: [...(plan.value.restDays ?? [])] });
   editingPlan.value = true;
+  planEditVersion.value = plan.value.version;
   planFormError.value='';
 }
 async function savePlan() {
@@ -85,7 +88,7 @@ async function savePlan() {
   savingPlan.value = true; error.value = ''; planFormError.value='';
   try {
     if(desk.value&&(!validPlanDate(planDraft.startDate)||!validPlanDate(planDraft.endDate,planDraft.startDate)))throw new Error('请选择有效日期，结束日期不能早于开始日期。');
-    await api.put(`/plans/${planId}`, { ...planDraft, version: plan.value.version });
+    await api.put(`/plans/${planId}`, { ...planDraft, version: planEditVersion.value });
     editingPlan.value = false; await load();
   } catch (exception) {
     if (exception instanceof OfflineQueuedError) { editingPlan.value = false; await load().catch(failure => { error.value = apiMessage(failure); }); }
@@ -159,7 +162,7 @@ async function removePlan() {
   try { await api.delete(`/plans/${planId}`); await router.push('/plans'); } catch (exception) { error.value = apiMessage(exception); }
 }
 onMounted(() => {
-  void load().then(resetTask).catch(exception => error.value = apiMessage(exception));
+  void load();
   if(desk.value)void api.get<TaskTemplate[]>('/templates').then(response=>{templateCategories.value=response.data.map(item=>item.category);}).catch(()=>undefined);
 });
 </script>
@@ -172,9 +175,12 @@ onMounted(() => {
     </template>
     <template v-else>
       <router-link v-if="plan && !plan.localState" class="btn" :to="{ path: '/ai', query: { mode: 'PLAN', target: planId } }">使用 AI 调整此周期计划</router-link>
-      <section class="page-head"><div><p class="eyebrow">PLAN / DETAIL</p><h1>{{ plan?.name ?? (loading ? '读取计划中…' : '计划暂不可用') }}</h1><p v-if="plan" class="helper-text">{{ restDaySummary(plan.restDays) }}</p><LocalBadge :state="plan?.localState"/></div><div><p>{{ plan?.startDate }}—{{ plan?.endDate }} · {{ tasks.length }} 项任务</p><div class="button-row"><button class="btn" type="button" :disabled="!plan || !!plan.localState || loading || savingPlan" @click="editPlan">编辑计划设置</button><router-link class="btn" :to="`/plans/${planId}/studio`">阶段与模板</router-link><button class="btn danger" type="button" @click="removePlan">移入回收站</button></div></div></section>
+      <section class="page-head"><div><p class="eyebrow">PLAN / DETAIL</p><h1>{{ plan?.name ?? (loading ? '读取计划中…' : '计划暂不可用') }}</h1><p v-if="plan" class="helper-text">{{ restDaySummary(plan.restDays) }}</p><LocalBadge :state="plan?.localState"/></div><div v-if="plan"><p>{{ plan.startDate }}—{{ plan.endDate }} · {{ tasks.length }} 项任务</p><div class="button-row"><button class="btn" type="button" :disabled="!!plan.localState || loading || savingPlan" @click="editPlan">编辑计划设置</button><router-link class="btn" :to="`/plans/${planId}/studio`">阶段与模板</router-link><button class="btn danger" type="button" @click="removePlan">移入回收站</button></div></div></section>
     </template>
+    <p v-if="loading" class="helper-text" role="status">{{ plan?'正在刷新计划详情…':'正在读取计划详情…' }}</p>
+    <div v-if="loadError" class="pc-read-notice"><p class="error-text" role="alert">{{ plan?'刷新失败，仍显示上次读取的详情。':'无法读取计划详情。' }}{{ loadError }}</p><button type="button" class="btn" @click="load">重试读取</button></div>
     <p v-if="error" class="error-text">{{ error }}</p>
+    <template v-if="plan">
     <form v-if="editingPlan" class="editor-card" :class="{'pc-plan-fields':desk}" aria-label="编辑计划设置" @submit.prevent="savePlan">
       <h2>编辑计划设置</h2>
       <label>计划名称<input v-model="planDraft.name" required maxlength="120" /></label><PlanGrowText v-if="desk" v-model="planDraft.description" label="说明" :maxlength="1000" :disabled="savingPlan"/><label v-else>说明<textarea v-model="planDraft.description" maxlength="1000" rows="2" /></label>
@@ -203,7 +209,7 @@ onMounted(() => {
           <div class="task-state"><strong>{{ desk?routeStatus(task.progress.status):task.progress.status }}</strong><span>{{ task.plannedMinutes }} 分钟</span><LocalBadge :state="task.localState"/></div>
           <div class="button-row"><button class="btn" :disabled="!!task.localState" @click="editTask(task)">编辑</button><button class="btn danger" :disabled="task.localOnly || !!task.localState" @click="removeTask(task)">删除</button></div>
         </article>
-        <p v-if="!tasks.length" class="empty">点击“添加任务”，安排第一项任务。</p>
+        <p v-if="!tasks.length && !loading && !loadError" class="empty">点击“添加任务”，安排第一项任务。</p>
         <p v-else-if="!filteredTasks.length" class="empty">没有匹配的任务，试试其他关键词或状态。</p>
         <div v-if="filteredTasks.length" class="pagination-bar" aria-label="任务分页"><span>{{ taskPage + 1 }} / {{ taskPages }} 页 · {{ filteredTasks.length }} 项</span><div class="button-row"><button type="button" class="btn" :disabled="taskPage === 0" @click="taskPage--">上一页</button><button type="button" class="btn" :disabled="taskPage + 1 >= taskPages" @click="taskPage++">下一页</button></div></div>
       </section>
@@ -227,15 +233,17 @@ onMounted(() => {
         <div class="button-row sheet-actions"><button class="btn" type="button" :disabled="savingTask" @click="closeTaskEditor">取消编辑</button><button class="btn primary" :disabled="savingTask">{{ savingTask ? '保存中…' : editingTask ? '保存修改' : '保存任务' }}</button></div>
       </form>
     </AppSheet>
-    <AppSheet v-if="desk" :open="tagOpen" :title="editingTag?'编辑标签':'添加标签'" title-id="plan-tag-editor" :busy="tagBusy" @close="closeTag">
+    <AppSheet v-if="desk" :open="tagOpen" :title="editingTag?'编辑标签':'添加标签'" title-id="plan-tag-editor" :busy="tagBusy" exact-backdrop @close="closeTag">
       <form v-if="tagOpen" class="sheet-form pc-plan-fields" novalidate @submit.prevent="saveTag">
         <label>标签名称<input ref="tagNameInput" v-model="tagDraft.name" maxlength="60" aria-required="true" :aria-invalid="tagNameError" :aria-describedby="tagNameError?'plan-tag-error':undefined" :disabled="tagBusy" @input="()=>{if(tagNameError){tagError='';tagNameError=false;}}"/></label>
         <p v-if="tagError" id="plan-tag-error" class="pc-plan-field-error" role="alert">{{ tagError }}</p>
+        <div class="pc-tag-preview" aria-label="标签预览" role="group"><span>实时预览</span><PlanTagPill :name="(tagDraft.name.trim()||'标签名称')+(editingTag?.overall?' · 总计':'')" :color="tagDraft.color"/></div>
         <PlanTagColor v-model="tagDraft.color" :slots="palette" :disabled="tagBusy" @validity="tagColorValid=$event"/>
         <div class="pc-plan-actions sheet-actions"><button class="btn" type="button" :disabled="tagBusy" @click="closeTag">取消</button><button class="btn primary" :disabled="tagBusy || !tagColorValid">{{ tagBusy?'保存中…':'保存标签' }}</button></div>
       </form>
     </AppSheet>
     <PlanConfirm v-if="desk" :open="!!deletePrompt" :title="deletePrompt?.title??''" :message="deletePrompt?.message??''" :action="deletePrompt?.action??''" :busy="deleteBusy" :error="deleteError" @close="deletePrompt=null" @confirm="applyDelete"/>
+    </template>
   </div>
 </template>
 <style scoped>

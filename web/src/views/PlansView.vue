@@ -14,23 +14,31 @@ const plans=ref<Plan[]>([]);const error=ref('');const busy=ref(false);const rout
 const draft=reactive({name:'',description:'',startDate:today,endDate:today,overallTagName:'总计',overallTagColor:'#002FA7',restDays:[] as number[]});
 const auth = useAuthStore();
 const showCreate = ref(false);
+const loading = ref(true), loaded = ref(false), loadError = ref('');
 const desk = computed(isSimplePlanDesktop);
 const supportsRestDays = computed(() => auth.planRestDaysEnabled || plans.value.some(plan => plan.restDays !== undefined));
-async function load(){plans.value=(await api.get<Plan[]>('/plans')).data;}
+async function load(){
+  loading.value=true;loadError.value='';
+  try{plans.value=(await api.get<Plan[]>('/plans')).data;loaded.value=true;}
+  catch(e){loadError.value=apiMessage(e);}
+  finally{loading.value=false;}
+}
 async function create(){if(busy.value)return;busy.value=true;error.value='';try{if(desk.value&&(!validPlanDate(draft.startDate)||!validPlanDate(draft.endDate,draft.startDate)))throw new Error('请选择有效的计划日期，结束日期不能早于开始日期。');if (draft.restDays.length && !supportsRestDays.value) throw new Error('当前服务器尚未支持休息日配置，请先升级服务器。'); const {data}=await api.post<Plan>('/plans',draft);await router.push(`/plans/${data.id}`);}catch(e){if(e instanceof OfflineQueuedError){showCreate.value=false;draft.name='';draft.description='';await load().catch(()=>undefined);}else error.value=apiMessage(e);}finally{busy.value=false;}}
-onMounted(()=>load().catch(e=>error.value=apiMessage(e)));
+onMounted(load);
 </script>
 <template>
   <div class="page plans-page" :class="{'pc-plan':desk}">
     <section class="page-head"><div><h1>周期计划</h1><p>把目标安排进日程，留出休息与调整的空间。</p></div><div class="page-actions"><router-link class="btn" to="/organize">复制与批量调整</router-link><button class="btn primary" type="button" @click="showCreate=true">新建计划</button></div></section>
     <p v-if="error" class="error-text">{{error}}</p>
       <section class="section">
-        <header class="section-title"><h2>我的计划</h2><span>{{plans.length}}</span></header>
+        <header class="section-title"><h2>我的计划</h2><span v-if="loaded">{{plans.length}} 项</span></header>
+        <p v-if="loading" class="helper-text" role="status">{{ loaded?'正在刷新计划…':'正在读取计划…' }}</p>
+        <div v-if="loadError" class="pc-read-notice"><p class="error-text" role="alert">{{ loaded?'刷新失败，仍显示上次读取的计划。':'计划读取失败。' }}{{ loadError }}</p><button type="button" class="btn" @click="load">重试读取</button></div>
         <article v-for="plan in plans" :key="plan.id" class="plan-card" :role="plan.localOnly?undefined:'link'" :tabindex="plan.localOnly?-1:0" @keydown.enter.prevent="!plan.localOnly && router.push(`/plans/${plan.id}`)" @click="!plan.localOnly && router.push(`/plans/${plan.id}`)">
           <div><strong>{{plan.name}}</strong><p v-if="desk" class="plan-date-range"><time :datetime="plan.startDate">{{plan.startDate}}</time><span>至</span><time :datetime="plan.endDate">{{plan.endDate}}</time></p><p v-else>{{plan.startDate}}—{{plan.endDate}}</p><p class="helper-text">{{ restDaySummary(plan.restDays) }}</p><LocalBadge :state="plan.localState"/><p v-if="plan.localOnly" class="helper-text">本地新计划，同步成功后可进入并添加任务。</p></div>
           <div class="plan-progress"><span>{{plan.completedCount}}/{{plan.taskCount}}</span><i><b :style="{width:plan.taskCount?`${plan.completedCount/plan.taskCount*100}%`:'0%'}"/></i></div>
         </article>
-        <p v-if="!plans.length && !error" class="empty">创建第一个计划后，它会显示在这里。</p>
+        <p v-if="loaded && !loading && !loadError && !plans.length" class="empty">创建第一个计划后，它会显示在这里。</p>
       </section>
       <AppSheet :open="showCreate" title="新建计划" title-id="create-plan-title" :busy="busy" @close="showCreate=false">
       <form class="plan-create-form" @submit.prevent="create">

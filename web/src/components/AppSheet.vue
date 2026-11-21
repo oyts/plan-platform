@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
-const props = defineProps<{ open: boolean; title: string; titleId: string; busy?: boolean }>();
+const props = defineProps<{ open: boolean; title: string; titleId: string; busy?: boolean; exactBackdrop?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 let oldOverflow: string | undefined;
 function unlock() { if (oldOverflow !== undefined) { document.body.style.overflow = oldOverflow; oldOverflow = undefined; } }
 function requestClose(event?: Event) { event?.preventDefault(); if (!props.busy) emit('close'); }
+function outside(event: MouseEvent) {
+  const bounds = dialog.value?.getBoundingClientRect();
+  return !!bounds && (event.clientX < bounds.left || event.clientX >= bounds.right || event.clientY < bounds.top || event.clientY >= bounds.bottom);
+}
+let backdropPress = false;
+function onPointerDown(event: PointerEvent) { backdropPress = event.target === dialog.value && outside(event); }
+function onDialogClick(event: MouseEvent) {
+  if (event.target === dialog.value && (!props.exactBackdrop || (backdropPress && outside(event)))) requestClose();
+  backdropPress = false;
+}
 watch([() => props.open, dialog], ([open]) => {
   if (open && dialog.value && !dialog.value.open) {
     oldOverflow = document.body.style.overflow;
@@ -17,7 +27,7 @@ watch([() => props.open, dialog], ([open]) => {
 onBeforeUnmount(() => { dialog.value?.close(); unlock(); });
 </script>
 <template>
-  <dialog ref="dialog" class="app-sheet" :aria-labelledby="titleId" @cancel="requestClose" @close="unlock" @click="event => { if (event.target === dialog) requestClose(); }">
+  <dialog ref="dialog" class="app-sheet" :aria-labelledby="titleId" @cancel="requestClose" @close="unlock" @pointerdown="onPointerDown" @click="onDialogClick">
     <header class="sheet-header"><h2 :id="titleId">{{ title }}</h2><button type="button" class="sheet-close" :disabled="busy" aria-label="关闭面板" @click="requestClose()"><AppIcon name="close"/></button></header>
     <div class="sheet-content"><slot /></div>
   </dialog>

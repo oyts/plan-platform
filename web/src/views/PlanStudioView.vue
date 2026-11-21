@@ -23,6 +23,7 @@ const templates = ref<TaskTemplate[]>([]);
 const milestones = ref<Milestone[]>([]);
 const recurrences = ref<RecurrenceBatch[]>([]);
 const error = ref('');
+const loading=ref(true),loaded=ref(false),loadError=ref('');
 const message = ref('');
 const editingTemplate = ref<TaskTemplate | null>(null);
 const editingMilestone = ref<Milestone | null>(null);
@@ -33,7 +34,17 @@ const legacyMilestoneChecks=computed({get:()=>milestoneDraft.acceptance.join('\n
 const instantiate = reactive({ templateId: '', tagId: '', date: '', startTime: '09:00', endTime: '10:00', sortOrder: 0, mode: 'ONCE', until: '' });
 const milestoneChecks = reactive<Record<string, boolean[]>>({});
 const milestoneNotes = reactive<Record<string, string>>({});
+const milestoneBases = reactive<Record<string, Milestone>>({});
+const milestoneMode=ref<'compact'|'cards'>('compact'),expandedMilestones=reactive(new Set<string>());
+const milestonePage=ref(0),MILESTONE_PAGE=6;
+const milestonePages=computed(()=>Math.max(1,Math.ceil(milestones.value.length/MILESTONE_PAGE)));
+const visibleMilestones=computed(()=>milestones.value.slice(milestonePage.value*MILESTONE_PAGE,(milestonePage.value+1)*MILESTONE_PAGE));
+watch(milestonePages,count=>{milestonePage.value=Math.min(milestonePage.value,count-1);});
 const stopFrom = reactive<Record<string, string>>({});
+const batchPage=ref(0),BATCH_PAGE=4;
+const batchPages=computed(()=>Math.max(1,Math.ceil(recurrences.value.length/BATCH_PAGE)));
+const visibleBatches=computed(()=>recurrences.value.slice(batchPage.value*BATCH_PAGE,(batchPage.value+1)*BATCH_PAGE));
+watch(batchPages,count=>{batchPage.value=Math.min(batchPage.value,count-1);});
 const selectedTemplate = computed(() => templates.value.find(item => item.id === instantiate.templateId) ?? null);
 const sheet=ref<'template'|'milestone'|null>(null),sheetBusy=ref(false),sheetError=ref(''),activity=ref('');
 const confirmAction=ref<{title:string;message:string;action:string;run:()=>Promise<void>}|null>(null),confirmBusy=ref(false),confirmError=ref('');
@@ -48,21 +59,43 @@ const templateOptions=computed(()=>[{value:'',label:'请选择模板'},...templa
 const tagOptions=computed(()=>[{value:'',label:'未分类'},...tags.value.filter(item=>!item.localOnly).map(item=>({value:item.id,label:item.name}))]);
 const repeatOptions=[{value:'ONCE',label:'仅此一次'},{value:'DAILY',label:'每天'},{value:'WEEKDAYS',label:'每个工作日'},{value:'WEEKLY',label:'每周同一天'}];
 
+function resetProgress(milestone:Milestone){
+  const {id}=milestone;
+  milestoneBases[id]=milestone;
+  milestoneChecks[id]=milestone.acceptance.map((_,i)=>milestone.checks[i]??false);
+  milestoneNotes[id]=milestone.note??'';
+}
+function dirtyProgress(id:string){
+  const base=milestoneBases[id];
+  return !!base && (milestoneNotes[id] !== (base.note??'') || milestoneChecks[id]?.some((checked,i)=>checked!==(base.checks[i]??false)));
+}
+function progressItems(milestone:Milestone){return milestoneBases[milestone.id]?.acceptance??milestone.acceptance;}
+function toggleMilestone(id:string){
+  if(expandedMilestones.has(id))expandedMilestones.delete(id);
+  else expandedMilestones.add(id);
+}
 async function load() {
+  loading.value=true;loadError.value='';
+  try{
   const [plansResponse, tagsResponse, templatesResponse, milestonesResponse, recurrencesResponse] = await Promise.all([
     api.get<Plan[]>('/plans'), api.get<Tag[]>(`/plans/${planId}/tags`), api.get<TaskTemplate[]>('/templates'), api.get<Milestone[]>(`/plans/${planId}/milestones`), api.get<RecurrenceBatch[]>(`/plans/${planId}/recurrences`),
   ]);
   plan.value = plansResponse.data.find(item => item.id === planId) ?? null;
   tags.value = tagsResponse.data; templates.value = templatesResponse.data; milestones.value = milestonesResponse.data; recurrences.value = recurrencesResponse.data;
-  if (!instantiate.tagId) instantiate.tagId = tags.value.find(tag => !tag.overall)?.id ?? tags.value[0]?.id ?? '';
-  if (!instantiate.date) instantiate.date = plan.value?.startDate ?? new Date().toLocaleDateString('sv-SE');
-  if (!instantiate.until) instantiate.until = plan.value?.endDate ?? instantiate.date;
+  if (!loaded.value) {
+    instantiate.tagId ||= tags.value.find(tag => !tag.overall)?.id ?? tags.value[0]?.id ?? '';
+    instantiate.date ||= plan.value?.startDate ?? new Date().toLocaleDateString('sv-SE');
+    instantiate.until ||= plan.value?.endDate ?? instantiate.date;
+    resetMilestone();
+  }
   if (!instantiate.templateId) instantiate.templateId = templates.value[0]?.id ?? '';
   for (const milestone of milestones.value) {
-    milestoneChecks[milestone.id] = milestone.acceptance.map((_, index) => milestone.checks[index] ?? false);
-    milestoneNotes[milestone.id] = milestone.note ?? '';
+    if (!desk.value || !dirtyProgress(milestone.id)) resetProgress(milestone);
   }
   for (const batch of recurrences.value) stopFrom[batch.recurrenceId] = stopFrom[batch.recurrenceId] ?? batch.firstDate;
+  loaded.value=true;
+  }catch(e){loadError.value=apiMessage(e);}
+  finally{loading.value=false;}
 }
 function resetTemplate() { editingTemplate.value = null; Object.assign(templateDraft, { name: '', category: 'CUSTOM', title: '', description: '', plannedMinutes: 60, acceptance: [], resourceUrl: '', required: true }); }
 function editTemplate(template: TaskTemplate) { editingTemplate.value = template; Object.assign(templateDraft, { name: template.name, category: template.category, title: template.title, description: template.description, plannedMinutes: template.plannedMinutes, acceptance: [...template.acceptance], resourceUrl: template.resourceUrl, required: template.required });if(desk.value){sheetError.value='';sheet.value='template';} }
@@ -80,7 +113,7 @@ function openTemplate(){resetTemplate();sheetError.value='';sheet.value='templat
 function closeStudioSheet(){if(!sheetBusy.value){sheet.value=null;sheetError.value='';}}
 function ask(title:string,message:string,action:string,run:()=>Promise<void>){if(!confirmBusy.value){confirmError.value='';confirmAction.value={title,message,action,run};}}
 async function applyConfirm(){const action=confirmAction.value;if(!action||confirmBusy.value)return;confirmBusy.value=true;confirmError.value='';try{await action.run();confirmAction.value=null;await refreshAfterWrite();}catch(exception){confirmError.value=apiMessage(exception);}finally{confirmBusy.value=false;}}
-async function refreshAfterWrite(){await load().catch(failure=>{error.value=apiMessage(failure);});}
+async function refreshAfterWrite(){await load();}
 async function deleteTemplate(template: TaskTemplate) {
   const remove=async()=>{await api.delete(`/templates/${template.id}`);if(instantiate.templateId===template.id)instantiate.templateId='';};
   if(desk.value){ask('删除任务模板',`删除「${template.name}」？已生成的任务不会删除。`,'删除模板',remove);return;}
@@ -116,11 +149,11 @@ async function saveMilestone() {
   finally{sheetBusy.value=false;}
 }
 async function saveMilestoneProgress(milestone: Milestone) {
-  if(activity.value)return;activity.value=milestone.id;error.value='';
+  if(activity.value||loading.value)return;activity.value=milestone.id;error.value='';
   try {
-    const {data}=await api.put<Milestone>(`/milestones/${milestone.id}/progress`, { checks: milestoneChecks[milestone.id] ?? [], note: milestoneNotes[milestone.id] ?? '', version: milestone.version });
-    message.value=`已记录「${milestone.name}」的完成证据。`;
-    if(desk.value){milestones.value=milestones.value.map(item=>item.id===data.id?data:item);milestoneChecks[data.id]=data.acceptance.map((_,i)=>data.checks[i]??false);milestoneNotes[data.id]=data.note??'';}
+    const {data}=await api.put<Milestone>(`/milestones/${milestone.id}/progress`, { checks: milestoneChecks[milestone.id] ?? [], note: milestoneNotes[milestone.id] ?? '', version: milestoneBases[milestone.id]?.version ?? milestone.version });
+    message.value=`已保存「${milestone.name}」的验收与复盘。`;
+    if(desk.value){milestones.value=milestones.value.map(item=>item.id===data.id?data:item);resetProgress(data);}
     else await load();
   } catch (exception) { error.value = apiMessage(exception); }
   finally{activity.value='';}
@@ -138,28 +171,50 @@ async function stopBatch(batch: RecurrenceBatch) {
   if (!confirm(`停止“${batch.title}”从 ${from} 起尚未完成的实例？已完成和已跳过的记录会保留。`)) return;
   try { await remove();await load(); } catch (exception) { error.value = apiMessage(exception); }
 }
-onMounted(() => {void load().then(resetMilestone).catch(exception => error.value = apiMessage(exception));if(desk.value)void api.get<Task[]>(`/plans/${planId}/tasks`).then(({data})=>{taskCategories.value=data.map(item=>item.category);}).catch(()=>undefined);});
+onMounted(() => {void load();if(desk.value)void api.get<Task[]>(`/plans/${planId}/tasks`).then(({data})=>{taskCategories.value=data.map(item=>item.category);}).catch(()=>undefined);});
 </script>
 
 <template>
   <div class="page studio-page" :class="{'pc-plan':desk}">
+  <div v-if="loading" class="pc-read-notice" role="status"><p>{{ loaded?'正在刷新计划工作台…':'正在读取计划工作台…' }}</p></div>
+  <div v-if="loadError" class="pc-read-notice"><p class="error-text" role="alert">{{ loaded?'刷新失败，仍显示上次数据，草稿未清除。':'工作台读取失败。' }}{{ loadError }}</p><button class="btn" type="button" :disabled="!!activity||sheetBusy||confirmBusy" @click="load">重试读取</button></div>
   <template v-if="desk">
-    <header class="pc-studio-heading"><h1>{{ plan?.name ?? '计划工作台' }}</h1><p class="helper-text">安排阶段里程碑、维护常用模板，并在指定日期创建任务。</p></header>
+    <header class="pc-studio-heading"><div><h1>{{ plan?.name ?? '计划工作台' }}</h1><p class="helper-text">安排阶段里程碑、维护常用模板，并在指定日期创建任务。</p></div><button v-if="loaded" class="btn" type="button" :disabled="loading||!!activity||sheetBusy||confirmBusy" @click="load">刷新工作台</button></header>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p><p v-if="message" class="success-text" role="status">{{ message }}</p>
+    <template v-if="loaded">
     <section class="studio-section" aria-labelledby="pc-milestones">
-      <header class="section-title"><div><h2 id="pc-milestones">阶段里程碑</h2><p class="helper-text">{{ milestones.length }} 项</p></div><button class="btn primary pc-plan-action" type="button" :disabled="!plan" @click="openMilestone">新增里程碑</button></header>
-      <div v-if="milestones.length" class="pc-studio-milestones">
-        <article v-for="(milestone,index) in milestones" :key="milestone.id" class="milestone-card">
-          <header><p class="milestone-meta"><b>{{ String(index+1).padStart(2,'0') }}</b><time :datetime="milestone.date">{{ milestone.date }}</time></p><h3>{{ milestone.name }}</h3></header>
-          <p v-if="milestone.description">{{ milestone.description }}</p>
-          <label v-for="(item,i) in milestone.acceptance" :key="i" class="check acceptance-check"><input v-model="milestoneChecks[milestone.id][i]" type="checkbox" :disabled="activity===milestone.id"/><span>{{ item }}</span></label>
-          <PlanGrowText v-model="milestoneNotes[milestone.id]" label="复盘备注" :maxlength="2000" :disabled="activity===milestone.id"/>
-          <div class="pc-plan-actions"><button type="button" class="btn primary" :disabled="!!activity" @click="saveMilestoneProgress(milestone)">{{ activity===milestone.id?'保存中…':'保存证据' }}</button><button type="button" class="btn" @click="editMilestone(milestone)">编辑</button><button type="button" class="btn danger" @click="deleteMilestone(milestone)">删除</button></div>
+      <header class="section-title">
+        <div><h2 id="pc-milestones">阶段里程碑</h2><p class="helper-text">{{ milestones.length }} 项</p></div>
+        <div class="pc-plan-actions">
+          <div v-if="milestones.length" class="pc-milestone-mode" role="group" aria-label="里程碑显示方式"><button class="btn" type="button" :aria-pressed="milestoneMode==='compact'" @click="milestoneMode='compact'">紧凑列表</button><button class="btn" type="button" :aria-pressed="milestoneMode==='cards'" @click="milestoneMode='cards'">卡片</button></div>
+          <button class="btn primary pc-plan-action" type="button" :disabled="!plan||loading" @click="openMilestone">新增里程碑</button>
+        </div>
+      </header>
+      <div v-if="milestones.length" class="pc-studio-milestones" :class="{'pc-milestone-compact':milestoneMode==='compact'}">
+        <article v-for="(milestone,index) in visibleMilestones" :key="milestone.id" class="milestone-card">
+          <header class="pc-milestone-summary">
+            <p class="milestone-meta"><b>{{ String(milestonePage*MILESTONE_PAGE+index+1).padStart(2,'0') }}</b><time :datetime="milestone.date">{{ milestone.date }}</time></p>
+            <h3>{{ milestone.name }}</h3>
+            <div class="pc-milestone-count">
+              <span v-if="progressItems(milestone).length">{{ milestoneChecks[milestone.id].filter(Boolean).length }} / {{ progressItems(milestone).length }} 已勾选</span><span v-else>无验收项</span>
+              <span v-if="dirtyProgress(milestone.id)" class="pc-milestone-dirty">未保存</span>
+            </div>
+            <button v-if="milestoneMode==='compact'" type="button" class="btn" :aria-expanded="expandedMilestones.has(milestone.id)" :aria-controls="`pc-milestone-${milestone.id}`" :aria-label="`${expandedMilestones.has(milestone.id)?'收起':'展开'} ${milestone.name}`" @click="toggleMilestone(milestone.id)">{{ expandedMilestones.has(milestone.id)?'收起':'展开' }}</button>
+          </header>
+          <div v-show="milestoneMode==='cards'||expandedMilestones.has(milestone.id)" :id="`pc-milestone-${milestone.id}`" class="pc-milestone-detail">
+            <p v-if="milestone.description">{{ milestone.description }}</p>
+            <div v-if="milestoneBases[milestone.id]?.version!==milestone.version" class="pc-milestone-conflict"><p>此里程碑已在别处更新。为避免覆盖，当前草稿仍基于原版本。</p><button class="btn" type="button" :disabled="!!activity||loading" @click="ask('放弃此条草稿？','仅清除此里程碑未保存的勾选与备注，其他草稿不受影响。','读取最新',async()=>{resetProgress(milestone);})">查看最新版本</button></div>
+            <label v-for="(item,i) in progressItems(milestone)" :key="i" class="check acceptance-check"><input v-model="milestoneChecks[milestone.id][i]" type="checkbox" :disabled="activity===milestone.id"/><span>{{ item }}</span></label>
+            <PlanGrowText v-model="milestoneNotes[milestone.id]" label="复盘备注" :maxlength="2000" :disabled="activity===milestone.id"/>
+            <p class="helper-text">保存此里程碑的验收勾选和复盘备注。</p>
+            <div class="pc-plan-actions"><button type="button" class="btn primary" :disabled="!!activity||loading||milestoneBases[milestone.id]?.version!==milestone.version" @click="saveMilestoneProgress(milestone)">{{ activity===milestone.id?'保存中…':'保存' }}</button><button type="button" class="btn" :disabled="loading" @click="editMilestone(milestone)">编辑</button><button type="button" class="btn danger" :disabled="loading" @click="deleteMilestone(milestone)">删除</button></div>
+          </div>
         </article>
       </div>
-      <p v-else class="empty">尚无里程碑。可以添加一个要验收的阶段结果。</p>
+      <p v-else-if="!loading&&!loadError" class="empty">尚无里程碑。可以添加一个要验收的阶段结果。</p>
+      <div v-if="milestonePages>1" class="pagination-bar" aria-label="里程碑分页"><span>第 {{ milestonePage+1 }} / {{ milestonePages }} 页 · {{ milestones.length }} 项</span><div class="pc-plan-actions"><button class="btn" type="button" :disabled="!milestonePage" @click="milestonePage--">上一页</button><button class="btn" type="button" :disabled="milestonePage+1>=milestonePages" @click="milestonePage++">下一页</button></div></div>
     </section>
-    <div class="studio-grid">
+    <div class="studio-grid pc-studio-grid">
       <section class="studio-section" aria-labelledby="pc-templates">
         <header class="section-title"><div><h2 id="pc-templates">任务模板</h2><p class="helper-text">{{ templates.length }} 项</p></div><button class="btn pc-plan-action" type="button" @click="openTemplate">新增模板</button></header>
         <label v-if="templates.length" class="pc-template-search">搜索模板<input v-model="templateQuery" type="search" placeholder="名称、任务标题或分类"/></label>
@@ -167,8 +222,9 @@ onMounted(() => {void load().then(resetMilestone).catch(exception => error.value
           <article v-for="item in visibleTemplates" :key="item.id" class="pc-template-row"><div><strong>{{ item.name }}</strong><small>{{ item.title }} · {{ item.plannedMinutes }} 分钟</small><small>{{ item.category }}</small></div><div class="pc-plan-actions"><button class="btn" type="button" :aria-label="`编辑模板 ${item.name}`" @click="editTemplate(item)">编辑</button><button class="btn danger" type="button" :aria-label="`删除模板 ${item.name}`" @click="deleteTemplate(item)">删除</button></div></article>
           <div class="pagination-bar" aria-label="模板分页"><span>第 {{ templatePage+1 }} / {{ templatePages }} 页 · {{ filteredTemplates.length }} 项</span><div class="pc-plan-actions"><button class="btn" type="button" :disabled="!templatePage" @click="templatePage--">上一页</button><button class="btn" type="button" :disabled="templatePage+1>=templatePages" @click="templatePage++">下一页</button></div></div>
         </div>
-        <p v-else class="empty">{{ templates.length?'没有匹配的模板。':'保存常用动作后，可快速创建单次或重复任务。' }}</p>
+        <p v-else-if="!loading&&!loadError" class="empty">{{ templates.length?'没有匹配的模板。':'保存常用动作后，可快速创建单次或重复任务。' }}</p>
       </section>
+      <div class="pc-studio-right">
       <section class="studio-section instance-panel" aria-labelledby="pc-instance">
         <header class="section-title"><div><h2 id="pc-instance">创建任务实例</h2><p class="helper-text">按模板安排实例，创建后可独立编辑和完成。</p></div></header>
         <form class="pc-plan-fields pc-instance-fields" @submit.prevent="createFromTemplate">
@@ -180,11 +236,18 @@ onMounted(() => {void load().then(resetMilestone).catch(exception => error.value
           <div class="pc-plan-actions"><button class="btn primary" :disabled="!selectedTemplate||!plan||!!activity">{{ activity==='instance'?'创建中…':instantiate.mode==='ONCE'?'创建任务':'创建重复任务' }}</button></div>
         </form>
       </section>
+        <section class="studio-section pc-batches" aria-labelledby="pc-batches">
+          <header class="pc-batch-heading"><div><h2 id="pc-batches">重复任务批次</h2><span>{{ recurrences.length }} 批</span></div><p>从指定日期起跳过未完成的实例，保留历史记录。</p></header>
+          <article v-for="batch in visibleBatches" :key="batch.recurrenceId" class="pc-template-row pc-batch-row">
+            <div><strong>{{ batch.title }}</strong><small>{{ batch.firstDate }} 至 {{ batch.lastDate }} · {{ batch.completedCount }}/{{ batch.taskCount }} 已完成 · {{ batch.openCount }} 未完成</small><small>{{ batch.category }}</small></div>
+            <div class="pc-stop-actions"><ScheduleDatePicker v-model="stopFrom[batch.recurrenceId]" label="停止自" :min="batch.firstDate" :max="batch.lastDate" required/><button class="btn danger" type="button" :disabled="!batch.openCount||loading" @click="stopBatch(batch)">停止未来任务</button></div>
+          </article>
+          <p v-if="!recurrences.length&&!loading&&!loadError" class="empty">还没有重复任务批次。</p>
+          <div v-if="batchPages>1" class="pagination-bar" aria-label="批次分页"><span>第 {{ batchPage+1 }} / {{ batchPages }} 页</span><div class="pc-plan-actions"><button class="btn" type="button" :disabled="!batchPage" @click="batchPage--">上一页</button><button class="btn" type="button" :disabled="batchPage+1>=batchPages" @click="batchPage++">下一页</button></div></div>
+        </section>
+      </div>
     </div>
-    <section class="studio-section" aria-labelledby="pc-batches"><header class="section-title pc-batch-heading"><div><h2 id="pc-batches">重复任务批次</h2><p class="helper-text">{{ recurrences.length }} 批</p></div></header>
-      <p class="pc-batch-note">停止批次只会跳过指定日期起尚未完成的实例，不会删改历史。</p>
-      <div v-if="recurrences.length"><article v-for="batch in recurrences" :key="batch.recurrenceId" class="pc-template-row"><div><strong>{{ batch.title }}</strong><small>{{ batch.firstDate }} 至 {{ batch.lastDate }} · {{ batch.completedCount }}/{{ batch.taskCount }} 已完成 · {{ batch.openCount }} 未完成</small><small>{{ batch.category }}</small></div><div class="pc-stop-actions"><ScheduleDatePicker v-model="stopFrom[batch.recurrenceId]" label="停止自" :min="batch.firstDate" :max="batch.lastDate" required/><button class="btn danger" type="button" :disabled="!batch.openCount" @click="stopBatch(batch)">停止未来任务</button></div></article></div><p v-else class="empty">还没有重复任务批次。</p>
-    </section>
+    </template>
     <AppSheet :open="!!sheet" :title="sheet==='template'?(editingTemplate?'编辑任务模板':'新增任务模板'):(editingMilestone?'编辑里程碑':'新增里程碑')" title-id="pc-studio-editor" :busy="sheetBusy" @close="closeStudioSheet">
       <form v-if="sheet==='template'" class="sheet-form pc-plan-fields" @submit.prevent="saveTemplate">
         <p v-if="sheetError" class="error-text" role="alert">{{ sheetError }}</p>
@@ -201,6 +264,7 @@ onMounted(() => {void load().then(resetMilestone).catch(exception => error.value
     <PlanConfirm :open="!!confirmAction" :title="confirmAction?.title??''" :message="confirmAction?.message??''" :action="confirmAction?.action??''" :busy="confirmBusy" :error="confirmError" @close="confirmAction=null" @confirm="applyConfirm"/>
   </template>
   <template v-else>
+    <template v-if="loaded">
     <header class="page-head"><div><p class="eyebrow">PLAN / MILESTONES / TEMPLATES</p><h1>{{ plan?.name ?? '计划工作台' }}</h1><p>把阶段目标、可重复动作和日程实例放到同一个计划工作台。</p></div></header>
     <p v-if="error" class="error-text">{{ error }}</p><p v-if="message" class="success-text">{{ message }}</p>
     <section class="studio-section">
@@ -214,6 +278,7 @@ onMounted(() => {void load().then(resetMilestone).catch(exception => error.value
       <section class="studio-section instance-panel"><header class="section-title"><div><p class="eyebrow">CREATE FROM TEMPLATE</p><h2>创建任务实例</h2></div></header><p>模板只保存规则；创建后每项任务都可以独立编辑、延期或完成。</p><details class="studio-compose"><summary>选择模板并创建任务</summary><div class="instance-fields"><label>选择模板<select v-model="instantiate.templateId"><option value="">请选择模板</option><option v-for="template in templates" :key="template.id" :value="template.id">{{ template.name }}</option></select></label><div class="form-grid"><label>日期<input v-model="instantiate.date" type="date" :min="plan?.startDate" :max="plan?.endDate" /></label><label>标签<select v-model="instantiate.tagId"><option value="">未分类</option><option v-for="tag in tags" :key="tag.id" :value="tag.id">{{ tag.name }}</option></select></label></div><div class="form-grid"><label>开始时间<input v-model="instantiate.startTime" type="time" /></label><label>结束时间<input v-model="instantiate.endTime" type="time" /></label></div><label>重复规则<select v-model="instantiate.mode"><option value="ONCE">仅此一次</option><option value="DAILY">每天</option><option value="WEEKDAYS">每个工作日</option><option value="WEEKLY">每周同一天</option></select></label><label v-if="instantiate.mode !== 'ONCE'">重复至<input v-model="instantiate.until" type="date" :min="instantiate.date" :max="plan?.endDate" /></label><button class="btn primary" :disabled="!selectedTemplate" @click="createFromTemplate">{{ instantiate.mode === 'ONCE' ? '创建任务' : '创建重复任务' }}</button></div></details></section>
     </div>
     <section class="studio-section"><header class="section-title"><div><p class="eyebrow">RECURRENCE BATCHES</p><h2>重复任务批次</h2></div><span>{{ recurrences.length }}</span></header><p>重复任务在创建时已经生成具体实例。停止批次只会跳过指定日期起尚未完成的实例，不会删改历史。</p><div v-if="recurrences.length" class="template-list"><article v-for="batch in recurrences" :key="batch.recurrenceId"><strong>{{ batch.title }}</strong><span>{{ batch.firstDate }} — {{ batch.lastDate }} · {{ batch.completedCount }}/{{ batch.taskCount }} 已完成 · {{ batch.openCount }} 未完成</span><small>{{ batch.category }}</small><div class="button-row"><label>停止自<input v-model="stopFrom[batch.recurrenceId]" type="date" :min="batch.firstDate" :max="batch.lastDate" /></label><button class="btn danger" @click="stopBatch(batch)">停止未来任务</button></div></article></div><p v-else class="empty">还没有重复任务批次。</p></section>
+    </template>
   </template>
   </div>
 </template>

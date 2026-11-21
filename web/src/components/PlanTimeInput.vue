@@ -1,19 +1,85 @@
 <script setup lang="ts">
-import { ref, useId } from 'vue';
+import { nextTick, ref, useId } from 'vue';
 defineProps<{label:string;disabled?:boolean}>();
 const value=defineModel<string>({required:true});
-const id=useId(),expanded=ref(false),input=ref<HTMLInputElement>();
-const slots=Array.from({length:48},(_,i)=>`${String(Math.floor(i/2)).padStart(2,'0')}:${i%2?'30':'00'}`);
-function select(time:string){value.value=time;expanded.value=false;input.value?.focus();}
-function leave(e:FocusEvent){const parent=e.currentTarget as HTMLElement;if(!parent.contains(e.relatedTarget as Node | null))expanded.value=false;}
+const id=useId(),picker=ref<HTMLDialogElement>(),trigger=ref<HTMLButtonElement>();
+const hour=ref('09'),minute=ref('00'),seconds=ref(''),expanded=ref(false);
+const numbers=(size:number)=>Array.from({length:size},(_,i)=>String(i).padStart(2,'0'));
+const hours=numbers(24),minutes=numbers(60),shortcuts=['07:00','09:00','12:00','18:00'];
+const lists={hour:ref<HTMLElement>(),minute:ref<HTMLElement>()},digits={hour,minute};
+const columns=[{key:'hour',label:'小时',options:hours},{key:'minute',label:'分钟',options:minutes}] as const;
+type Column=(typeof columns)[number]['key'];
+const optionId=(key:Column,n:string)=>`${id}-${key}-${n}`;
+function reveal(key:Column,center=false){
+  const list=lists[key].value, option=document.getElementById(optionId(key,digits[key].value));
+  if(!list||!option)return;
+  const top=option.offsetTop,bottom=top+option.offsetHeight;
+  if(center)list.scrollTop=top-(list.clientHeight-option.offsetHeight)/2;
+  else if(top<list.scrollTop)list.scrollTop=top;
+  else if(bottom>list.scrollTop+list.clientHeight)list.scrollTop=bottom-list.clientHeight;
+}
+function chooseDigit(key:Column,n:string){digits[key].value=n;reveal(key);}
+function onListKey(e:KeyboardEvent,key:Column,count:number){
+  const n=Number(digits[key].value);
+  const index=e.key==='ArrowUp'?n-1:e.key==='ArrowDown'?n+1:e.key==='Home'?0:e.key==='End'?count-1:e.key==='PageUp'?n-5:e.key==='PageDown'?n+5:null;
+  if(index!==null){e.preventDefault();chooseDigit(key,String(Math.min(count-1,Math.max(0,index))).padStart(2,'0'));}
+}
+function open(){
+  const current=/^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/.exec(value.value);
+  hour.value=current?.[1]??'09';minute.value=current?.[2]??'00';seconds.value=current?.[3]??'';
+  picker.value?.showModal();expanded.value=!!picker.value?.open;
+  void nextTick(()=>{if(expanded.value){lists.hour.value?.focus();reveal('hour',true);reveal('minute',true);}});
+}
+function close(){picker.value?.close();}
+function closed(){expanded.value=false;trigger.value?.focus();}
+function apply(){value.value=`${hour.value}:${minute.value}${seconds.value}`;close();}
+function choose(time:string){[hour.value,minute.value]=time.split(':') as [string,string];reveal('hour',true);reveal('minute',true);}
+function onBackdrop(e:MouseEvent){
+  const d=picker.value;if(!d||e.target!==d)return;
+  const b=d.getBoundingClientRect();if(e.clientX<b.left||e.clientX>=b.right||e.clientY<b.top||e.clientY>=b.bottom)close();
+}
 </script>
 <template>
-  <div class="plan-time" @focusout="leave" @keydown.esc="event=>{if(expanded){event.stopPropagation();expanded=false;input?.focus();}}">
+  <div class="plan-time">
     <label :for="id">{{ label }}</label>
-    <div class="time-entry"><input :id="id" ref="input" v-model.trim="value" :disabled="disabled" placeholder="HH:MM" maxlength="8" pattern="(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?" :title="`${label}请使用 24 小时格式，例如 09:17`" autocomplete="off"/><button type="button" class="btn" :disabled="disabled" :aria-expanded="expanded" :aria-controls="`${id}-slots`" :aria-label="`选择${label}刻度`" @click="expanded=!expanded">刻度</button></div>
-    <div v-if="expanded" :id="`${id}-slots`" role="group" :aria-label="`${label}半小时刻度`" class="time-slots"><button v-for="slot in slots" :key="slot" class="btn" type="button" :aria-pressed="value===slot" @click="select(slot)">{{ slot }}</button></div>
+    <div class="time-entry">
+      <input :id="id" v-model.trim="value" :disabled="disabled" placeholder="HH:MM" maxlength="8" pattern="(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?" :title="`${label}请使用 24 小时格式，例如 09:17`" autocomplete="off"/>
+      <button ref="trigger" type="button" :disabled="disabled" :aria-expanded="expanded" :aria-controls="`${id}-picker`" aria-haspopup="dialog" :aria-label="`选择${label}`" @click="open"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg></button>
+    </div>
+    <dialog :id="`${id}-picker`" ref="picker" class="time-picker" :aria-labelledby="`${id}-title`" @cancel.stop.prevent="close" @close="closed" @click="onBackdrop">
+      <h3 :id="`${id}-title`">{{ label }}</h3>
+      <p class="time-preview" aria-live="polite">{{ hour }}:{{ minute }}{{ seconds }}</p>
+      <div class="time-digits">
+        <div v-for="{key,label:columnLabel,options} in columns" :key="key" class="time-column">
+          <strong :id="`${id}-${key}-label`">{{ columnLabel }}</strong>
+          <div :ref="node=>lists[key].value=(node as HTMLElement|null)??undefined" class="time-wheel" tabindex="0" role="listbox" :aria-labelledby="`${id}-${key}-label`" :aria-activedescendant="optionId(key,digits[key].value)" @keydown="onListKey($event,key,options.length)">
+            <div v-for="n in options" :id="optionId(key,n)" :key="n" role="option" :aria-selected="digits[key].value===n" @click="chooseDigit(key,n)">{{ n }}</div>
+          </div>
+        </div>
+      </div>
+      <div class="time-shortcuts" role="group" aria-label="常用时刻"><button v-for="time in shortcuts" :key="time" type="button" class="btn" :aria-pressed="`${hour}:${minute}`===time" @click="choose(time)">{{ time }}</button></div>
+      <div class="time-actions"><button type="button" class="btn" @click="close">取消</button><button type="button" class="btn primary" @click="apply">应用时间</button></div>
+    </dialog>
   </div>
 </template>
 <style scoped>
-.plan-time{display:grid;gap:6px;min-width:0}.plan-time label{margin:0}.time-entry{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:stretch}.time-entry :is(input,.btn){min-height:42px}.time-entry input{width:100%;min-width:0;font-variant-numeric:tabular-nums}.time-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(60px,1fr));gap:5px;padding:6px;max-height:156px;overflow:auto;border:1px solid var(--line);border-radius:7px}.time-slots .btn{min-width:0;min-height:32px;padding:4px 5px;font:inherit;font-size:.8rem}.time-slots .btn[aria-pressed=true]{color:var(--blue);background:var(--blue-soft)}
+.plan-time{display:grid;gap:6px;min-width:0}.plan-time label{margin:0}
+.time-entry{display:grid;grid-template-columns:minmax(0,1fr) 42px;align-items:stretch;border:1px solid var(--line-strong);border-radius:7px;background:var(--paper,#fff)}
+.time-entry:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.time-entry input{width:100%;min-width:0;min-height:40px;border:0;box-shadow:none;outline:none;background:transparent;font-variant-numeric:tabular-nums}
+.time-entry button{display:grid;place-items:center;border:0;border-inline-start:1px solid var(--line);border-radius:0 6px 6px 0;color:var(--blue);background:transparent;cursor:pointer}
+.time-entry button:hover:not(:disabled),.time-shortcuts .btn[aria-pressed=true]{background:var(--blue-soft);color:var(--blue)}
+.time-entry button:focus-visible{outline:2px solid var(--blue);outline-offset:-3px}
+.time-entry button:disabled{opacity:.55;cursor:default}.time-entry svg{width:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.time-picker{width:min(340px,calc(100% - 32px));padding:16px;border:1px solid var(--line);border-radius:10px;color:var(--ink);background:var(--paper,#fff)}
+.time-picker::backdrop{background:rgb(14 28 48 / .28)}.time-picker h3{margin:0 0 12px}
+.time-preview{margin:0 0 9px;color:var(--blue);font-size:1.3rem;font-weight:700;font-variant-numeric:tabular-nums}
+.time-digits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.time-column strong{display:block;margin:0 0 5px;font-size:.85rem}
+.time-wheel{position:relative;height:142px;overscroll-behavior:contain;overflow-y:auto;padding:3px;border:1px solid var(--line);border-radius:6px;scrollbar-gutter:stable}
+.time-wheel:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.time-wheel [role=option]{padding:4px;text-align:center;border-radius:4px;font-variant-numeric:tabular-nums;cursor:pointer}
+.time-wheel [role=option]:hover{background:var(--blue-soft)}.time-wheel [aria-selected=true]{background:var(--blue-soft);color:var(--blue);font-weight:700;box-shadow:inset 2px 0 0 var(--blue)}
+.time-shortcuts,.time-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.time-shortcuts .btn{flex:1;min-width:0;min-height:34px;padding:4px 6px;font-variant-numeric:tabular-nums}
+.time-actions{justify-content:flex-end;padding-top:12px;border-top:1px solid var(--line)}
 </style>

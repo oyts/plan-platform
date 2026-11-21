@@ -4,21 +4,30 @@ import type {Milestone,Plan,RecurrenceBatch,Tag,Task,TaskTemplate} from '../src/
 const start='2026-11-21', end='2026-12-10', server='http://127.0.0.1:43192';
 const user={id:'pc-plan-fixture',email:'pc-plans@example.test',displayName:'周期计划合成验收',role:'USER',emailVerified:true};
 type Request={path:string;query:string|null;method:string;body:string|null};
-async function setup(page:Page,{native=true,theme='simple'}={}){
+async function setup(page:Page,{native=true,theme='simple',many=false}={}){
  const plan:Plan={id:'alpha',name:'厨房实验室：一周备菜',description:'合成计划说明',startDate:start,endDate:end,archived:false,version:2,taskCount:1,completedCount:0,restDays:[7]};
  const tags:Tag[]=[{id:'total',name:'通用',color:'#7851AD',overall:true,version:1},{id:'prep',name:'料理准备',color:'#217A55',overall:false,version:2}];
  const tasks:Task[]=[{id:'task-1',planId:'alpha',tagId:'prep',tagName:'料理准备',tagColor:'#217A55',date:start,startTime:'09:17:25',endTime:'10:43:00',plannedMinutes:64,category:'料理实验',title:'练习备菜',description:'复用已有步骤',acceptance:['复核用量','记录做法'],resourceUrl:'',required:true,sortOrder:0,version:2,progress:{status:'PARTIAL',accumulatedSeconds:96,startedAt:null,completedAt:null,acceptanceChecks:[true,false],note:'保留计时',deferTo:null,skipReason:'',version:2}}];
  const templates:TaskTemplate[]=Array.from({length:23},(_,i)=>({id:`template-${i+1}`,name:`料理 · 模板 ${String(i+1).padStart(2,'0')}`,category:'模板练习',title:`复用任务 ${i+1}`,description:'模板内容',acceptance:['原验收标准'],plannedMinutes:40,resourceUrl:'',required:true,version:3}));
  const milestones:Milestone[]=[{id:'mile-1',planId:'alpha',name:'第一次备菜',date:start,description:'两步验证后保存证据',acceptance:['写用量','写配方'],checks:[false,false],note:'',reviewedAt:null,version:1},{id:'mile-2',planId:'alpha',name:'第二次备菜',date:'2026-11-23',description:'复盘',acceptance:[],checks:[],note:'',reviewedAt:null,version:1}];
  const batches:RecurrenceBatch[]=[{recurrenceId:'batch-1',title:'周末备菜',category:'料理实验',firstDate:start,lastDate:'2026-11-29',taskCount:4,completedCount:1,openCount:3}];
+ if(many){
+  for(let i=2;i<=13;i++)tasks.push({...tasks[0],id:`task-${i}`,title:`批量合成任务 ${i}`,sortOrder:i});
+  plan.taskCount=tasks.length;
+  for(let i=3;i<=8;i++)milestones.push({...milestones[1],id:`mile-${i}`,name:`补充里程碑 ${i}`});
+ }
+ let hasPlan=true,failReadPath='';
+ const gates=new Map<string,Promise<void>>();
  const writes:{method:string;path:string;body:any}[]=[]; let failure='';const advance=<T extends {version:number}>(row:T,body:any)=>Object.assign(row,body,{version:row.version+1});
  async function respond(req:Request){
   const reply=(data:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(data)});
   const p=req.path;
   if(req.method==='GET'){
+   const gate=gates.get(p);if(gate)await gate;
+   if(p===failReadPath){failReadPath='';return reply({message:'合成读取暂时失败。'},422);}
    if(p==='/api/auth/config')return reply({registrationEnabled:false,invitationEnabled:true,planRestDaysEnabled:true,todoEnabled:true,apiVersion:1});
    if(p==='/api/auth/me')return reply(user);
-   if(p==='/api/plans')return reply([plan]);
+   if(p==='/api/plans')return reply(hasPlan?[plan]:[]);
    if(p==='/api/plans/alpha/tags')return reply(tags);
    if(p==='/api/plans/alpha/tasks')return reply(tasks);
    if(p==='/api/templates')return reply(templates);
@@ -57,7 +66,11 @@ async function setup(page:Page,{native=true,theme='simple'}={}){
  },{native,theme,server,owner:user.id});
  await page.goto(native?'/#/':'/');
  await page.locator('.site-header').waitFor({state:'attached'});
- return {writes, failNext:(path:string)=>{failure=path;}, native};
+ return {
+   writes,native,failNext:(path:string)=>{failure=path;},failRead:(path:string)=>{failReadPath=path;},emptyPlans:()=>{hasPlan=false;},
+   changeFirstMilestone:()=>{advance(milestones[0],{acceptance:['新版验收'],checks:[false],note:'云端新版复盘'});},
+   deferRead:(path:string)=>{let release!:()=>void;gates.set(path,new Promise<void>(resolve=>{release=resolve;}));return ()=>{gates.delete(path);release();};},
+ };
 }
 async function navigate(page:Page,path:string,native=true){if(native)await page.evaluate(path=>{location.hash=path;},path);else await page.goto(path);}
 async function choose(trigger:Locator,option:string){await trigger.click();await trigger.page().getByRole('option',{name:option,exact:true}).click();}
@@ -73,16 +86,26 @@ test('PC plan list, toolbar and label editor stay aligned and save the five-colo
  const before=await tags.boundingBox();await tags.getByRole('button',{name:'编辑标签 料理准备'}).click();
  const sheet=page.getByRole('dialog',{name:'编辑标签'});await expect(sheet.getByLabel('标签名称')).toHaveValue('料理准备');
  const swatches=sheet.getByRole('group',{name:'五个常用颜色'}).getByRole('button');await expect(swatches).toHaveCount(5);
+ const basics=sheet.getByRole('group',{name:'基础颜色'}).getByRole('button');await expect(basics).toHaveCount(12);
+ const preview=sheet.getByRole('group',{name:'标签预览'});
+ await sheet.getByLabel('标签名称').fill('修改中的标签');await expect(preview).toContainText('修改中的标签');
+ await sheet.getByRole('group',{name:'基础颜色'}).getByRole('button',{name:'使用 #006C67'}).click();await expect(preview.locator('.plan-tag-pill')).toHaveAttribute('style',/--.*#006C67/i);
+ const panel=(await sheet.boundingBox())!,inside={clientX:panel.x+8,clientY:panel.y+panel.height/2};
+ await page.mouse.click(inside.clientX,inside.clientY);await expect(sheet).toBeVisible();
+ // Exercise dialog-retargeted input even when the current CSS covers the dialog with content.
+ await sheet.dispatchEvent('pointerdown',inside);await sheet.dispatchEvent('click',inside);
+ await expect(sheet).toBeVisible();await expect(preview).toContainText('修改中的标签');
  const heights=await swatches.evaluateAll(items=>items.map(el=>el.getBoundingClientRect().top));expect(new Set(heights).size).toBe(1);expect((await tags.boundingBox())?.height).toBe(before?.height);
  await sheet.getByLabel('HEX',{exact:true}).fill('#112233');await sheet.getByRole('button',{name:'取消',exact:true}).click();expect(f.writes).toHaveLength(0);
  await tags.getByRole('button',{name:'添加标签'}).click();const add=page.getByRole('dialog',{name:'添加标签'});
  await add.getByRole('button',{name:'保存标签'}).click();await expect(add.getByRole('alert')).toHaveText('请输入标签名称。');await expect(add.getByLabel('标签名称')).toBeFocused();
  await add.getByLabel('标签名称').fill('试验色');await add.getByLabel('HEX',{exact:true}).fill('#12345Z');await expect(add.getByRole('button',{name:'保存标签'})).toBeDisabled();
  await add.getByLabel('HEX',{exact:true}).fill('#112233');f.failNext('/api/plans/alpha/tags');
- await add.getByRole('button',{name:'保存标签'}).click();await expect(add.getByRole('alert')).toHaveText('合成验收：服务器暂未保存。');await expect(add.getByLabel('HEX',{exact:true})).toHaveValue('#112233');await expect(add.getByRole('button',{name:'使用 #002FA7'})).toBeVisible();
+ await add.getByRole('button',{name:'保存标签'}).click();await expect(add.getByRole('alert')).toHaveText('合成验收：服务器暂未保存。');await expect(add.getByLabel('HEX',{exact:true})).toHaveValue('#112233');await expect(add.getByRole('group',{name:'五个常用颜色'}).getByRole('button',{name:'使用 #002FA7'})).toBeVisible();
  await page.screenshot({path:info.outputPath('pc-plan-tag-editor.png')});
  await add.getByRole('button',{name:'保存标签'}).click();await expect(add).not.toBeVisible();await expect(tags.getByText('试验色')).toBeVisible();
  await page.reload();await tags.getByRole('button',{name:'编辑标签 试验色'}).click();await expect(sheet.getByRole('button',{name:'使用 #112233'})).toBeVisible();await page.keyboard.press('Escape');
+ await tags.getByRole('button',{name:'编辑标签 试验色'}).click();await page.mouse.click(10,120);await expect(sheet).not.toBeVisible();
  await tags.getByRole('button',{name:'删除标签 料理准备'}).click();const confirm=page.getByRole('dialog',{name:'移除标签'});await expect(confirm.getByRole('button',{name:'取消'})).toBeFocused();await page.keyboard.press('Escape');
  expect(f.writes.filter(w=>w.method==='DELETE')).toHaveLength(0);
  await tags.getByRole('button',{name:'删除标签 料理准备'}).click();await confirm.getByRole('button',{name:'移除标签'}).click();await expect(confirm.getByRole('alert')).toContainText('仍被任务使用');await confirm.getByRole('button',{name:'取消'}).click();await expect(tags.getByText('料理准备')).toBeVisible();
@@ -101,16 +124,25 @@ test('PC plan settings and task forms reuse dates, checklist, categorization and
  await page.getByRole('button',{name:'添加任务'}).click();const sheet=page.getByRole('dialog',{name:'添加任务'});
  await sheet.getByLabel('任务标题').fill('新验收任务');await sheet.getByLabel('任务内容').fill('下次复查');
  await choose(sheet.getByRole('combobox',{name:'已有分类'}),'料理实验');await expect(sheet.getByLabel('分类',{exact:true})).toHaveValue('料理实验');
- await sheet.getByLabel('开始时间',{exact:true}).fill('09:17');await sheet.getByRole('button',{name:'选择结束时间刻度'}).click();await sheet.getByRole('button',{name:'10:30',exact:true}).click();
+ await sheet.getByRole('textbox',{name:'开始时间',exact:true}).fill('09:17');await sheet.getByRole('button',{name:'选择结束时间',exact:true}).click();
+ const time=page.getByRole('dialog',{name:'结束时间',exact:true});
+ await time.getByRole('listbox',{name:'小时'}).getByRole('option',{name:'10',exact:true}).click();await time.getByRole('listbox',{name:'分钟'}).getByRole('option',{name:'37',exact:true}).click();
+ await expect(time.getByText('10:37',{exact:true})).toBeVisible();await page.screenshot({path:info.outputPath('pc-plan-time-picker.png')});await time.getByRole('button',{name:'应用时间'}).click();
  await choose(sheet.getByRole('combobox',{name:'标签',exact:true}),'料理准备');await date(sheet.getByRole('button',{name:/^日期/}),'日期','2026-11-25');
  await sheet.getByRole('button',{name:'添加验收项'}).click();await sheet.getByRole('textbox',{name:'验收项 2'}).fill('可独立复查');
  await sheet.getByRole('button',{name:'移除验收项 1'}).click();await expect(sheet.getByRole('textbox',{name:'验收项 1'})).toHaveValue('可独立复查');
  await page.screenshot({path:info.outputPath('pc-plan-task-editor.png')});
- await sheet.getByRole('button',{name:'保存任务'}).click();await expect(sheet).not.toBeVisible();expect(f.writes.at(-1)?.body).toMatchObject({date:'2026-11-25',startTime:'09:17',endTime:'10:30',category:'料理实验',tagId:'prep',acceptance:['可独立复查']});
+ await sheet.getByRole('button',{name:'保存任务'}).click();await expect(sheet).not.toBeVisible();expect(f.writes.at(-1)?.body).toMatchObject({date:'2026-11-25',startTime:'09:17',endTime:'10:37',category:'料理实验',tagId:'prep',acceptance:['可独立复查']});
  const newRow=page.locator('.task-row').filter({hasText:'新验收任务'});await expect(newRow.locator('.plan-tag-pill')).toHaveText('料理准备');
- await newRow.getByRole('button',{name:'编辑'}).click();const edit=page.getByRole('dialog',{name:'编辑任务'});await expect(edit.getByLabel('开始时间',{exact:true})).toHaveValue('09:17');
+ await newRow.getByRole('button',{name:'编辑'}).click();const edit=page.getByRole('dialog',{name:'编辑任务'});await expect(edit.getByRole('textbox',{name:'开始时间',exact:true})).toHaveValue('09:17');
  await edit.getByLabel('分类',{exact:true}).fill('自定义新类');await edit.getByRole('button',{name:'保存修改'}).click();await expect(edit).not.toBeVisible();expect(f.writes.at(-1)?.body).toMatchObject({category:'自定义新类',version:1});
- await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();await expect(edit.getByLabel('开始时间',{exact:true})).toHaveValue('09:17:25');await page.keyboard.press('Escape');
+ await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();
+ const input=edit.getByRole('textbox',{name:'开始时间',exact:true}), trigger=edit.getByRole('button',{name:'选择开始时间',exact:true});
+ await expect(input).toHaveValue('09:17:25');await trigger.focus();await page.keyboard.press('Enter');
+ const startPicker=page.getByRole('dialog',{name:'开始时间',exact:true});
+ await expect(startPicker.getByRole('listbox',{name:'小时'})).toBeFocused();await page.keyboard.press('ArrowUp');await page.keyboard.press('Tab');await page.keyboard.press('ArrowDown');
+ await expect(startPicker.getByText('08:18:25',{exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17:25');await expect(edit).toBeVisible();await expect(trigger).toBeFocused();
+ await trigger.click();await startPicker.getByRole('button',{name:'07:00',exact:true}).click();await startPicker.getByRole('button',{name:'应用时间'}).click();await expect(input).toHaveValue('07:00:25');await page.keyboard.press('Escape');
  await newRow.getByRole('button',{name:'删除'}).click();const remove=page.getByRole('dialog',{name:'将任务移入回收站'});await expect(remove).toContainText('新验收任务');await remove.getByRole('button',{name:'移入回收站'}).click();await expect(newRow).toHaveCount(0);
 });
 
@@ -120,8 +152,11 @@ test('PC studio edits milestones and paginated templates in place, then creates 
  const milestone=page.getByRole('region',{name:'阶段里程碑'});
  expect(Math.abs((await headings.boundingBox())!.x-(await milestone.boundingBox())!.x)).toBeLessThanOrEqual(2);
  const first=milestone.locator('article').first(),second=milestone.locator('article').nth(1);
- await second.getByLabel('复盘备注').fill('其他未保存备注');await first.getByRole('checkbox').first().check();await first.getByLabel('复盘备注').fill('一条可核实的证据');await first.getByRole('button',{name:'保存证据'}).click();
- await expect(page.getByText(/已记录.+完成证据/)).toBeVisible();await expect(second.getByLabel('复盘备注')).toHaveValue('其他未保存备注');
+ await expect(milestone.getByRole('button',{name:'紧凑列表'})).toHaveAttribute('aria-pressed','true');
+ await first.getByRole('button',{name:'展开 第一次备菜'}).click();await second.getByRole('button',{name:'展开 第二次备菜'}).click();
+ await second.getByLabel('复盘备注').fill('其他未保存备注');await first.getByRole('checkbox').first().check();await first.getByLabel('复盘备注').fill('一条可核实的证据');
+ await expect(first.getByText('保存此里程碑的验收勾选和复盘备注。')).toBeVisible();await first.getByRole('button',{name:'保存',exact:true}).click();
+ await expect(page.getByText('已保存「第一次备菜」的验收与复盘。')).toBeVisible();await expect(second.getByLabel('复盘备注')).toHaveValue('其他未保存备注');
  await milestone.getByRole('button',{name:'新增里程碑'}).click();const milestoneSheet=page.getByRole('dialog',{name:'新增里程碑'});
  await milestoneSheet.getByLabel('名称',{exact:true}).fill('核对后验收');await date(milestoneSheet.getByRole('button',{name:/目标日期/}),'目标日期','2026-11-25');
  await milestoneSheet.getByLabel('说明').fill('说明');await milestoneSheet.getByRole('button',{name:'添加验收项'}).click();await milestoneSheet.getByRole('textbox',{name:'验收项 1'}).fill('保留回看');await milestoneSheet.getByRole('button',{name:'保存里程碑'}).click();
@@ -138,12 +173,51 @@ test('PC studio edits milestones and paginated templates in place, then creates 
  await choose(make.getByRole('combobox',{name:'选择模板'}),'料理 · 模板 01');await choose(make.getByRole('combobox',{name:'标签'}),'料理准备');await choose(make.getByRole('combobox',{name:'重复规则'}),'每天');
  await date(make.getByRole('button',{name:/任务日期/}),'任务日期','2026-11-25');await make.getByRole('button',{name:/重复至/}).click();
  const until=page.getByRole('dialog',{name:'选择重复至'});await expect(until.locator('[data-day="2026-12-11"]')).toBeDisabled();await until.locator('[data-day="2026-12-01"]').click();
- await make.getByLabel('开始时间',{exact:true}).fill('07:37');await make.getByRole('button',{name:'创建重复任务'}).click();
+ await make.getByRole('textbox',{name:'开始时间',exact:true}).fill('07:37');await make.getByRole('button',{name:'创建重复任务'}).click();
  const batches=page.getByRole('region',{name:'重复任务批次'});await expect(batches.getByText('复用任务 1',{exact:true})).toBeVisible();expect(f.writes.at(-1)?.body).toMatchObject({task:{date:'2026-11-25',startTime:'07:37',tagId:'prep'},mode:'DAILY',until:'2026-12-01'});
+ const makeBox=(await make.boundingBox())!,batchBox=(await batches.boundingBox())!,libraryBox=(await library.boundingBox())!;
+ expect(Math.abs(makeBox.x-batchBox.x)).toBeLessThanOrEqual(1);expect(batchBox.x).toBeGreaterThan(libraryBox.x);expect(batchBox.y).toBeGreaterThan(makeBox.y);
  const original=batches.locator('article').filter({hasText:'周末备菜'}),stop=original.getByRole('button',{name:'停止未来任务'});
  expect(Math.abs((await stop.boundingBox())!.y+(await stop.boundingBox())!.height-(await original.getByRole('button',{name:/^停止自/}).boundingBox())!.y-(await original.getByRole('button',{name:/^停止自/}).boundingBox())!.height)).toBeLessThanOrEqual(1);
  await stop.click();const confirmation=page.getByRole('dialog',{name:'停止未来任务'});await expect(confirmation).toContainText('已完成和已跳过的记录会保留');await confirmation.getByRole('button',{name:'停止未来任务'}).click();await expect(stop).toBeDisabled();expect(f.writes.at(-1)?.body.from).toBe(start);
  await page.screenshot({path:info.outputPath('pc-plan-studio.png'),fullPage:true});
+});
+
+test('initial list, studio and detail distinguish loading, failure and successful results',async({page})=>{
+ const f=await setup(page);
+ let resume=f.deferRead('/api/plans');f.failRead('/api/plans');await navigate(page,'/plans');
+ await expect(page.getByRole('status').filter({hasText:'正在读取计划'})).toBeVisible();await expect(page.getByText('0 项',{exact:true})).toHaveCount(0);await expect(page.locator('.plans-empty, .plans-page .empty')).toHaveCount(0);
+ resume();await expect(page.getByRole('alert')).toContainText('计划读取失败');await expect(page.locator('.plans-empty, .plans-page .empty')).toHaveCount(0);
+ f.emptyPlans();await page.getByRole('button',{name:'重试读取'}).click();await expect(page.getByText('0 项',{exact:true})).toBeVisible();await expect(page.locator('.plans-empty, .plans-page .empty')).toBeVisible();
+ const detail=await page.context().newPage(),data=await setup(detail);
+ resume=data.deferRead('/api/plans/alpha/tasks');await navigate(detail,'/plans/alpha');
+ await expect(detail.getByRole('heading',{name:'读取计划中…'})).toBeVisible();await expect(detail.getByText(/0 项任务/)).toHaveCount(0);
+ resume();await expect(detail.locator('.plan-date-range')).toContainText('1 项任务');
+ resume=data.deferRead('/api/plans/alpha/milestones');data.failRead('/api/plans/alpha/milestones');await navigate(detail,'/plans/alpha/studio');
+ await expect(detail.getByText('正在读取计划工作台…',{exact:true})).toBeVisible();await expect(detail.getByRole('heading',{name:'阶段里程碑'})).toHaveCount(0);
+ resume();await expect(detail.getByRole('alert')).toContainText('工作台读取失败');await expect(detail.getByText(/尚无里程碑/)).toHaveCount(0);
+ await detail.getByRole('button',{name:'重试读取'}).click();await expect(detail.getByRole('heading',{name:'第一次备菜'})).toBeVisible();await detail.close();
+});
+
+test('dense view paginates milestones and tasks and keeps draft checks and versions across refresh',async({page},info)=>{
+ const data=await setup(page,{many:true});await navigate(page,'/plans/alpha/studio');
+ const region=page.getByRole('region',{name:'阶段里程碑'}),first=region.getByRole('article').filter({hasText:'第一次备菜'});
+ await expect(region.getByRole('article')).toHaveCount(6);await expect(first.getByLabel('复盘备注')).not.toBeVisible();
+ await first.getByRole('button',{name:'展开 第一次备菜'}).click();await first.getByRole('checkbox').first().check();await first.getByLabel('复盘备注').fill('保留这份未提交草稿');
+ await region.getByRole('button',{name:'卡片'}).click();await expect(first.getByLabel('复盘备注')).toHaveValue('保留这份未提交草稿');
+ await region.getByRole('button',{name:'下一页'}).click();await expect(region.getByRole('article')).toHaveCount(2);await expect(region.getByRole('heading',{name:'补充里程碑 8'})).toBeVisible();
+ await region.getByRole('button',{name:'上一页'}).click();await region.getByRole('button',{name:'紧凑列表'}).click();
+ let resume=data.deferRead('/api/plans/alpha/milestones');data.failRead('/api/plans/alpha/milestones');
+ await page.getByRole('button',{name:'刷新工作台'}).click();await expect(page.getByText('正在刷新计划工作台…',{exact:true})).toBeVisible();await expect(first.getByLabel('复盘备注')).toHaveValue('保留这份未提交草稿');resume();
+ await expect(page.getByRole('alert')).toContainText('草稿未清除');await expect(first.getByRole('checkbox').first()).toBeChecked();
+ data.changeFirstMilestone();await page.getByRole('button',{name:'重试读取'}).click();
+ await expect(first.getByText(/草稿仍基于原版本/)).toBeVisible();await expect(first.getByRole('button',{name:'保存',exact:true})).toBeDisabled();await expect(first.getByLabel('复盘备注')).toHaveValue('保留这份未提交草稿');expect(data.writes).toHaveLength(0);
+ await page.screenshot({path:info.outputPath('pc-plan-compact-draft.png'),fullPage:true});
+ await first.getByRole('button',{name:'查看最新版本'}).click();const confirm=page.getByRole('dialog',{name:'放弃此条草稿？'});await confirm.getByRole('button',{name:'读取最新'}).click();await expect(first.getByLabel('复盘备注')).toHaveValue('云端新版复盘');
+ await navigate(page,'/plans/alpha');const pager=page.getByLabel('任务分页');
+ await expect(page.locator('.task-row')).toHaveCount(6);await pager.getByRole('button',{name:'下一页'}).click();await expect(page.locator('.task-row')).toHaveCount(6);
+ await pager.getByRole('button',{name:'下一页'}).click();await expect(page.locator('.task-row')).toHaveCount(1);await expect(page.getByRole('heading',{name:'批量合成任务 13'})).toBeVisible();
+ await page.getByLabel('搜索任务').fill('练习备菜');await expect(page.locator('.task-row')).toHaveCount(1);await expect(pager).toContainText('1 / 1 页');
 });
 
 test('narrow PC fits and other platforms keep their original controls',async({page})=>{

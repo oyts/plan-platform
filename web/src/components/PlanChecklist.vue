@@ -10,16 +10,26 @@ function remove(index:number){rows.value.splice(index,1);items.value=items.value
 </script>
 <template>
   <fieldset class="plan-checklist" :disabled="disabled">
-    <legend>{{ label }}</legend>
+    <legend class="checklist-legend">{{ label }}</legend>
+    <div class="checklist-head">
+      <strong aria-hidden="true">{{ label }}</strong>
+      <button :id="`${id}-add`" class="btn checklist-add" type="button" @click="add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>添加验收项</button>
+    </div>
     <div v-for="(item,index) in items" :key="rows[index]" class="checklist-item">
       <span aria-hidden="true">{{ String(index+1).padStart(2,'0') }}</span>
       <textarea :id="`${id}-${rows[index]}`" :aria-label="`验收项 ${index+1}`" :value="item" rows="1" maxlength="500" @input="update(index,($event.target as HTMLTextAreaElement).value)"/>
       <button type="button" class="btn" :aria-label="`移除验收项 ${index+1}`" @click="remove(index)">移除</button>
     </div>
     <p v-if="!items.length" class="helper-text">还没有验收项，可以按需添加。</p>
-    <button :id="`${id}-add`" class="btn checklist-add" type="button" @click="add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>添加验收项</button>
   </fieldset>
 </template>
 <style scoped>
-.plan-checklist{border:1px solid var(--line);border-radius:7px;padding:10px 11px;margin:0;min-width:0;display:grid;gap:8px}.plan-checklist legend{padding:0 5px;font-weight:700;font-size:.87rem;color:var(--ink)}.checklist-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:9px;align-items:center}.checklist-item span{font-size:.75rem;color:var(--blue);font-variant-numeric:tabular-nums}.checklist-item textarea{min-width:0;min-height:36px;line-height:1.4;resize:none;padding:8px;overflow:auto;font-size:.86rem}.checklist-item .btn{min-height:35px;padding:6px 10px;white-space:nowrap}.checklist-add{justify-self:start;display:inline-flex;align-items:center;gap:6px}.checklist-add svg{width:14px;stroke:currentColor;stroke-width:1.5;fill:none}
+.plan-checklist{border:1px solid var(--line);border-radius:7px;padding:10px 11px;margin:0;min-width:0;display:grid;gap:8px}
+.checklist-legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.checklist-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:.88rem;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.checklist-item{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:7px;align-items:start}
+.checklist-item span{margin-top:8px;text-align:center;padding:2px;border-radius:4px;background:var(--blue-soft);font-size:.74rem;color:var(--blue);font-variant-numeric:tabular-nums}
+.checklist-item textarea{min-width:0;min-height:37px;max-height:9rem;field-sizing:content;line-height:1.4;resize:vertical;padding:8px;overflow:auto;font-size:.86rem}
+.checklist-item .btn,.checklist-add{min-height:35px;padding:6px 9px;white-space:nowrap}.checklist-add{display:inline-flex;align-items:center;gap:5px}.checklist-add svg{width:14px;stroke:currentColor;stroke-width:1.5;fill:none}
+.plan-checklist .helper-text{margin:2px 0}
 </style>
