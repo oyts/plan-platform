@@ -5,7 +5,7 @@ const props = defineProps<{ modelValue:string; label:string; options:readonly {v
 const emit = defineEmits<{ 'update:modelValue':[value:string] }>();
 const id=useId();
 const open=ref(false), current=ref(0), list=ref<HTMLElement>();
-const selected=computed(()=>Math.max(0,props.options.findIndex(option=>option.value===props.modelValue)));
+const selected=computed(()=>props.options.findIndex(option=>option.value===props.modelValue));
 let lastKey=0, query='';
 const optionId=(i:number)=>`${id}-option-${i}`;
 function move(index:number) {
@@ -66,6 +66,7 @@ function key(event:KeyboardEvent) {
 .select-trigger span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .select-trigger svg { width:16px; stroke:var(--blue); fill:none; stroke-width:1.5; }
 .select-trigger[aria-expanded=true] { border-color:var(--blue); }
+.select-trigger:focus-visible { outline:2px solid #002fa7; outline-offset:2px; }
 .select-trigger:disabled { opacity:.55; cursor:not-allowed; }
 .select-options { position:absolute; inset:auto 0; top:calc(100% + 5px); z-index:16; max-height:min(15rem,38dvh); overflow:auto; list-style:none; margin:0; padding:4px; border:1px solid var(--line-strong); border-radius:7px; background:#fff; box-shadow:0 4px 12px #14245115; }
 .select-options li { line-height:1.35; padding:8px 9px; border-radius:4px; cursor:pointer; overflow-wrap:anywhere; }

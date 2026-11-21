@@ -1,0 +1,39 @@
+.pc-plan a.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none;line-height:1.25}
+.pc-plan :is(button, a, input, textarea, select):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pc-plan .plan-date-range{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.pc-plan .plan-date-range time{white-space:nowrap}
+.pc-plan .pc-plan-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0 16px;margin-top:7px;border-bottom:1px solid var(--line)}
+.pc-plan .pc-plan-toolbar .btn,.pc-plan .pc-plan-action{white-space:nowrap;min-height:40px}
+.pc-plan .pc-plan-toolbar .danger{margin-inline-start:auto}
+.pc-plan .pc-plan-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.pc-plan .pc-plan-actions :is(button,a){white-space:nowrap}
+.pc-plan .pc-plan-fields{display:grid;gap:14px;min-width:0}
+.pc-plan .pc-plan-fields label:not(.check){margin:0}
+.pc-plan .pc-plan-fields :is(input,textarea){min-width:0}
+.pc-plan .pc-plan-field-error{margin:0;color:#a32327;font-size:.84rem;font-weight:600}
+.pc-plan [aria-invalid=true]{border-color:#aa252a}
+.pc-plan .pc-plan-tag-section{margin:18px 0;background:var(--paper);border:1px solid var(--line-strong);border-radius:12px;overflow:visible}
+.pc-plan .pc-plan-tag-section :is(h2,p){margin:0}.pc-plan .pc-plan-tag-section p{margin-top:4px}
+.pc-plan .pc-plan-tag-rows{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px;padding:14px}
+.pc-plan .pc-plan-tag-row{min-width:0;padding:9px 10px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px;border:1px solid var(--line);border-radius:7px}
+.pc-plan .pc-plan-tag-row .btn{min-height:34px;padding:5px 10px;font-size:.82rem}
+.pc-plan .task-list-controls .schedule-select{align-self:end}
+.pc-plan .pc-studio-heading{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;text-align:left}
+.pc-plan .pc-studio-heading h1{margin-inline:0;text-align:left}
+.pc-plan .pc-studio-title-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.pc-plan .pc-studio-milestones{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;padding:15px}
+.pc-plan .pc-studio-milestones .milestone-card{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start;padding:14px;border:1px solid var(--line);border-radius:8px}
+.pc-plan .pc-studio-milestones .milestone-meta{display:flex;align-items:baseline;gap:9px;color:var(--muted);font-size:.82rem;font-variant-numeric:tabular-nums}
+.pc-plan .pc-studio-milestones :is(h3,p){margin:0;overflow-wrap:anywhere}
+.pc-plan .pc-studio-milestones .milestone-meta b{color:var(--blue);font-size:1.15rem}
+.pc-plan .pc-studio-milestones .check{margin:0;align-items:start;line-height:21px;overflow-wrap:anywhere}
+.pc-plan .pc-studio-milestones .check input{margin-top:2px;flex-shrink:0}
+.pc-plan .pc-studio-milestones .btn{padding-inline:10px;min-height:36px}
+.pc-plan .pc-template-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:11px;padding:14px 17px;border-top:1px solid var(--line)}
+.pc-plan .pc-template-row>div:first-child{min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}.pc-plan .pc-template-row small{color:var(--muted)}
+.pc-plan .pc-template-row .btn{font-size:.85rem;min-height:36px}
+.pc-plan .pc-template-search{display:grid;margin:11px 16px;gap:6px}
+.pc-plan .pc-instance-fields{padding:14px 16px 18px}
+.pc-plan .pc-batch-heading{border-bottom:0}.pc-plan .pc-batch-note{text-align:center;padding:0 16px 12px;margin:0;color:var(--muted);font-size:.85rem;line-height:1.55}
+.pc-plan .pc-stop-actions{display:flex;align-items:end;flex-wrap:wrap;gap:8px}.pc-plan .pc-stop-actions .btn{min-height:42px;white-space:nowrap}
+@media(max-width:860px){.pc-plan .pc-plan-toolbar .danger{margin-inline-start:0}.pc-plan .pc-studio-title-actions{justify-content:flex-start}}
