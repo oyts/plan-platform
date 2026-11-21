@@ -87,9 +87,14 @@ async function fixture(page:Page,{theme='simple',route='',legacy=false,statusCol
  await page.goto('/#/');
  const link=page.getByRole('link',{name:'日程',exact:true});
  await expect(link).toBeVisible();
- if(route) await page.evaluate(query=>{location.hash='/schedule'+query;},route);
- else await link.click();
+ // Bootstrap can replace the initial login route after signed-in navigation is rendered.
+ // Use the router link to enter the schedule before assigning the deep-link query.
+ await link.click();
  await expect(page.getByRole('heading',{name:'执行日程',exact:true})).toBeVisible();
+ if(route){
+  await page.evaluate(query=>{location.hash='/schedule'+query;},route);
+  await expect(page).toHaveURL(url=>url.hash==='#/schedule'+route);
+ }
  return {reads,writes};
 }
 
