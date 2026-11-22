@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useId } from 'vue';
-const props=withDefaults(defineProps<{label:string;maxlength?:number;disabled?:boolean;placeholder?:string}>(),{maxlength:8000});
+const props=withDefaults(defineProps<{label:string;maxlength?:number;disabled?:boolean;placeholder?:string;required?:boolean}>(),{maxlength:8000});
 const value=defineModel<string>({required:true});
 const id=useId();
 </script>
@@ -8,7 +8,7 @@ const id=useId();
   <div class="grow-field">
     <label :for="id">{{ props.label }}</label>
     <div class="grow-body" :data-text="value+' '">
-      <textarea :id="id" v-model="value" :maxlength="props.maxlength" :disabled="props.disabled" :placeholder="props.placeholder" rows="2"/>
+      <textarea :id="id" v-model="value" :maxlength="props.maxlength" :disabled="props.disabled" :placeholder="props.placeholder" :required="props.required" rows="2"/>
     </div>
   </div>
 </template>

@@ -49,6 +49,8 @@ watch(batchPages,count=>{batchPage.value=Math.min(batchPage.value,count-1);});
 watch(batchPage,()=>{activeBatch.value='';});
 function toggleBatch(id:string){activeBatch.value=activeBatch.value===id?'':id;}
 const selectedTemplate = computed(() => templates.value.find(item => item.id === instantiate.templateId) ?? null);
+const templateNotesOpen=ref(false);
+watch(()=>selectedTemplate.value?.id,()=>{templateNotesOpen.value=false;});
 const sheet=ref<'template'|'milestone'|null>(null),sheetBusy=ref(false),sheetError=ref(''),activity=ref('');
 const confirmAction=ref<{title:string;message:string;action:string;run:()=>Promise<void>}|null>(null),confirmBusy=ref(false),confirmError=ref('');
 const templateQuery=ref(''),templatePage=ref(0),TEMPLATE_PAGE=6,taskCategories=ref<string[]>([]);
@@ -217,12 +219,14 @@ onMounted(() => {void load();if(desk.value)void api.get<Task[]>(`/plans/${planId
       <p v-else-if="!loading&&!loadError" class="empty">尚无里程碑。可以添加一个要验收的阶段结果。</p>
       <div v-if="milestonePages>1" class="pagination-bar" aria-label="里程碑分页"><span>第 {{ milestonePage+1 }} / {{ milestonePages }} 页 · {{ milestones.length }} 项</span><div class="pc-plan-actions"><button class="btn" type="button" :disabled="!milestonePage" @click="milestonePage--">上一页</button><button class="btn" type="button" :disabled="milestonePage+1>=milestonePages" @click="milestonePage++">下一页</button></div></div>
     </section>
+    <section class="studio-section pc-template-workspace" aria-labelledby="pc-workspace-heading">
+    <header class="pc-workspace-heading"><h2 id="pc-workspace-heading">模板与实例</h2><p>管理常用模板，选择一份安排到日程。</p></header>
     <div class="studio-grid pc-studio-grid">
       <section class="studio-section" aria-labelledby="pc-templates">
         <header class="section-title"><div><h2 id="pc-templates">任务模板</h2><p class="helper-text">{{ templates.length }} 项</p></div><button class="btn pc-plan-action" type="button" @click="openTemplate">新增模板</button></header>
         <label v-if="templates.length" class="pc-template-search">搜索模板<input v-model="templateQuery" type="search" placeholder="名称、任务标题或分类"/></label>
         <div v-if="visibleTemplates.length">
-          <article v-for="item in visibleTemplates" :key="item.id" class="pc-template-row"><div><strong>{{ item.name }}</strong><small>{{ item.title }} · {{ item.plannedMinutes }} 分钟</small><small>{{ item.category }}</small></div><div class="pc-plan-actions"><button class="btn" type="button" :aria-label="`编辑模板 ${item.name}`" @click="editTemplate(item)">编辑</button><button class="btn danger" type="button" :aria-label="`删除模板 ${item.name}`" @click="deleteTemplate(item)">删除</button></div></article>
+          <article v-for="item in visibleTemplates" :key="item.id" class="pc-template-row" :class="{'pc-template-selected':item.id===instantiate.templateId}"><div><strong>{{ item.name }}</strong><small>{{ item.title }} · {{ item.plannedMinutes }} 分钟 · {{ item.category }}</small></div><div class="pc-plan-actions"><button class="btn pc-template-choice" type="button" :aria-label="`选用模板 ${item.name}`" :aria-pressed="item.id===instantiate.templateId" :disabled="!!activity" @click="instantiate.templateId=item.id">{{ item.id===instantiate.templateId?'已选':'选用' }}</button><button class="btn" type="button" :aria-label="`编辑模板 ${item.name}`" @click="editTemplate(item)">编辑</button><button class="btn danger" type="button" :aria-label="`删除模板 ${item.name}`" @click="deleteTemplate(item)">删除</button></div></article>
           <div class="pagination-bar" aria-label="模板分页"><span>第 {{ templatePage+1 }} / {{ templatePages }} 页 · {{ filteredTemplates.length }} 项</span><div class="pc-plan-actions"><button class="btn" type="button" :disabled="!templatePage" @click="templatePage--">上一页</button><button class="btn" type="button" :disabled="templatePage+1>=templatePages" @click="templatePage++">下一页</button></div></div>
         </div>
         <p v-else-if="!loading&&!loadError" class="empty">{{ templates.length?'没有匹配的模板。':'保存常用动作后，可快速创建单次或重复任务。' }}</p>
@@ -237,8 +241,24 @@ onMounted(() => {void load();if(desk.value)void api.get<Task[]>(`/plans/${planId
           <ScheduleDatePicker v-if="instantiate.mode!=='ONCE'" v-model="instantiate.until" label="重复至" :min="instantiate.date" :max="plan?.endDate" :disabled="!!activity" required/>
           <div class="pc-plan-actions"><button class="btn primary" :disabled="!selectedTemplate||!plan||!!activity">{{ activity==='instance'?'创建中…':instantiate.mode==='ONCE'?'创建任务':'创建重复任务' }}</button></div>
         </form>
+        <section class="pc-template-preview" aria-labelledby="pc-template-preview-title">
+          <h3 id="pc-template-preview-title">所选模板内容</h3>
+          <template v-if="selectedTemplate">
+            <p class="pc-template-preview-meta">{{ selectedTemplate.name }} · {{ selectedTemplate.plannedMinutes }} 分钟 · {{ selectedTemplate.category }}</p>
+            <p class="pc-template-preview-task">{{ selectedTemplate.title }}</p>
+            <div id="pc-template-preview-content" :class="{'pc-template-preview-expanded':templateNotesOpen}">
+              <p v-if="selectedTemplate.description" class="pc-template-preview-description">{{ selectedTemplate.description }}</p>
+              <p v-else class="helper-text">未填写任务说明。</p>
+              <p class="pc-template-preview-label">验收项 · {{ selectedTemplate.acceptance.length }} 条</p>
+              <ol v-if="selectedTemplate.acceptance.length"><li v-for="(criterion,index) in (templateNotesOpen?selectedTemplate.acceptance:selectedTemplate.acceptance.slice(0,2))" :key="index">{{ criterion }}</li></ol>
+            </div>
+            <button v-if="selectedTemplate.description || selectedTemplate.acceptance.length" class="btn" type="button" :aria-expanded="templateNotesOpen" aria-controls="pc-template-preview-content" @click="templateNotesOpen=!templateNotesOpen">{{ templateNotesOpen?'收起内容':'查看完整内容' }}</button>
+          </template>
+          <p v-else class="helper-text">{{ templates.length?'从左侧选用模板，或使用上方的「选择模板」。':'先在任务模板中新增一份，再安排到日程。' }}</p>
+        </section>
       </section>
     </div>
+    </section>
     <section class="studio-section pc-batches" aria-labelledby="pc-batches">
       <header class="pc-batch-heading"><div><h2 id="pc-batches">重复任务批次</h2><span>{{ recurrences.length }} 批</span></div><p>从指定日期起跳过未完成的实例，保留历史记录。</p></header>
       <article v-for="batch in visibleBatches" :key="batch.recurrenceId" class="pc-batch-row" :class="{'pc-batch-row--open':activeBatch===batch.recurrenceId}">

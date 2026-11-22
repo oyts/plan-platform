@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch } from 'vue';
 
-const props = defineProps<{ modelValue:string; label:string; options:readonly {value:string;label:string}[]; disabled?:boolean }>();
+const props = defineProps<{ modelValue:string; label:string; options:readonly {value:string;label:string}[]; disabled?:boolean; placeholder?:string }>();
 const emit = defineEmits<{ 'update:modelValue':[value:string] }>();
 const id=useId();
 const open=ref(false), current=ref(0), list=ref<HTMLElement>();
@@ -48,7 +48,7 @@ function key(event:KeyboardEvent) {
     <button class="select-trigger" type="button" role="combobox" :aria-labelledby="`${id}-label`" aria-haspopup="listbox"
       :aria-expanded="open" :aria-controls="`${id}-options`" :aria-activedescendant="open ? optionId(current) : undefined"
       :disabled="disabled || !options.length" @click="open ? close() : show()" @keydown="key" @blur="close">
-      <span>{{ options[selected]?.label ?? '请选择' }}</span>
+      <span>{{ options[selected]?.label ?? placeholder ?? '请选择' }}</span>
       <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4"/></svg>
     </button>
     <ul v-show="open" :id="`${id}-options`" ref="list" class="select-options" role="listbox" :aria-labelledby="`${id}-label`">

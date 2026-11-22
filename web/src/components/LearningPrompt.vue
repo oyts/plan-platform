@@ -12,12 +12,22 @@ const visible = computed(() => auth.user && learning.ready && lesson.value && !r
 </script>
 <template>
   <aside v-if="visible && lesson" class="learning-prompt" aria-label="首次使用教学">
-    <div><strong>第一次使用{{ lesson.title }}？</strong><p>用“{{ lesson.example }}”练习 {{ lesson.steps.length }} 步，不会改变真实数据。</p></div>
-    <div class="button-row"><router-link class="btn primary" :to="`/learn/${lesson.id}`">开始教学</router-link><button type="button" class="btn" @click="dismissLesson(lesson.id)">稍后再看</button></div>
-    <small>随时从“使用教学”重新打开。</small>
+    <div class="learning-copy">
+      <strong>第一次使用{{ lesson.title }}？</strong>
+      <p>用“{{ lesson.example }}”练习 {{ lesson.steps.length }} 步，不会改变真实数据。</p>
+      <small>随时从“使用教学”重新打开。</small>
+    </div>
+    <div class="learning-actions"><router-link class="btn primary" :to="`/learn/${lesson.id}`">开始教学</router-link><button type="button" class="btn" @click="dismissLesson(lesson.id)">稍后再看</button></div>
   </aside>
 </template>
 <style scoped>
-.learning-prompt{margin:20px auto 0;max-width:1240px;padding:18px 24px;border-left:4px solid #002fa7;background:#f1f4fb;display:flex;align-items:center;gap:20px;flex-wrap:wrap}.learning-prompt>div:first-child{flex:1;min-width:220px}.learning-prompt p{margin:6px 0;font-size:14px}.learning-prompt small{color:#555;width:100%}
-@media(max-width:900px){.learning-prompt{margin:12px 16px 0;padding:16px;gap:12px}.learning-prompt .button-row{width:100%;flex-wrap:wrap}.learning-prompt .btn{flex:1}}
+.learning-prompt{margin:20px auto 0;max-width:1240px;padding:14px 18px;border:1px solid var(--line);border-radius:12px;background:var(--paper,#fff);display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.learning-prompt .learning-copy{display:grid;gap:3px;flex:1 1 240px;min-width:0}
+.learning-prompt .learning-copy strong{font-size:1rem;font-weight:750;line-height:1.4}
+.learning-prompt .learning-copy p{margin:0;color:var(--ink);font-size:.86rem;line-height:1.5}
+.learning-prompt .learning-copy small{color:var(--muted);font-size:.78rem;line-height:1.45}
+.learning-prompt .learning-actions{display:flex;gap:8px;flex-wrap:wrap}
+.learning-prompt .learning-actions .btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
+.learning-prompt .learning-actions .btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+@media(max-width:600px){.learning-prompt{margin:12px 16px 0;padding:14px;gap:10px}.learning-prompt .learning-actions{width:100%}.learning-prompt .btn{flex:1}}
 </style>

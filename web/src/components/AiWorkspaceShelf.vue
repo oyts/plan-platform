@@ -3,16 +3,18 @@ import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import { WorkspaceStore, WorkspaceAutosave, exportWorkspace, parseWorkspace, type WorkspaceContent, type LocalWorkspace, type SavedWorkspace, type WorkspaceSummary } from '@/aiWorkbench';
 import type { AiSession } from '@/aiPlanning';
-const props = defineProps<{ content: WorkspaceContent; context: string; ready: boolean; pending: boolean; modified: boolean }>();
+import AiJsonFile from './AiJsonFile.vue';
+const props = defineProps<{ content: WorkspaceContent; context: string; ready: boolean; pending: boolean; modified: boolean; desktopSimple?:boolean }>();
 const emit = defineEmits<{ restore: [WorkspaceContent]; resumed: [AiSession, WorkspaceContent]; protected: [boolean] }>();
 const locals = ref<LocalWorkspace[]>([]), cloud = ref<WorkspaceSummary[]>([]), active = ref<LocalWorkspace | null>(null), saved = ref<SavedWorkspace | null>(null);
 const name = ref('我的规划草稿'), status = ref('尚未保存'), error = ref(''), busy = ref(false), recovery = ref<LocalWorkspace | null>(null), cloudConflict = ref<SavedWorkspace | null>(null), expanded = ref(false);
 const skippedNames=ref<string[]>([]);
+const cloudState=ref<'loading'|'loaded'|'failed'>('loading'),openedFile=ref(''),readingFile=ref(false);
 let store: WorkspaceStore | null = null, disposed = false, scope = '', owner = ''; const autosave = new WorkspaceAutosave();
 const hasContent = computed(() => !!(props.content.message || props.content.importJson || props.content.draft));
 const currentCopy = () => parseWorkspace(props.content);
 function identityValid() { return owner === currentQueueOwner() && scope === serverScope(); }
-async function reload() { if (!store || !identityValid()) return; locals.value = await store.list(); try { cloud.value = (await api.get<WorkspaceSummary[]>('/ai/saved-drafts')).data; } catch { /* Local material remains accessible without network. */ } }
+async function reload() { if (!store || !identityValid()) return; locals.value = await store.list(); try { cloud.value = (await api.get<WorkspaceSummary[]>('/ai/saved-drafts')).data; cloudState.value='loaded'; } catch { cloudState.value='failed'; /* Local material remains accessible without network. */ } }
 function record(): LocalWorkspace { return { id: active.value?.id ?? crypto.randomUUID(), context: props.context, name: name.value.trim() || '我的规划草稿', content: currentCopy(), updatedAt: new Date().toISOString(), cloudId: active.value?.cloudId ?? saved.value?.id ?? null, cloudVersion: active.value?.cloudVersion ?? saved.value?.version ?? -1 }; }
 async function localSave() {
   if(!hasContent.value&&!active.value)return;
@@ -46,19 +48,41 @@ async function clearCloud(selected: WorkspaceSummary[]) { if(!selected.length||!
   await autosave.cancel();busy.value=true;try{const result=(await api.post<{deleted:string[];skipped:string[]}>('/ai/saved-drafts/clear',{selected:selected.map(v=>({id:v.id,version:v.version}))})).data;skippedNames.value=result.skipped.map(id=>selected.find(v=>v.id===id)?.name??'版本变化的草稿');if(saved.value&&result.deleted.includes(saved.value.id))saved.value=null;if(active.value?.cloudId&&result.deleted.includes(active.value.cloudId)){active.value={...active.value,cloudId:null,cloudVersion:-1};await store!.save(active.value);}status.value=`已删除 ${result.deleted.length} 份；跳过 ${result.skipped.length} 份（处理或版本变化）`;await reload();}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}
 }
 async function exportCurrent(){try{const saved=await exportWorkspace(name.value,currentCopy());status.value=saved?'已交给下载或系统分享，请确认保存位置':'已取消保存，未写入文件。';}catch(e){error.value=apiMessage(e);}}
-async function importSaved(event:Event){const input=event.target as HTMLInputElement;const file=input.files?.[0];if(!file)return;try{if(file.size>300000)throw new Error('草稿文件过大，请使用本功能导出的 JSON。');const data=JSON.parse(await file.text());if(data.format!=='plan-cabin-ai-draft'||data.schemaVersion!==1)throw new Error('不是计划舱规划草稿导出文件。');const content=parseWorkspace(data.content);if(!window.confirm('载入这份私人规划草稿到编辑区？不会自动发送、生成或覆盖现有云端草稿。')||!(await preserveBeforeSwitch()))return;active.value=null;saved.value=null;recovery.value=null;name.value=typeof data.name==='string'?data.name.slice(0,120):'导入的规划草稿';emit('restore',content);status.value='已导入独立副本，未调用 AI';}catch(e){error.value=apiMessage(e);}finally{input.value='';}}
+async function openFile(file:File){
+  if(readingFile.value||busy.value||props.pending)return;
+  readingFile.value=true;error.value='';
+  try{
+    if(file.size>300000)throw new Error('草稿文件过大，请使用本功能导出的 JSON。');
+    const data=JSON.parse(await file.text());
+    if(disposed||!identityValid())return;
+    if(data.format!=='plan-cabin-ai-draft'||data.schemaVersion!==1)throw new Error('不是计划舱规划草稿导出文件。');
+    const content=parseWorkspace(data.content);
+    if(!window.confirm('载入这份私人规划草稿到编辑区？不会自动发送、生成或覆盖现有云端草稿。')||!(await preserveBeforeSwitch())||disposed||!identityValid())return;
+    active.value=null;saved.value=null;recovery.value=null;name.value=typeof data.name==='string'?data.name.slice(0,120):'导入的规划草稿';openedFile.value=file.name;emit('restore',content);status.value='已导入独立副本，未调用 AI';
+  }catch(e){error.value=apiMessage(e);}finally{readingFile.value=false;}
+}
+async function importSaved(event:Event){const input=event.target as HTMLInputElement;const file=input.files?.[0];if(file)await openFile(file);input.value='';}
 onMounted(async()=>{owner=currentQueueOwner()??'';scope=serverScope();if(!owner)return;store=new WorkspaceStore(scope,owner);try{await reload();recovery.value=locals.value.find(v=>v.context===props.context)??null;if(recovery.value)status.value='发现本机草稿，可恢复后核对';}catch(e){error.value=apiMessage(e);status.value='本机存储不可用';}});
 onBeforeUnmount(()=>{disposed=true;void autosave.cancel();});
 defineExpose({saveNow});
 </script>
 <template>
   <section class="ai-shelf" aria-label="规划草稿箱">
-    <div class="shelf-bar"><button class="text-btn" type="button" :aria-expanded="expanded" @click="expanded=!expanded">规划草稿箱 · 本机 {{locals.length}} / 云端 {{cloud.length}}</button><span role="status">{{status}}</span><button class="btn" type="button" :disabled="busy||!hasContent" @click="saveNow">保存到本机</button><button class="btn" type="button" :disabled="busy||!hasContent||!ready" @click="saveCloud()">保存到云端草稿箱</button></div>
+    <div v-if="desktopSimple" class="shelf-console">
+      <div class="shelf-summary"><h2>规划草稿箱</h2><p><span>本机 <strong>{{ locals.length }}</strong></span><span>云端 <strong v-if="cloudState==='loaded'">{{ cloud.length }}</strong><span v-else>{{ cloudState==='failed'?'暂不可读':'读取中' }}</span></span></p><span class="shelf-state" role="status">{{ status }}</span></div>
+      <div class="shelf-actions">
+        <button class="btn" type="button" :disabled="busy||!hasContent" @click="saveNow">保存到本机</button>
+        <button class="btn" type="button" :disabled="busy||!hasContent||!ready" @click="saveCloud()">保存到云端草稿箱</button>
+        <button class="btn" type="button" :aria-expanded="expanded" aria-controls="ai-saved-shelf-body" @click="expanded=!expanded">{{ expanded?'收起草稿箱':'打开草稿箱' }}</button>
+      </div>
+    </div>
+    <div v-else class="shelf-bar"><button class="text-btn" type="button" :aria-expanded="expanded" @click="expanded=!expanded">规划草稿箱 · 本机 {{locals.length}} / 云端 {{cloud.length}}</button><span role="status">{{status}}</span><button class="btn" type="button" :disabled="busy||!hasContent" @click="saveNow">保存到本机</button><button class="btn" type="button" :disabled="busy||!hasContent||!ready" @click="saveCloud()">保存到云端草稿箱</button></div>
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
     <p v-if="skippedNames.length" class="helper-text" role="status">未删除的草稿：{{skippedNames.join('、')}}。请等待请求结束或刷新版本后再选择；未取消任何 AI 请求。</p>
     <div v-if="recovery" class="shelf-recovery"><p>发现此工作区上次的本机内容。恢复只载入编辑区，不发送请求、不恢复生成确认；云端版本不同会保留两份供比较。</p><button class="btn" @click="restoreLocal(recovery)">恢复本机草稿</button><button class="btn" @click="recovery=null">暂不恢复</button></div>
-    <div v-if="expanded" class="shelf-body"><label>保存名称<input v-model="name" maxlength="120"/></label><p class="helper-text">本机和云端分别最多 30 份，每份 240 KiB；云端保存草稿独立保留至你删除，不随 30 天对话到期消失。仅保存编辑区，不含对话记录、账号凭据或同步队列。导出文件含你的私人规划，请妥善保管。</p>
-      <div class="button-row"><button class="btn" :disabled="!hasContent" @click="exportCurrent">导出当前草稿 JSON</button><label class="btn">导入已导出草稿<input type="file" accept="application/json,.json" :disabled="busy||pending" @change="importSaved"/></label><button v-if="saved" class="btn" :disabled="busy||pending||saved.processing" @click="resume">新建对话继续此草稿</button><button class="text-btn danger-text" :disabled="!locals.length||pending" @click="deleteLocal(locals.map(v=>v.id))">清空本机草稿箱</button><button class="text-btn danger-text" :disabled="!cloud.length||busy" @click="clearCloud(cloud)">清空云端保存草稿</button></div>
+    <div v-show="expanded" id="ai-saved-shelf-body" class="shelf-body"><label>保存名称<input v-model="name" maxlength="120"/></label><p class="helper-text">本机和云端分别最多 30 份，每份 240 KiB；云端保存草稿独立保留至你删除，不随 30 天对话到期消失。仅保存编辑区，不含对话记录、账号凭据或同步队列。导出文件含你的私人规划，请妥善保管。</p>
+      <div class="button-row"><button class="btn" :disabled="!hasContent" @click="exportCurrent">导出当前草稿 JSON</button><label v-if="!desktopSimple" class="btn">导入已导出草稿<input type="file" accept="application/json,.json" :disabled="busy||pending||readingFile" @change="importSaved"/></label><button v-if="saved" class="btn" :disabled="busy||pending||saved.processing" @click="resume">新建对话继续此草稿</button><button class="text-btn danger-text" :disabled="!locals.length||pending" @click="deleteLocal(locals.map(v=>v.id))">清空本机草稿箱</button><button class="text-btn danger-text" :disabled="!cloud.length||busy" @click="clearCloud(cloud)">清空云端保存草稿</button></div>
+      <AiJsonFile v-if="desktopSimple" label="导入已导出草稿" :name="openedFile" :disabled="busy||pending||readingFile" @selected="openFile"/>
       <div v-if="cloudConflict" class="shelf-conflict"><h3>云端与本机版本不同</h3><p>本机编辑未被覆盖。云端版本 {{cloudConflict.version}}：{{cloudConflict.content.draft?.title||cloudConflict.name}}；本机：{{content.draft?.title||name}}。</p><details><summary>查看两份内容</summary><h4>本机</h4><pre>{{JSON.stringify(content,null,2)}}</pre><h4>云端</h4><pre>{{JSON.stringify(cloudConflict.content,null,2)}}</pre></details><button class="btn" @click="saveCloud(true)">将本机内容另存新草稿</button></div>
       <div class="shelf-columns"><section><h3>本机草稿</h3><article v-for="item in locals" :key="item.id"><div><strong>{{item.name}}</strong><small>{{new Date(item.updatedAt).toLocaleString('zh-CN')}}</small></div><button class="btn" :disabled="busy" @click="restoreLocal(item)">恢复</button><button class="text-btn danger-text" :disabled="pending" @click="deleteLocal([item.id])">删除本机副本</button></article><p v-if="!locals.length" class="helper-text">此账号在当前服务器暂无本机草稿。</p></section><section><h3>云端保存草稿</h3><article v-for="item in cloud" :key="item.id"><div><strong>{{item.name}}</strong><small>{{item.processing?'原请求处理中':item.adjustment?'已有对象调整草稿':'新建规划草稿'}}</small></div><button class="btn" :disabled="busy" @click="openCloud(item.id)">查看／继续</button><button class="text-btn danger-text" :disabled="busy||item.processing" @click="clearCloud([item])">删除云端副本</button></article><p v-if="!cloud.length" class="helper-text">尚未独立保存云端草稿，或当前无法连接服务器。</p></section></div>
     </div>

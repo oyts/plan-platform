@@ -55,7 +55,9 @@ test('conversation resumes after reload, asks for mode, supports editing and req
 test('provider unavailable still permits validated import and keeps three entry modes', async ({ page, isMobile }, info) => {
   const counts = await fixture(page, false);
   for (const [path, name, mode] of [['/plans', '使用 AI 构建周期计划', 'PLAN'], ['/mainlines', '使用 AI 构建目标路线', 'ROUTE'], ['/todos', '使用 AI 构建今日待办', 'TODO']]) {
-    await page.goto(path); await page.getByRole('link', { name }).click(); await expect(page.getByLabel('创建方式')).toHaveValue(mode!);
+    await page.goto(path);
+    if(mode==='PLAN')await page.getByRole('button',{name:'新建计划',exact:true}).click();
+    await page.getByRole('link', { name }).click(); await expect(page.getByLabel('创建方式')).toHaveValue(mode!);
   }
   await expect(page.getByRole('button', { name: '发送给 AI' })).toBeDisabled();
   await page.getByText('给外部 AI 的格式说明', { exact: true }).click(); await expect(page.getByLabel('外部 AI 格式说明', { exact: true })).toHaveValue(/"mode": "TODO"/); await page.getByText('给外部 AI 的格式说明', { exact: true }).click();

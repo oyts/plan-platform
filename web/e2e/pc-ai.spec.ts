@@ -1,0 +1,169 @@
+import {test,expect,type Page,type Locator} from '@playwright/test';
+import type {AiDraft,AiMode,AiSession} from '../src/aiPlanning';
+import type {WorkspaceContent} from '../src/aiWorkbench';
+
+const sid='10000000-0000-4000-8000-000000000001',owner='pc-ai-synthetic',server='http://127.0.0.1:43192';
+const begin='2026-11-22',end='2026-12-10';
+const person={id:owner,email:'pc-ai-synthetic@example.test',displayName:'PC AI 模拟账号',role:'USER',emailVerified:true};
+const limits={items:100,stages:30,draftChars:128000,workspaceBytes:245760,contextChars:16000};
+const sample=(mode:AiMode='PLAN'):AiDraft=>({schemaVersion:1,mode,revision:0,title:'合成阶段草稿',startDate:mode==='PLAN'?begin:null,endDate:mode==='PLAN'?end:null,restDays:mode==='PLAN'?[7]:[],stages:mode==='ROUTE'?[{localId:'s1',title:'基础阶段'},{localId:'s2',title:'实践阶段'}]:[],items:Array.from({length:21},(_,i)=>({localId:`i${i}`,title:`合成事项 ${i+1}`,note:'合成事项说明，帮助检查长内容是否被折叠。',dueDate:mode==='ROUTE'?null:begin,plannedMinutes:30,stageId:mode==='ROUTE'?'s1':null,prerequisites:[]}))});
+const material=(draft:AiDraft)=>({format:'plan-cabin-ai-collaboration',schemaVersion:1,reference:'synthetic-reference',mode:draft.mode,instructions:'仅调整合成事项',protectedItemIds:[],draft,prompt:'合成协作'});
+type Request={path:string;method:string;query:string|null;body:string|null};
+async function fixture(page:Page,{enabled=true,existing=false,mode='PLAN',theme='simple',adjustment=false}:{enabled?:boolean;existing?:boolean;mode?:AiMode;theme?:string;adjustment?:boolean}={}){
+ let value:AiSession|null=existing?{id:sid,mode,recommendedMode:mode,version:0,draft:sample(mode),applied:null,requirementsText:'已记录目标和时间，保留每周休息日。',expiresAt:'2027-01-02T00:00:00Z',turns:Array.from({length:18},(_,i)=>({id:`turn-${i}`,state:'SUCCEEDED',message:`历史要求 ${i+1}`,reply:'这是一段不会调用外部服务的合成回复，用来验收长历史。'.repeat(6),error:null,createdAt:'2026-11-22T00:00:00Z'}))}:null;
+ const calls:{path:string;method:string;body:any}[]=[];
+ if(value&&adjustment)value.adjustment={original:sample(mode),protectedItems:['i0'],path:'/plans/alpha'};
+ let unblock:()=>void=()=>undefined,held:Promise<void>|null=null;
+ const cloud=new Map(Array.from({length:12},(_,i)=>{const id=`cloud-${i+1}`;return [id,{id,name:`合成云端草稿 ${i+1}`,version:1,updatedAt:'2026-11-22T00:00:00Z',processing:false,adjustment:false,content:{schemaVersion:1,mode,message:'',importJson:'',draft:sample(mode),sourceSessionId:null,sourceVersion:null}}];}));
+ await page.exposeBinding('pcAiApi',async(_,req:Request)=>{
+  const reply=(data:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(data)});
+  const p=req.path,m=req.method,body=req.body?JSON.parse(req.body):{};
+  if(p==='/api/auth/refresh')return reply({accessToken:'local-pc-ai-fixture',expiresInSeconds:3600,user:person});
+  if(p==='/api/auth/config')return reply({invitationEnabled:true,aiEnabled:true,planRestDaysEnabled:true,todoEnabled:true,apiVersion:1});
+  if(p==='/api/auth/me')return reply(person);
+  if(m!=='GET')calls.push({path:p,method:m,body});
+  if(p==='/api/ai/capabilities')return reply({available:enabled,message:'AI 暂未开放，可继续手动创建或导入草稿。',maxInputChars:8000,adjustmentEnabled:true,intentEnabled:true,requirementsEnabled:true,longPlanningEnabled:true,collaborationEnabled:true,limits});
+  if(p==='/api/ai/quota')return reply({dailyLimit:enabled?20:0,remaining:enabled?18:0,used:enabled?2:0,pending:0});
+  if(p==='/api/ai/sessions'&&m==='GET')return reply(value?[{id:sid,mode:value.mode,createdAt:'2026-11-22T00:00:00Z',updatedAt:'2026-11-22T00:00:00Z',adjustment:false,applied:false,processing:false}]:[]);
+  if(p==='/api/ai/sessions'&&m==='POST'){value={id:sid,mode:body.mode,recommendedMode:null,version:0,draft:null,applied:null,turns:[],requirementsText:'',expiresAt:'2027-01-02T00:00:00Z'};return reply(value,201);}
+  if(p===`/api/ai/sessions/${sid}`&&value)return reply(value);
+  if(p.endsWith('/requirements')&&value){value.requirementsText=body.text;value.version++;return reply(value);}
+  if(p.endsWith('/draft')&&value){value.draft=JSON.parse(body.draftJson);value.version++;return reply(value);}
+  if(p.endsWith('/jobs')&&value){
+   if(held)await held;
+   value.draft=sample(value.mode??'PLAN');value.version++;
+   value.turns.push({id:'new-turn',state:'SUCCEEDED',message:body.message,reply:'本轮合成回复已完成，切换不重复发送。',error:null,createdAt:'2026-11-22T00:00:00Z'});
+   return reply(value,202);
+  }
+  if(p.endsWith('/collaboration/export')&&value?.draft)return reply(material(value.draft));
+  if(p.endsWith('/collaboration/preview')&&value?.draft)return reply({binding:'BOUND',message:'协作只读预检通过',original:value.draft,proposed:JSON.parse(body.source).draft,fingerprint:'synthetic-diff',canSave:true});
+  if(p.endsWith('/collaboration/accept')&&value){value.draft=JSON.parse(body.source).draft;value.version++;return reply(value);}
+  if(p==='/api/ai/saved-drafts')return reply([...cloud.values()].map(({content,...info})=>info));
+  if(p.startsWith('/api/ai/saved-drafts/')){
+   const id=p.split('/').at(-1)!;
+   if(m==='PUT'){const content=JSON.parse(body.contentJson);const saved={id,name:body.name,version:body.version+1,updatedAt:'2026-11-22T00:00:00Z',processing:false,adjustment:false,content};cloud.set(id,saved);return reply(saved);}
+   return reply(cloud.get(id));
+  }
+  if(p==='/api/dashboard/today')return reply({date:begin,tasks:[],total:0,completed:0,actualSeconds:0,plannedMinutes:0});
+  return reply([]);
+ });
+ await page.addInitScript(({theme,owner,server})=>{
+  localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(server)}:${owner}`,JSON.stringify({version:1,theme,showIp:false,chosen:true}));
+  const w=window as typeof window&{isTauri:boolean;__TAURI_INTERNALS__:unknown;pcAiApi:(x:Request)=>Promise<unknown>};
+  w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(cmd:string,args:{request:Request})=>cmd==='desktop_info'?{version:'0.1.30',serverUrl:server,updatesEnabled:false}:cmd==='desktop_request'?w.pcAiApi(args.request):cmd==='reminder_status'?{enabled:false}:null};
+ },{theme,owner,server});
+ await page.goto('/#/');
+ await expect(page.getByRole('button',{name:'PC AI 模拟账号 · 退出'})).toBeVisible();
+ await expect(page).not.toHaveURL(/#\/login/);
+ return {calls,current:()=>value,hold:()=>{held=new Promise<void>(resolve=>{unblock=resolve;});},release:()=>{unblock();held=null;}};
+}
+
+async function onPath(page:Page,path:string){await page.evaluate(to=>{location.hash=to;},path);await expect(page).toHaveURL(url=>url.hash==='#'+path);}
+async function ai(page:Page,existing=false){await onPath(page,existing?`/ai?session=${sid}`:'/ai');await expect(page.getByRole('heading',{name:'AI 规划助手',exact:true})).toBeVisible();}
+function tab(page:Page,name:string){return page.getByRole('tab',{name:new RegExp(`^${name}`)});}
+async function choose(select:Locator,label:string){await select.click();await select.page().getByRole('listbox').getByRole('option',{name:label,exact:true}).click();}
+const file=(name:string,value:unknown)=>({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+
+test('the shared teaching prompt covers all lesson destinations, supports keyboard and dismiss/reopen in narrow and alternate themes',async({page},info)=>{
+ await fixture(page);
+ const banner=page.getByRole('complementary',{name:'首次使用教学'});
+ for(const [path,topic] of [['/plans','周期计划'],['/routes','目标路线'],['/todos','今日待办'],['/sync','离线与同步'],['/ai','AI 规划'],['/templates','整套模板']]){
+  await onPath(page,path);await expect(banner).toContainText('第一次使用'+topic);
+  const link=banner.getByRole('link',{name:'开始教学'});await expect(link).toHaveCSS('text-decoration-line','none');await expect(link).toHaveCSS('justify-content','center');
+  expect(await banner.locator('.learning-copy').locator('small').textContent()).toContain('使用教学');
+ }
+ await banner.screenshot({path:info.outputPath('teaching-prompt.png')});
+ await page.setViewportSize({width:600,height:520});await onPath(page,'/ai');
+ await expect(banner.getByRole('link',{name:'开始教学'})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+ await banner.getByRole('button',{name:'稍后再看'}).click();await expect(banner).toHaveCount(0);
+ await onPath(page,'/plans');const lesson=banner.getByRole('link',{name:'开始教学'});await lesson.focus();await expect(lesson).toBeFocused();await lesson.press('Enter');await expect(page).toHaveURL(/\/learn\/plan/);
+ const isolated=await page.context().browser()!.newContext({baseURL:new URL(page.url()).origin,serviceWorkers:'block'});
+ try{const stars=await isolated.newPage();await fixture(stars,{theme:'stars',enabled:false});await ai(stars);await expect(stars.getByRole('complementary',{name:'首次使用教学'}).getByRole('link',{name:'开始教学'})).toHaveCSS('text-decoration-line','none');}finally{await isolated.close();}
+});
+
+test('PC fallback, quota, real draft counts, help and offline-safe JSON import use the new controls',async({page},info)=>{
+ const f=await fixture(page,{enabled:false});await ai(page);
+ const fallback=page.getByRole('region',{name:'AI 服务不可用'});
+ for(const name of ['手动周期计划','手动目标路线','手动待办'])await expect(fallback.getByRole('link',{name})).toHaveCSS('text-decoration-line','none');
+ const shelf=page.getByRole('region',{name:'规划草稿箱'});await expect(shelf).toContainText(/本机\s*0/);await expect(shelf).toContainText(/云端\s*12/);await expect(shelf.getByRole('status').first()).toHaveText('尚未保存');
+ await expect(page.getByRole('region',{name:'本日 AI 额度'})).toContainText(/剩余\s*0/);
+ await page.locator('.ai-help summary').click();await expect(page.getByRole('link',{name:'进入 AI 四步教学'})).toHaveAttribute('href',/#\/learn\/ai/);await expect(page.getByLabel('AI 规划容量')).toContainText('100 项');
+ await page.locator('.ai-help summary').click();await page.screenshot({path:info.outputPath('ai-command-area.png')});
+ await tab(page,'导入与协作').click();
+ const pane=page.getByRole('tabpanel',{name:'导入与协作'}),importBtn=pane.getByRole('button',{name:'导入并校验草稿'});
+ const chooseFile=pane.getByRole('button',{name:'选择草稿 JSON 文件'});await expect(chooseFile).toBeVisible();
+ const selected=page.waitForEvent('filechooser');await chooseFile.press('Enter');const selectedFile=await selected;await selectedFile.setFiles(file('local-synthetic-draft.json',sample()));
+ await expect(pane.getByText('local-synthetic-draft.json',{exact:true})).toBeVisible();expect(f.calls.filter(x=>x.path.startsWith('/api/ai/'))).toHaveLength(0);
+ await expect(importBtn).toBeDisabled();await choose(pane.getByRole('combobox',{name:'草稿模式'}),'周期计划');await expect(importBtn).toBeDisabled();
+ const consent=pane.getByRole('checkbox',{name:/同意上方对话处理说明/});
+ await expect(consent.locator('..')).toHaveCSS('align-items','start');await consent.check();await importBtn.click();
+ await expect(pane.getByRole('button',{name:'查看草稿预览'})).toBeVisible();expect(f.calls.filter(x=>x.path.endsWith('/jobs')||x.path.endsWith('/apply'))).toHaveLength(0);
+ await pane.getByRole('button',{name:'查看草稿预览'}).click();await expect(tab(page,'草稿预览')).toBeFocused();await expect(page.getByRole('button',{name:'确认生成',exact:true})).toBeDisabled();
+});
+
+test('long chat and draft share document scroll; tab switching retains edits and never duplicates a pending send',async({page},info)=>{
+ const f=await fixture(page,{existing:true});await ai(page,true);
+ await expect(page.getByText('历史要求 18',{exact:true})).toBeVisible();
+ const work=page.getByRole('tablist',{name:'AI 工作区'}),chat=tab(page,'对话'),draft=tab(page,'草稿预览');
+ const message=page.getByRole('textbox',{name:'你的目标或修改要求'});
+ await expect(page.locator('.ai-chat-body')).toHaveCSS('overflow-y','visible');await expect(page.locator('.ai-turns')).toHaveCSS('max-height','none');
+ await chat.focus();await chat.press('ArrowRight');await expect(draft).toBeFocused();await expect(draft).toHaveAttribute('aria-selected','true');
+ await expect(page.locator('.ai-preview-body')).toHaveCSS('overflow-y','visible');await expect(page.getByRole('textbox',{name:'任务标题',exact:true})).toHaveCount(10);
+ await page.getByRole('button',{name:'下一组',exact:true}).click();await expect(page.getByRole('textbox',{name:'任务标题',exact:true}).first()).toHaveValue('合成事项 11');
+ await draft.press('Home');await expect(chat).toBeFocused();await message.fill('确认调用模拟接口，并保留输入状态。');
+ f.hold();await page.getByRole('button',{name:'发送并讨论',exact:true}).click();await expect.poll(()=>f.calls.filter(x=>x.path.endsWith('/jobs')).length).toBe(1);
+ await tab(page,'导入与协作').click();f.release();await expect.poll(()=>f.current()?.turns.length).toBe(19);
+ await expect(tab(page,'导入与协作')).toHaveAttribute('aria-selected','true');await chat.click();await expect(page.getByText('本轮合成回复已完成，切换不重复发送。')).toBeVisible();
+ await page.getByRole('button',{name:'跳到最新回复'}).click();expect(await page.evaluate(()=>window.scrollY)).toBeGreaterThan(200);
+ await page.setViewportSize({width:880,height:470});expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
+ await expect(work).toBeInViewport();await message.fill('留在编辑中的文字，切换后仍存在。');
+ await draft.click();await expect(page.getByRole('textbox',{name:'任务标题',exact:true}).first()).toHaveValue('合成事项 1');
+ await chat.click();await expect(message).toHaveValue('留在编辑中的文字，切换后仍存在。');await expect(page.getByRole('button',{name:'保存需求笔记',exact:true})).toBeVisible();
+ await page.screenshot({path:info.outputPath('ai-chat-short-window.png')});expect(f.calls.filter(x=>x.path.endsWith('/jobs'))).toHaveLength(1);
+});
+
+test('collaboration file cancellation, reselection, read-only preview and new-chat navigation preserve the intended steps',async({page},info)=>{
+ const f=await fixture(page,{existing:true,mode:'ROUTE'});await ai(page,true);await expect(page.getByText('历史要求 18',{exact:true})).toBeVisible();await tab(page,'导入与协作').click();
+ const panel=page.getByRole('region',{name:'外部AI协作'});
+ await panel.getByLabel('外部修改要求',{exact:true}).fill('只改第一条事项说明。');await expect(panel.getByRole('button',{name:/准备协作材料/})).toBeDisabled();await panel.getByRole('checkbox',{name:/我已核对所选草稿/}).check();
+ await panel.getByRole('button',{name:/准备协作材料/}).click();await expect(panel.getByText('已准备所选协作材料；尚未发给任何外部服务。')).toBeVisible();
+ const source=panel.getByRole('textbox',{name:'外部返回协作JSON'}),input=panel.locator('input[type=file]');
+ const data=material(sample('ROUTE'));data.draft.items[0].note='合成返回的新说明';
+ await input.setInputFiles(file('returned-synthetic.json',data));await expect(panel.getByText('returned-synthetic.json',{exact:true})).toBeVisible();
+ await input.setInputFiles([]);await expect(source).toHaveValue(JSON.stringify(data));await expect(panel.getByText('returned-synthetic.json',{exact:true})).toBeVisible();
+ await input.setInputFiles(file('wrong-file.json',{format:'plan-cabin-ai-draft'}));await expect(panel.getByRole('alert')).toContainText('工作区备份');await expect(source).toHaveValue(JSON.stringify(data));
+ await input.setInputFiles(file('returned-synthetic.json',data));await expect(panel.getByRole('alert')).toHaveCount(0);
+ await tab(page,'对话').click();await tab(page,'导入与协作').click();await expect(panel.getByText('returned-synthetic.json',{exact:true})).toBeVisible();
+ const before=f.current()?.version;await panel.getByRole('button',{name:'只读预检协作材料'}).click();await expect(panel.getByRole('region',{name:'协作差异预览'})).toContainText('合成返回的新说明');
+ const apply=panel.getByRole('button',{name:'确认保存返回草稿'});await expect(apply).toBeDisabled();expect(f.current()?.version).toBe(before);
+ await panel.getByRole('checkbox',{name:/我已核对差异/}).check();await apply.click();await expect(panel.getByRole('status').filter({hasText:'已保存到对话草稿'})).toBeVisible();
+ expect(f.current()?.applied).toBeNull();expect(f.calls.filter(x=>x.path.endsWith('/jobs')||x.path.endsWith('/apply'))).toHaveLength(0);
+ await panel.getByRole('button',{name:'选择协作JSON文件'}).scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('ai-collaboration-file.png')});
+ await page.getByRole('button',{name:'新建对话',exact:true}).click();await expect(tab(page,'对话')).toHaveAttribute('aria-selected','true');await expect(page.getByRole('textbox',{name:'你的目标或修改要求'})).toHaveValue('');
+});
+
+test('desktop draft controls, cloud/local copies and file restore keep private workspace and confirmations',async({page})=>{
+ const f=await fixture(page,{existing:true,mode:'ROUTE'});await ai(page,true);await expect(page.getByText('历史要求 18',{exact:true})).toBeVisible();await tab(page,'草稿预览').click();
+ const item=page.locator('.ai-draft-item').first();await choose(item.getByRole('combobox',{name:'所属阶段'}),'实践阶段');
+ const changed=page.locator('.ai-draft-item').filter({has:page.getByText('步骤 2',{exact:true})});await changed.getByText(/前置步骤/).click();await changed.getByRole('checkbox',{name:'合成事项 1',exact:true}).check();
+ await page.getByRole('button',{name:'保存草稿修改',exact:true}).click();await expect.poll(()=>f.current()?.draft?.items[0].stageId).toBe('s2');
+ expect(f.current()?.draft?.items.some(i=>i.prerequisites.includes('i0'))).toBe(true);
+ const shelf=page.getByRole('region',{name:'规划草稿箱'});await shelf.getByRole('button',{name:'保存到云端草稿箱'}).click();await expect(shelf).toContainText('已保存云端');await expect(shelf).toContainText(/云端\s*13/);
+ await shelf.getByRole('button',{name:'打开草稿箱'}).click();
+ const data:WorkspaceContent={schemaVersion:1,mode:'ROUTE',message:'本机文件内的输入',importJson:'',draft:sample('ROUTE'),sourceSessionId:null,sourceVersion:null};
+ page.once('dialog',d=>d.dismiss());await shelf.locator('input[type=file]').setInputFiles(file('private-synthetic.json',{format:'plan-cabin-ai-draft',schemaVersion:1,name:'恢复候选',content:data}));await expect(shelf.getByText('private-synthetic.json')).toHaveCount(0);
+ page.once('dialog',d=>d.accept());await shelf.locator('input[type=file]').setInputFiles(file('private-synthetic.json',{format:'plan-cabin-ai-draft',schemaVersion:1,name:'恢复候选',content:data}));await expect(shelf).toContainText('private-synthetic.json');
+ await tab(page,'对话').click();await expect(page.getByRole('textbox',{name:'你的目标或修改要求'})).toHaveValue('本机文件内的输入');await tab(page,'草稿预览').click();await expect(page.getByRole('button',{name:'确认生成',exact:true})).toBeDisabled();
+ expect(f.calls.filter(x=>x.path.endsWith('/jobs')||x.path.endsWith('/apply'))).toHaveLength(0);
+});
+
+test('pacing examples keep replacement confirmation and return from another tab without sending',async({page})=>{
+ const f=await fixture(page,{existing:true,adjustment:true});await ai(page,true);await expect(page.getByText('历史要求 18',{exact:true})).toBeVisible();
+ const message=page.getByRole('textbox',{name:'你的目标或修改要求'}),guide=page.getByRole('region',{name:'调整节奏指南'});
+ await expect(guide.getByRole('link',{name:'查看 AI 教学'})).toHaveCSS('text-decoration-line','none');
+ await message.fill('仍未发送的原需求');await tab(page,'草稿预览').click();
+ const idea=guide.getByRole('button').first();
+ page.once('dialog',d=>d.dismiss());await idea.click();await expect(tab(page,'草稿预览')).toHaveAttribute('aria-selected','true');
+ page.once('dialog',d=>d.accept());await idea.click();await expect(tab(page,'对话')).toHaveAttribute('aria-selected','true');
+ await expect(message).not.toHaveValue('仍未发送的原需求');await expect(message).not.toHaveValue('');expect(f.calls.filter(x=>x.path.endsWith('/jobs')).length).toBe(0);
+});

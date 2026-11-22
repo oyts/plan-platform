@@ -11,7 +11,7 @@ async function setup(page:Page,{native=true,theme='simple',many=false,batchCount
  const secondPlan:Plan={...plan,id:'beta',name:'第二个合成计划',restDays:[2,4]};
  const tags:Tag[]=[{id:'total',name:'通用',color:'#7851AD',overall:true,version:1},{id:'prep',name:'料理准备',color:'#217A55',overall:false,version:2}];
  const tasks:Task[]=[{id:'task-1',planId:'alpha',tagId:'prep',tagName:'料理准备',tagColor:'#217A55',date:start,startTime:'09:17:25',endTime:'10:43:00',plannedMinutes:64,category:'料理实验',title:'练习备菜',description:'复用已有步骤',acceptance:['复核用量','记录做法'],resourceUrl:'',required:true,sortOrder:0,version:2,progress:{status:'PARTIAL',accumulatedSeconds:96,startedAt:null,completedAt:null,acceptanceChecks:[true,false],note:'保留计时',deferTo:null,skipReason:'',version:2}}];
- const templates:TaskTemplate[]=Array.from({length:23},(_,i)=>({id:`template-${i+1}`,name:`料理 · 模板 ${String(i+1).padStart(2,'0')}`,category:'模板练习',title:`复用任务 ${i+1}`,description:'模板内容',acceptance:['原验收标准'],plannedMinutes:40,resourceUrl:'',required:true,version:3}));
+ const templates:TaskTemplate[]=Array.from({length:23},(_,i)=>({id:`template-${i+1}`,name:`料理 · 模板 ${String(i+1).padStart(2,'0')}`,category:'模板练习',title:`复用任务 ${i+1}`,description:i===5?'需要查看完整的模板说明。'.repeat(20):'模板内容',acceptance:i===5?['明确验收一','明确验收二','明确验收三']:['原验收标准'],plannedMinutes:40,resourceUrl:'',required:true,version:3}));
  const milestones:Milestone[]=[{id:'mile-1',planId:'alpha',name:'第一次备菜',date:start,description:'两步验证后保存证据',acceptance:['写用量','写配方'],checks:[false,false],note:'',reviewedAt:null,version:1},{id:'mile-2',planId:'alpha',name:'第二次备菜',date:'2026-11-23',description:'复盘',acceptance:[],checks:[],note:'',reviewedAt:null,version:1}];
  const batches:RecurrenceBatch[]=[{recurrenceId:'batch-1',title:'周末备菜',category:'料理实验',firstDate:start,lastDate:'2026-11-29',taskCount:4,completedCount:1,openCount:3}];
  if(batchCount===0)batches.length=0;
@@ -84,6 +84,10 @@ async function setup(page:Page,{native=true,theme='simple',many=false,batchCount
  },{native,theme,server,owner:user.id});
  await page.goto(native?'/#/':'/');
  await page.locator('.site-header').waitFor({state:'attached'});
+ if(native){
+  await expect(page.getByRole('button',{name:`${user.displayName} · 退出`})).toBeVisible();
+  await expect(page).not.toHaveURL(/#\/login/);
+ }
  return {
    writes,reads,native,failNext:(path:string)=>{failure=path;},failRead:(path:string)=>{failReadPath=path;},emptyPlans:()=>{hasPlan=false;},
    changeFirstMilestone:()=>{advance(milestones[0],{acceptance:['新版验收'],checks:[false],note:'云端新版复盘'});},
@@ -321,9 +325,25 @@ test('batch summary is independent of template and instance height and expands o
  await list.screenshot({path:info.outputPath('full-width-batches.png')});
  await page.setViewportSize({width:720,height:580});const template=page.getByRole('region',{name:'任务模板'});
  const tb=(await template.boundingBox())!,ib=(await pane.boundingBox())!,bb=(await list.boundingBox())!;
- expect(Math.abs(tb.x-ib.x)).toBeLessThanOrEqual(1);expect(ib.y).toBeGreaterThan(tb.y+tb.height);expect(bb.y).toBeGreaterThan(ib.y+ib.height);
+ expect(Math.abs(tb.x-ib.x)).toBeLessThanOrEqual(1);expect(ib.y).toBeGreaterThanOrEqual(tb.y+tb.height-1);expect(bb.y).toBeGreaterThan(ib.y+ib.height);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
  expect(f.writes).toHaveLength(0);
+});
+
+test('template and instance share one workspace; selected summary uses real details and does not alter batches',async({page},info)=>{
+ const f=await setup(page,{batchCount:6});await navigate(page,'/plans/alpha/studio');
+ const workspace=page.getByRole('region',{name:'模板与实例'}),item=workspace.getByRole('region',{name:'所选模板内容'});
+ await expect(item).toContainText('料理 · 模板 01 · 40 分钟');await expect(item).toContainText('原验收标准');
+ await choose(workspace.getByRole('combobox',{name:'选择模板'}),'请选择模板');await expect(item).toContainText('从左侧选用模板');
+ await workspace.getByRole('button',{name:'选用模板 料理 · 模板 06'}).click();await expect(item).toContainText('复用任务 6');await expect(item).toContainText('验收项 · 3 条');await expect(item.getByText('明确验收三')).toHaveCount(0);
+ await item.getByRole('button',{name:'查看完整内容'}).click();await expect(item.getByText('明确验收三')).toBeVisible();await item.getByRole('button',{name:'收起内容'}).click();
+ await workspace.getByLabel('搜索模板').fill('料理 · 模板 23');await expect(item).toContainText('复用任务 6');
+ await workspace.getByRole('button',{name:'选用模板 料理 · 模板 23'}).click();await expect(item).toContainText('复用任务 23');
+ await workspace.getByLabel('搜索模板').clear();await workspace.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('template-workspace.png')});
+ const batches=page.getByRole('region',{name:'重复任务批次'});await expect(batches.locator('article')).toHaveCount(4);
+ expect((await batches.boundingBox())!.y).toBeGreaterThan((await workspace.boundingBox())!.y+(await workspace.boundingBox())!.height);
+ await page.setViewportSize({width:780,height:540});const template=workspace.getByRole('region',{name:'任务模板'}),form=workspace.getByRole('region',{name:'创建任务实例'});
+ expect((await form.boundingBox())!.y).toBeGreaterThan((await template.boundingBox())!.y);expect(f.writes).toHaveLength(0);
 });
 
 test('narrow PC fits and other platforms keep their original controls',async({page})=>{
