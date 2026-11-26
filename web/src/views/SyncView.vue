@@ -1,27 +1,46 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { apiMessage, currentQueueOwner } from '@/api/client';
+import { apiMessage, currentQueueOwner, hasToken } from '@/api/client';
 import { deleteOperation, listOperations, onQueueChange, type OfflineOperation } from '@/offlineQueue';
 import { synchronizeQueue } from '@/queueSync';
 import { requiresConnection } from '@/connectionState';
-import { hasToken } from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
 import ConflictComparison from '@/components/ConflictComparison.vue';
+import { isSimplePlanDesktop } from '@/pcPlanFields';
 const auth = useAuthStore();
 
+const desk = computed(isSimplePlanDesktop);
 const rows = ref<OfflineOperation[]>([]);
+const readState = ref<'loading' | 'ready' | 'failed'>('loading');
 const busy = ref(false);
 const online = ref(navigator.onLine);
 const notice = ref('');
 const error = ref('');
 const comparing=ref<OfflineOperation|null>(null);
 const pendingCount = computed(() => rows.value.filter((row) => row.status === 'PENDING').length);
+const unsyncedCount = computed(() => rows.value.filter((row) => row.status === 'PENDING' || row.status === 'FAILED').length);
 const conflictCount = computed(() => rows.value.filter((row) => row.status === 'CONFLICT').length);
+const rowsVisible = computed(() => !desk.value || readState.value === 'ready');
 let stopQueueListener: (() => void) | undefined;
+let loadId = 0;
 
 async function load(): Promise<void> {
+  const id = ++loadId;
   const ownerId = currentQueueOwner();
-  rows.value = ownerId ? await listOperations(ownerId) : [];
+  if (readState.value === 'failed') readState.value = 'loading';
+  try {
+    const result = ownerId ? await listOperations(ownerId) : [];
+    if (id !== loadId) return;
+    if (!ownerId || ownerId !== currentQueueOwner()) {
+      rows.value = [];
+      readState.value = 'failed';
+      return;
+    }
+    rows.value = result;
+    readState.value = 'ready';
+  } catch {
+    if (id === loadId) readState.value = 'failed';
+  }
 }
 
 async function retryAll(limit = Infinity): Promise<void> {
@@ -84,18 +103,37 @@ onMounted(async () => {
   await load();
 });
 onUnmounted(() => {
+  loadId++;
   stopQueueListener?.(); window.removeEventListener('online', updateOnline); window.removeEventListener('offline', updateOnline);
 });
 </script>
 
 <template>
-  <div class="page sync-page">
-    <header class="page-head sync-head">
+  <div class="page sync-page" :class="{ 'pc-sync': desk }">
+    <header v-if="desk" class="page-head pc-sync-head">
+      <h1>同步中心</h1>
+      <dl class="pc-sync-totals" aria-label="这台设备的同步情况">
+        <div><dt>待同步</dt><dd>{{ readState === 'ready' ? unsyncedCount : '—' }}</dd></div>
+        <div :class="{ 'has-conflicts': readState === 'ready' && conflictCount }"><dt>待处理冲突</dt><dd>{{ readState === 'ready' ? conflictCount : '—' }}</dd></div>
+      </dl>
+    </header>
+    <header v-else class="page-head sync-head">
       <div><p class="eyebrow">OFFLINE QUEUE / CONFLICT DESK</p><h1>同步中心</h1></div>
       <div class="sync-summary"><strong>{{ rows.length }}</strong><span>本地操作</span><b>{{ conflictCount }}</b><span>待处理冲突</span></div>
     </header>
 
-    <section class="sync-explainer">
+    <section v-if="desk" class="pc-sync-guide" aria-labelledby="pc-sync-guide-title">
+      <header class="pc-sync-guide-head">
+        <h2 id="pc-sync-guide-title">同步说明</h2>
+        <router-link class="btn pc-sync-offline-link" to="/offline">查看离线范围与预加载</router-link>
+      </header>
+      <ul class="pc-sync-guide-list">
+        <li><strong>没网也能改</strong><p>支持离线编辑的改动会先保存在这台设备。</p></li>
+        <li><strong>联网后同步</strong><p>恢复网络后，可以在这里把本机改动同步到云端。</p></li>
+        <li><strong>有冲突先比较</strong><p>同一项在别处也改过时，先比较两个版本，再决定保留哪部分。</p></li>
+      </ul>
+    </section>
+    <section v-else class="sync-explainer">
       <div><span>01</span><strong>离线暂存</strong><p>支持离线的计划、任务、标签、路线编辑与今日待办操作会保存在当前设备，不保存登录令牌。</p></div>
       <div><span>02</span><strong>幂等重放</strong><p>每项操作都有唯一键；网络中断后的重复提交不会生成两份数据。</p></div>
       <div><span>03</span><strong>冲突停靠</strong><p>服务器已被其他设备修改时停止覆盖，由你查看最新数据并决定是否重新编辑。</p></div>
@@ -104,15 +142,15 @@ onUnmounted(() => {
     <p v-if="!online" class="sync-offline">当前离线。你仍可继续支持离线的编辑，联网后回到这里同步。</p>
     <p v-if="error" class="error-text">{{ error }}</p>
     <p v-if="notice" class="success-text">{{ notice }}</p>
-    <router-link class="btn" to="/offline">查看离线范围与预加载</router-link>
+    <router-link v-if="!desk" class="btn" to="/offline">查看离线范围与预加载</router-link>
 
     <section class="sync-ledger">
       <header class="section-title">
-        <div><p class="eyebrow">LOCAL OPERATION LEDGER</p><h2>待同步操作</h2></div>
-        <div class="button-row"><span>{{ pendingCount }} 项等待</span><button class="btn primary" :disabled="!online || busy || !rows.length" @click="retryAll()">{{ busy ? '同步中…' : '同步等待项' }}</button></div>
+        <div><p v-if="!desk" class="eyebrow">LOCAL OPERATION LEDGER</p><h2>待同步操作</h2></div>
+        <div class="button-row"><span v-if="!desk">{{ pendingCount }} 项等待</span><button class="btn primary" :disabled="!online || busy || !rowsVisible || !rows.length" @click="retryAll()">{{ busy ? '同步中…' : '同步等待项' }}</button></div>
       </header>
 
-      <article v-for="row in rows" :key="row.id" class="sync-row" :class="`sync-row--${row.status.toLowerCase()}`">
+      <article v-for="row in (rowsVisible ? rows : [])" :key="row.id" class="sync-row" :class="`sync-row--${row.status.toLowerCase()}`">
         <div class="sync-method"><strong>{{ row.method }}</strong><span>{{ row.attempts }} 次尝试</span></div>
         <div class="sync-copy">
           <div><span class="sync-status">{{ statusName(row.status) }}</span><time>{{ new Date(row.createdAt).toLocaleString('zh-CN') }}</time></div>
@@ -128,8 +166,45 @@ onUnmounted(() => {
           <button class="btn danger" :disabled="busy" @click="discard(row)">放弃本地操作</button>
         </div>
       </article>
-      <div v-if="!rows.length" class="sync-empty"><strong>队列为空</strong><p>当前设备没有待同步操作；独立保存的本机草稿仍需你主动提交，不代表已经上传。</p></div>
+      <p v-if="desk && readState === 'loading'" class="pc-sync-read-state" role="status">正在读取这台设备的改动…</p>
+      <div v-else-if="desk && readState === 'failed'" class="pc-sync-read-state">
+        <p role="alert">无法读取这台设备的改动。</p>
+        <button class="btn" type="button" @click="load">重新读取</button>
+      </div>
+      <div v-else-if="!rows.length" class="sync-empty"><strong>队列为空</strong><p>{{ desk ? '这台设备没有待同步的改动。' : '当前设备没有待同步操作；独立保存的本机草稿仍需你主动提交，不代表已经上传。' }}</p></div>
     </section>
     <ConflictComparison :operation="comparing" @close="comparing=null" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
   </div>
 </template>
+
+<style scoped>
+.pc-sync .pc-sync-head { justify-content:flex-start; align-items:center; gap:10px 24px; padding-bottom:0; }
+.pc-sync-totals { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin:0; font-variant-numeric:tabular-nums; }
+.pc-sync-totals > div { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); }
+.pc-sync-totals dt { color:var(--muted); font-size:.8125rem; }
+.pc-sync-totals dd { margin:0; color:var(--blue); font-size:1.125rem; font-weight:750; }
+.pc-sync-totals .has-conflicts dd { color:#93370d; }
+.pc-sync-guide { margin-top:16px; border:1px solid var(--line); border-radius:12px; background:var(--paper); }
+.pc-sync-guide-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; padding:12px 16px; border-bottom:1px solid var(--line); }
+.pc-sync-guide-head h2 { margin:0; font-size:1rem; }
+.pc-sync .pc-sync-offline-link { display:inline-flex; align-items:center; justify-content:center; min-height:38px; text-align:center; text-decoration:none; }
+.pc-sync-guide-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0; padding:0; list-style:none; }
+.pc-sync-guide-list li { padding:12px 16px; }
+.pc-sync-guide-list li + li { border-left:1px solid var(--line); }
+.pc-sync-guide-list strong { font-size:.875rem; }
+.pc-sync-guide-list p { margin:4px 0 0; color:var(--muted); font-size:.8125rem; line-height:1.55; }
+.pc-sync .sync-ledger { margin-top:16px; }
+.pc-sync .sync-ledger > .section-title { display:flex; flex-wrap:wrap; gap:8px 16px; padding:12px 16px; }
+.pc-sync .sync-empty { min-height:0; display:block; padding:28px 16px; }
+.pc-sync .sync-empty strong { font-size:1.125rem; }
+.pc-sync-read-state { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; margin:0; padding:18px 16px; }
+.pc-sync-read-state p { margin:0; }
+@media (min-width: 701px) and (max-width: 1000px) {
+  :global(.app-shell:has(.pc-sync) .site-header .workspace-toggle) { grid-template-columns:16px minmax(0,1fr) 11px; gap:5px; padding-inline:7px; }
+  :global(.app-shell:has(.pc-sync) .site-header .workspace-toggle > span) { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+}
+@media (max-width: 620px) {
+  .pc-sync-guide-list { grid-template-columns:1fr; }
+  .pc-sync-guide-list li + li { border-left:0; border-top:1px solid var(--line); }
+}
+</style>
