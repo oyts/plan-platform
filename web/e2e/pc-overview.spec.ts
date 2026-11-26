@@ -1,0 +1,92 @@
+import { test, expect, type Page } from '@playwright/test';
+
+const day='2026-11-26', next='2026-11-27', server='http://127.0.0.1:43222';
+const person={id:'synthetic-overview-user',email:'pc-overview@example.test',displayName:'提醒合成验收',role:'USER',emailVerified:true};
+type Req={path:string;method:string;query:string|null;body:string|null};
+const demo={enabled:false,includePlans:true,includeTodos:true,showOverdue:true,lookAheadDays:3,version:1};
+async function fixture(page:Page,{theme='simple',empty=false}={}){
+  await page.clock.setFixedTime(new Date(`${day}T04:00:00Z`));
+  const seen:Req[]=[];
+  let settings={...demo},failRoutes=false,holdItems=false,release:()=>void=()=>undefined;
+  const reply=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  await page.exposeBinding('pcOverviewApi',async(_,req:Req)=>{
+    const p=req.path,q=new URLSearchParams(req.query??''),d=q.get('date')??day,pg=Number(q.get('page')??0);
+    if(p==='/api/auth/config')return reply({registrationEnabled:false,invitationEnabled:true,todoEnabled:true});
+    if(p==='/api/auth/refresh')return reply({accessToken:'synthetic-overview-session',expiresInSeconds:3600,user:person});
+    if(p==='/api/dashboard/today')return reply({date:day,tasks:[],total:0,completed:0,actualSeconds:0,plannedMinutes:0});
+    if(p.startsWith('/api/daily/'))seen.push(req);
+    if(p==='/api/daily/summary')return reply({date:d,through:d,plan:{today:empty?0:21,overdue:0,upcoming:0},todo:{today:empty?0:1,overdue:0,upcoming:0},activeRoutes:empty?0:1});
+    if(p==='/api/daily/items'){
+      if(holdItems){holdItems=false;await new Promise<void>(resolve=>{release=resolve;});}
+      const todo=q.get('mode')==='TODO', kind=todo?'TODO':'PLAN', content=empty||q.get('bucket')!=='TODAY'?[]:[{kind,id:`${kind}-${pg}`,parentId:'plan-synthetic',title:`${todo?'合成待办':'合成计划'} ${d} · 第 ${pg+1} 页`,parentName:todo?'':'论文练习',dueDate:d,status:'PENDING'}];
+      return reply({content,page:pg,size:20,totalElements:content.length?(todo?1:21):0,totalPages:content.length?(todo?1:2):0});
+    }
+    if(p==='/api/daily/routes')return failRoutes?reply({message:'路线暂时无法读取'},503):reply({content:empty?[]:[{id:'route-synthetic',name:'合成吉他路线',completed:2,total:5}],page:pg,size:10,totalElements:empty?0:1,totalPages:empty?0:1});
+    if(p==='/api/daily/reminders'){
+      if(req.method==='PUT')settings={...JSON.parse(req.body??'{}'),version:settings.version+1};
+      return reply(settings);
+    }
+    return reply([]);
+  });
+  await page.route('**/api/**',route=>route.abort());
+  await page.addInitScript(({server,person,theme})=>{
+    localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(server)}:${person.id}`,JSON.stringify({version:1,theme,showIp:false,chosen:true}));
+    const w=window as typeof window&{isTauri:boolean;__TAURI_INTERNALS__:unknown;pcOverviewApi:(req:Req)=>Promise<unknown>};
+    w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(cmd:string,args:{request:Req})=>cmd==='desktop_info'?{version:'0.1.30',serverUrl:server,updatesEnabled:false}:cmd==='desktop_request'?w.pcOverviewApi(args.request):cmd==='reminder_status'?{enabled:false}:null};
+  },{server,person,theme});
+  await page.goto('/#/');await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();
+  return {seen,failRoutes:(on:boolean)=>{failRoutes=on;},hold:()=>{holdItems=true;},release:()=>release(),open:async()=>{await page.evaluate(()=>{location.hash='/overview';});await expect(page.getByRole('heading',{name:'今日与提醒',exact:true})).toBeVisible();}};
+}
+async function choose(page:Page,name:string,value:string){await page.getByRole('combobox',{name,exact:true}).click();await page.getByRole('listbox').getByRole('option',{name:value,exact:true}).click();}
+
+test('workbench uses the same query keys, restores page one after filter changes and ignores older results',async({page},info)=>{
+  const f=await fixture(page);await f.open();
+  const work=page.locator('.overview-workbench');
+  const list=work.getByRole('region',{name:'汇总事项列表'});
+  await expect(list.getByRole('heading',{name:/合成计划.*第 1 页/})).toBeVisible();
+  await expect(work.getByRole('button',{name:/今日待完成/})).toContainText('22');
+  await work.getByRole('button',{name:'下一页',exact:true}).click();
+  await expect(list.getByRole('heading',{name:/第 2 页/})).toBeVisible();
+  await page.getByRole('button',{name:/查看日期/}).click();
+  await page.locator(`[data-day="${next}"]`).click();
+  await expect(work.getByRole('button',{name:/所选日期待完成/})).toBeVisible();
+  await expect(list.getByRole('heading',{name:`合成计划 ${next} · 第 1 页`})).toBeVisible();
+  f.hold();await choose(page,'提前查看','未来 7 天');
+  await expect(work.getByText('正在读取事项…')).toBeVisible();
+  await choose(page,'模式','今日待办');
+  const title=list.getByRole('heading',{name:`合成待办 ${next} · 第 1 页`});await expect(title).toBeVisible();
+  f.release();await expect(title).toBeVisible();
+  const params=new URLSearchParams(f.seen.filter(r=>r.path.endsWith('/items')).at(-1)?.query??'');
+  expect(Object.fromEntries(params)).toEqual({date:next,days:'7',bucket:'TODAY',mode:'TODO',page:'0',size:'20'});
+  const link=list.getByRole('link',{name:'查看并处理'});await expect(link).toHaveAttribute('href',`#/todos?date=${next}&focus=TODO-0`);await expect(link).toHaveCSS('text-decoration-line','none');
+  await expect(page.getByRole('progressbar',{name:'合成吉他路线的完成进度'})).toHaveAttribute('max','5');
+  await page.screenshot({path:info.outputPath('overview-desktop.png'),fullPage:true});
+});
+
+test('route failure stays separate; reminder opt-in preserves draft on canceled reload and disables saving offline',async({page,context},info)=>{
+  const f=await fixture(page);f.failRoutes(true);await f.open();
+  await expect(page.getByRole('alert').filter({hasText:'路线暂时无法读取'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:/合成计划/})).toBeVisible();
+  f.failRoutes(false);await page.getByRole('button',{name:'重新读取路线'}).click();
+  await expect(page.getByRole('progressbar',{name:'合成吉他路线的完成进度'})).toHaveAttribute('value','2');
+  expect(Object.fromEntries(new URLSearchParams(f.seen.filter(r=>r.path.endsWith('/routes')).at(-1)?.query??''))).toEqual({page:'0',size:'10'});
+  const enable=page.getByLabel('启用站内提醒'),ahead=page.getByLabel('提前提醒天数'),save=page.getByRole('button',{name:'保存提醒设置'});
+  await expect(enable).not.toBeChecked();await enable.check();await ahead.fill('7');
+  page.once('dialog',d=>d.dismiss());await page.getByRole('button',{name:'读取云端设置',exact:true}).click();await expect(ahead).toHaveValue('7');
+  await save.click();await expect(page.getByText(/站内提醒设置已保存/)).toBeVisible();
+  expect(f.seen.filter(r=>r.method==='PUT').map(r=>JSON.parse(r.body??''))).toEqual([{...demo,enabled:true,lookAheadDays:7}]);
+  await context.setOffline(true);await expect(save).toBeDisabled();
+  await page.setViewportSize({width:410,height:690});
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath('overview-offline-narrow.png'),fullPage:true});
+});
+
+test('empty lists are distinct from failure; alternate theme retains native filters',async({page},info)=>{
+  const f=await fixture(page,{empty:true});await f.open();
+  await expect(page.getByText('这个分类没有未完成事项。')).toBeVisible();await expect(page.getByText('还没有未归档路线。')).toBeVisible();
+  await page.screenshot({path:info.outputPath('overview-empty.png'),fullPage:true});
+  const alternate=await page.context().newPage();
+  const other=await fixture(alternate,{theme:'stars',empty:true});await other.open();
+  await expect(alternate.locator('html')).toHaveAttribute('data-ui-theme','stars');
+  await expect(alternate.locator('.pc-overview')).toHaveCount(0);await expect(alternate.locator('input[type=date]')).toBeVisible();
+});
