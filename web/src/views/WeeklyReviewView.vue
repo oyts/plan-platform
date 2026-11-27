@@ -142,15 +142,17 @@ onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEven
   <p v-if="loading" role="status">正在读取周复盘…</p>
   <section v-else-if="desk&&summaryError" class="weekly-summary" aria-label="本周概况"><h2>这一周的进度</h2><p class="error-text" role="alert">{{summaryError}}</p></section>
   <section v-else-if="summary" class="weekly-summary" aria-label="本周概况"><h2>{{desk?'这一周的进度':`${summary.start} 至 ${summary.end}`}}</h2><p v-if="!desk">以北京时间周一至周日为一周。统计按当前云端记录计算，不是冻结的历史快照。</p><div class="weekly-metrics"><article><span>{{desk?'周期计划完成':'周期计划本周完成'}}</span><strong>{{summary.planCompleted}}</strong><small>本周安排 {{summary.planScheduled}} 项</small></article><article><span>{{desk?'今日待办完成':'今日待办本周完成'}}</span><strong>{{summary.todoCompleted}}</strong><small>本周安排 {{summary.todoScheduled}} 项</small></article><article><span>{{desk?'目标路线推进':'目标路线本周完成'}}</span><strong>{{summary.routeCompleted}}</strong><small>{{desk?'本周完成的步骤':'按实际完成时间统计步骤'}}</small></article><article><span>{{desk?'周期计划投入':'周期计划记录投入'}}</span><strong class="weekly-time">{{recordedTime(summary.recordedPlanSeconds)}}</strong><small>{{desk?'计时与补录':'计时及手工补录的净记录'}}</small></article></div>
-    <div v-if="desk" class="weekly-stat-notes"><p>截至这周日仍未完成：周期任务 {{summary.openPlansThroughEnd}} 项，待办 {{summary.openTodosThroughEnd}} 项。</p><p>汇总于 {{new Date(summary.calculatedAt).toLocaleString('zh-CN')}} · 仅统计已同步数据</p></div>
-    <component :is="desk?'details':'div'" class="weekly-methodology">
-      <summary v-if="desk">查看统计口径</summary>
-      <p v-if="desk" class="helper-text">按北京时间周一至周日统计。以当前云端记录为准，不是当时的快照；未完成事项包含更早留下的事项。</p>
+    <div v-if="desk" class="weekly-stat-notes">
+      <p>截至这周日仍未完成：周期任务 {{summary.openPlansThroughEnd}} 项，待办 {{summary.openTodosThroughEnd}} 项。</p>
+      <p>汇总于 {{new Date(summary.calculatedAt).toLocaleString('zh-CN')}} · 进度按当前已同步数据计算。</p>
+      <p v-if="summary.legacyCompletedTodosUntimed">{{summary.legacyCompletedTodosUntimed}} 项旧待办缺少完成时间，未计入本周完成数。</p>
+    </div>
+    <div v-else>
       <p class="helper-text">计时流水按开始时间归属，手工补录或扣减按记录时间归属；包含已归档或已删除任务的保留流水，不估算路线和待办用时。正在运行而未结算的时间不计入。</p>
-      <p v-if="!desk" class="helper-text">当前遗留：截至本周日已安排、仍未完成的周期任务 {{summary.openPlansThroughEnd}} 项，待办 {{summary.openTodosThroughEnd}} 项。包含更早遗留，不代表当时的历史状态。</p>
+      <p class="helper-text">当前遗留：截至本周日已安排、仍未完成的周期任务 {{summary.openPlansThroughEnd}} 项，待办 {{summary.openTodosThroughEnd}} 项。包含更早遗留，不代表当时的历史状态。</p>
       <p v-if="summary.legacyCompletedTodosUntimed" class="helper-text">另有 {{summary.legacyCompletedTodosUntimed}} 项旧待办没有完成时间，无法判断完成周次，未计入本周完成数量。</p>
-      <p v-if="!desk" class="helper-text">汇总于 {{new Date(summary.calculatedAt).toLocaleString('zh-CN')}}，仅含已同步数据。</p>
-    </component>
+      <p class="helper-text">汇总于 {{new Date(summary.calculatedAt).toLocaleString('zh-CN')}}，仅含已同步数据。</p>
+    </div>
   </section>
   <div v-if="desk||(!loading&&canEdit)" class="weekly-layout"><form v-if="!loading&&canEdit" class="weekly-editor" @submit.prevent="save">
       <h2>写下这一周</h2>
@@ -176,9 +178,11 @@ onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEven
         <p v-if="historyLoading" role="status">正在读取历史…</p>
         <div v-if="historyError"><p class="error-text" role="alert">{{historyError}}</p><button class="btn" type="button" @click="loadMonth(retryMonth.index,retryMonth.direction)">重新读取历史</button></div>
         <template v-if="historyMonth?.rows.length">
-          <div class="weekly-month-heading"><h3>{{historyMonthLabel}}</h3><span>{{historyMonth.rows.length}} 篇</span></div>
+          <div class="weekly-month-heading">
+            <div class="weekly-month-title"><h3>{{historyMonthLabel}}</h3><span>{{historyMonth.rows.length}} 篇</span></div>
+            <div class="weekly-month-nav" role="group" aria-label="按月翻阅周复盘"><button class="btn" type="button" :disabled="historyLoading||!historyMonth.older" @click="moveMonth(1)">上一月</button><button class="btn" type="button" :disabled="historyLoading||historyMonth.first===0" @click="moveMonth(-1)">下一月</button></div>
+          </div>
           <button v-for="item in historyMonth.rows" :key="item.weekStart" type="button" class="weekly-history-item" :aria-current="item.weekStart===start?'true':undefined" :disabled="weekBusy||historyLoading" @click="choose(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button>
-          <div class="weekly-month-nav" role="group" aria-label="按月翻阅周复盘"><button class="btn" type="button" :disabled="historyLoading||!historyMonth.older" @click="moveMonth(1)">更早月份</button><button class="btn" type="button" :disabled="historyLoading||historyMonth.first===0" @click="moveMonth(-1)">较新月份</button></div>
         </template>
         <p v-else-if="historyMonth&&!historyLoading&&!historyError" class="empty">保存第一篇周复盘后，会在这里列出。</p>
       </template>
@@ -187,7 +191,8 @@ onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEven
       <div v-else-if="desk&&historyError"><p class="error-text" role="alert">{{historyError}}</p><button class="btn" type="button" @click="loadHistory">重新读取历史</button></div>
       <template v-else><button v-for="item in history?.content" :key="item.weekStart" type="button" class="weekly-history-item" :aria-current="item.weekStart===start ? 'true' : undefined" :disabled="weekBusy" @click="choose(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button><p v-if="history && !history.content.length" class="empty">保存第一篇周复盘后，会在这里列出。</p><footer v-if="history" class="pagination-bar"><span>共 {{history.totalElements}} 周</span><div class="button-row"><button class="btn" :disabled="historyPage===0||historyLoading" @click="historyMove(-1)">上一页</button><button class="btn" :disabled="historyPage>=history.totalPages-1||historyLoading" @click="historyMove(1)">下一页</button></div></footer></template>
       </template>
-      <router-link class="btn" to="/reviews">周期计划每日复盘</router-link></section></div>
+      <footer v-if="desk" class="weekly-history-footer"><router-link class="btn weekly-history-link" to="/reviews">周期计划每日复盘</router-link></footer>
+      <router-link v-else class="btn" to="/reviews">周期计划每日复盘</router-link></section></div>
   <button v-if="!loading && (!summary||!current)" class="btn" @click="load">重新读取</button>
 </div></template>
 <style scoped>
@@ -208,16 +213,19 @@ onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEven
 .pc-weekly .weekly-metrics .weekly-time{font-size:1.15rem;white-space:nowrap}
 .pc-weekly .weekly-stat-notes{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);font-size:.8125rem}
 .pc-weekly .weekly-stat-notes p{margin:0}
-.pc-weekly .weekly-methodology{border-top:1px solid var(--line);margin-top:5px;padding-top:4px}
-.pc-weekly .weekly-methodology summary{cursor:pointer;font-weight:650;font-size:.875rem}
 .pc-weekly .weekly-layout{grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;align-items:stretch;margin:8px 0}
 .pc-weekly .weekly-editor{gap:10px}.pc-weekly .weekly-editor p{margin:0}
 .pc-weekly .weekly-editor .button-row{flex-wrap:wrap}
 .pc-weekly .weekly-history-item{border-radius:6px;padding:6px 8px;gap:2px}
-.pc-weekly .weekly-month-heading,.pc-weekly .weekly-month-nav{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin:8px 0}
+.pc-weekly .weekly-month-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 10px;margin:8px 0}
+.pc-weekly :is(.weekly-month-title,.weekly-month-nav){display:flex;align-items:center;gap:6px}
+.pc-weekly .weekly-month-nav{margin-inline-start:auto}
+.pc-weekly .weekly-month-nav .btn{min-height:36px;padding:5px 10px;white-space:nowrap}
 .pc-weekly .weekly-month-heading h3{font-size:.9rem;margin:0}
 .pc-weekly .weekly-month-heading span{color:var(--muted);font-size:.8rem}
-.pc-weekly .weekly-history>.btn{margin-top:4px}
+.pc-weekly .weekly-history-footer{margin-top:10px;padding-top:6px;border-top:1px solid var(--line)}
+.pc-weekly .weekly-history-footer .weekly-history-link{min-height:36px;padding:5px 9px;border-color:transparent;background:transparent;color:var(--blue)}
+.pc-weekly .weekly-history-footer .weekly-history-link:hover{background:var(--blue-soft)}
 .pc-weekly .weekly-history-item[aria-current=true]{background:var(--blue-soft)}
 .pc-weekly .weekly-history-item span{color:var(--muted);font-size:.8125rem}
 .pc-weekly a.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}

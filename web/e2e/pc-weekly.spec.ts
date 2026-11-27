@@ -53,8 +53,9 @@ test('select an earlier week, keep its native reload URL, and restore the curren
   await expect(page.getByRole('heading',{name:`${week} 至 2026-11-29`})).toBeVisible();
   await expect(page.locator('.weekly-metrics article')).toHaveCount(4);
   await expect(page.getByText('124 小时 22 分钟')).toHaveCSS('white-space','nowrap');
-  const folded=page.getByText('查看统计口径',{exact:true});await folded.click();
-  await expect(page.getByText('按北京时间周一至周日统计。',{exact:false})).toBeVisible();await folded.click();
+  await expect(page.getByText('查看统计口径',{exact:true})).toHaveCount(0);
+  await expect(page.getByText('进度按当前已同步数据计算。',{exact:false})).toBeVisible();
+  await expect(page.getByText('2 项旧待办缺少完成时间，未计入本周完成数。')).toBeVisible();
   await page.screenshot({path:info.outputPath('weekly-desktop.png'),fullPage:true});
   await pick.click();await page.locator('[data-day="2026-11-19"]').click();
   await page.getByRole('button',{name:'查看这一周'}).click();await expect(page).toHaveURL(new RegExp(`date=${prior}$`));
@@ -90,21 +91,28 @@ test('history and metrics failures are distinct and narrow layout keeps all acti
   await expect(history.getByText('保存第一篇周复盘后，会在这里列出。')).toHaveCount(0);
   await expect(page.getByLabel('本周收获',{exact:true})).toBeVisible();
   f.failHistory(false);await history.getByRole('button',{name:'重新读取历史'}).click();
-  await history.getByRole('button',{name:'更早月份'}).click();await expect(history.getByRole('button',{name:/2026-09-28/})).toBeVisible();
+  await history.getByRole('button',{name:'上一月'}).click();await expect(history.getByRole('button',{name:/2026-09-28/})).toBeVisible();
   f.failMetrics(false);await page.getByRole('button',{name:'重新读取',exact:true}).click();
   await page.setViewportSize({width:410,height:690});await expect(page.locator('.weekly-metrics article')).toHaveCount(4);
   await expect(page.getByRole('button',{name:'保存本机草稿'})).toHaveCSS('white-space','nowrap');
+  const nav=history.locator('.weekly-month-heading').getByRole('group',{name:'按月翻阅周复盘'});
+  await expect(nav.getByRole('button',{name:'上一月'})).toBeVisible();
+  await expect(nav.getByRole('button',{name:'下一月'})).toBeVisible();
+  const daily=history.locator('footer').getByRole('link',{name:'周期计划每日复盘'});
+  await expect(daily).toHaveAttribute('href','#/reviews');
+  await expect(daily).toHaveCSS('text-decoration-line','none');
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:info.outputPath('weekly-narrow.png'),fullPage:true});
   const alternate=await page.context().newPage();const old=await fixture(alternate,'stars');await old.open();
   await expect(alternate.locator('.weekly-controls input[type=date]')).toBeVisible();await expect(alternate.locator('.pc-weekly')).toHaveCount(0);
   await expect(alternate.locator('.weekly-history-item')).toHaveCount(10);
+  await expect(alternate.getByText('计时流水按开始时间归属',{exact:false})).toBeVisible();
 });
 
 test('history browses recorded months, joins a split month and reuses adjacent cached batches',async({page,context},info)=>{
   const f=await fixture(page);await f.open();
   const history=page.locator('.weekly-history'),title=history.locator('.weekly-month-heading h3'),items=history.locator('.weekly-history-item strong');
-  const older=history.getByRole('button',{name:'更早月份'}),newer=history.getByRole('button',{name:'较新月份'});
+  const older=history.getByRole('button',{name:'上一月'}),newer=history.getByRole('button',{name:'下一月'});
   const requests=()=>f.reads.filter(r=>r.path==='/api/weekly/reviews').map(r=>r.query);
   await expect(title).toHaveText('2026 年 11 月');await expect(items).toHaveCount(2);await expect(newer).toBeDisabled();
   for(const month of [9,7,4,3]){await older.click();await expect(title).toHaveText(`2026 年 ${month} 月`);}
@@ -118,7 +126,7 @@ test('history browses recorded months, joins a split month and reuses adjacent c
 test('saving refreshes the most recent month without letting an outstanding older batch replace it',async({page})=>{
   const f=await fixture(page);await f.open();
   const history=page.locator('.weekly-history'),title=history.locator('.weekly-month-heading h3');
-  const older=history.getByRole('button',{name:'更早月份'});
+  const older=history.getByRole('button',{name:'上一月'});
   for(const month of [9,7,4]){await older.click();await expect(title).toHaveText(`2026 年 ${month} 月`);}
   f.holdOlder();await older.click();await expect(history.getByText('正在读取历史…')).toBeVisible();
   await expect.poll(()=>f.reads.some(r=>r.path==='/api/weekly/reviews'&&r.query==='page=1&size=10')).toBe(true);
