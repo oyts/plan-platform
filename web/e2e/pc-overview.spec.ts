@@ -49,6 +49,9 @@ test('workbench uses the same query keys, restores page one after filter changes
   const work=page.locator('.overview-workbench');
   const list=work.getByRole('region',{name:'汇总事项列表'});
   await expect(list.getByRole('heading',{name:/合成计划.*第 1 页/})).toBeVisible();
+  const pill=list.locator('.plan-tag-pill');
+  await expect(pill).toHaveText('周期计划');
+  const planColor=await pill.locator('i').evaluate(e=>getComputedStyle(e).backgroundColor);
   await expect(work.getByRole('button',{name:/今日待完成/})).toContainText('22');
   await work.getByRole('button',{name:'下一页',exact:true}).click();
   await expect(list.getByRole('heading',{name:/第 2 页/})).toBeVisible();
@@ -64,17 +67,19 @@ test('workbench uses the same query keys, restores page one after filter changes
   const params=new URLSearchParams(f.seen.filter(r=>r.path.endsWith('/items')).at(-1)?.query??'');
   expect(Object.fromEntries(params)).toEqual({date:next,days:'7',bucket:'TODAY',mode:'TODO',page:'0',size:'20'});
   const link=list.getByRole('link',{name:'查看并处理'});await expect(link).toHaveAttribute('href',`#/todos?date=${next}&focus=TODO-0`);await expect(link).toHaveCSS('text-decoration-line','none');
-  await expect(page.getByRole('progressbar',{name:'合成吉他路线的完成进度'})).toHaveAttribute('max','5');
+  await expect(pill).toHaveText('今日待办');await expect(pill).toHaveCSS('border-radius','999px');
+  expect(await pill.locator('i').evaluate(e=>getComputedStyle(e).backgroundColor)).not.toBe(planColor);
+  await expect(page.locator('.overview-routes')).toHaveCount(0);
+  const route=page.getByRole('link',{name:'继续路线',exact:true});
+  await expect(route).toHaveCount(1);await expect(route).toHaveAttribute('href','#/routes');
+  expect(f.seen.some(r=>r.path.endsWith('/routes'))).toBe(false);
   await page.screenshot({path:info.outputPath('overview-desktop.png'),fullPage:true});
+  await route.click();await expect(page.getByRole('heading',{name:'继续路线',exact:true})).toBeVisible();
 });
 
-test('route failure stays separate; reminder opt-in preserves draft on canceled reload and disables saving offline',async({page,context},info)=>{
-  const f=await fixture(page);f.failRoutes(true);await f.open();
-  await expect(page.getByRole('alert').filter({hasText:'路线暂时无法读取'})).toBeVisible();
+test('reminder opt-in preserves draft on canceled reload and disables saving offline',async({page,context},info)=>{
+  const f=await fixture(page);await f.open();
   await expect(page.getByRole('heading',{name:/合成计划/})).toBeVisible();
-  f.failRoutes(false);await page.getByRole('button',{name:'重新读取路线'}).click();
-  await expect(page.getByRole('progressbar',{name:'合成吉他路线的完成进度'})).toHaveAttribute('value','2');
-  expect(Object.fromEntries(new URLSearchParams(f.seen.filter(r=>r.path.endsWith('/routes')).at(-1)?.query??''))).toEqual({page:'0',size:'10'});
   await page.getByRole('button',{name:'站内提醒设置',exact:true}).click();
   const enable=page.getByLabel('启用站内提醒'),ahead=page.getByLabel('提前提醒天数'),save=page.getByRole('button',{name:'保存提醒设置'});
   await expect(enable).not.toBeChecked();await enable.check();await ahead.fill('7');
@@ -87,16 +92,21 @@ test('route failure stays separate; reminder opt-in preserves draft on canceled 
   await page.screenshot({path:info.outputPath('overview-offline-narrow.png'),fullPage:true});
 });
 
-test('empty lists are distinct from failure; alternate theme retains native filters',async({page},info)=>{
+test('simple theme keeps the item empty state; alternate theme retains native filters and the route list',async({page},info)=>{
   const f=await fixture(page,{empty:true});await f.open();
-  await expect(page.getByText('这个分类没有未完成事项。')).toBeVisible();await expect(page.getByText('还没有未归档路线。')).toBeVisible();
+  await expect(page.getByText('这个分类没有未完成事项。')).toBeVisible();
   await page.screenshot({path:info.outputPath('overview-empty.png'),fullPage:true});
   const alternate=await page.context().newPage();
-  const other=await fixture(alternate,{theme:'stars',empty:true});await other.open();
+  const other=await fixture(alternate,{theme:'stars'});other.failRoutes(true);await other.open();
   await expect(alternate.locator('html')).toHaveAttribute('data-ui-theme','stars');
   await expect(alternate.locator('.pc-overview')).toHaveCount(0);await expect(alternate.locator('input[type=date]')).toBeVisible();
   await expect(alternate.getByRole('button',{name:'站内提醒设置',exact:true})).toHaveCount(0);
   await expect(alternate.locator('#reminder-settings')).toBeVisible();
+  await expect(alternate.getByRole('alert').filter({hasText:'路线暂时无法读取'})).toBeVisible();
+  await expect(alternate.locator('.overview-workbench article .tag')).toHaveText('周期计划');
+  other.failRoutes(false);await alternate.getByRole('button',{name:'重新读取路线'}).click();
+  await expect(alternate.getByRole('heading',{name:'合成吉他路线'})).toBeVisible();
+  expect(Object.fromEntries(new URLSearchParams(other.seen.filter(r=>r.path.endsWith('/routes')).at(-1)?.query??''))).toEqual({page:'0',size:'10'});
 });
 
 test('overdue uses five rows with the same 20-row server batches, including last page, shrink and filter reset',async({page},info)=>{

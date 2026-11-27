@@ -7,6 +7,7 @@ import { requiresConnection } from '@/connectionState';
 import { localDate } from '@/todos';
 import { dailyItemDestination, reminderDefaults, type DailySummary, type DailyRoute, type ItemPage, type Reminders } from '@/dailyExperience';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
+import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import type { PageResponse } from '@/types';
@@ -29,6 +30,7 @@ const loading=ref(false), error=ref(''), saving=ref(false), settingsReady=ref(fa
 const routeLoading=ref(false), routeError=ref(''), settingsLoading=ref(false);
 const settings=reactive(reminderDefaults()); const baseline=ref(''); let generation=0, routeGeneration=0, active=true;
 const modes=[{value:'ALL',label:'周期计划与今日待办'},{value:'PLAN',label:'周期计划'},{value:'TODO',label:'今日待办'}];
+const itemTypes={PLAN:{name:'周期计划',color:'#002FA7'},TODO:{name:'今日待办',color:'#0E7490'}};
 const ranges=[1,3,7,14].map(days=>({value:String(days),label:`未来 ${days} 天`}));
 const range=computed({get:()=>String(days.value),set:value=>{days.value=Number(value);}});
 const dirty=computed(()=>settingsReady.value && JSON.stringify(settings)!==baseline.value);
@@ -54,6 +56,7 @@ function movePage(next:number){
   if(batchPage.value!==previousBatch)void load();
 }
 async function loadRoutes(){
+  if(desk.value)return;
   const request=++routeGeneration;routeLoading.value=true;routeError.value='';
   try{const result=(await api.get<PageResponse<DailyRoute>>('/daily/routes',{params:{page:routePage.value,size:10}})).data;if(request===routeGeneration)routes.value=result;}
   catch(e){if(request===routeGeneration)routeError.value=apiMessage(e);}
@@ -80,6 +83,7 @@ async function saveSettings(){
 }
 function reloadSettings(){if(!dirty.value || confirm('读取云端设置将替换本页尚未保存的提醒设置，是否继续？'))void loadSettings();}
 watch([date,days,bucket,mode,desk],()=>{page.value=0;void load();});watch(routePage,loadRoutes);
+watch(desk,simple=>{if(simple){routeGeneration++;routeLoading.value=false;}else void loadRoutes();});
 function beforeUnload(event:BeforeUnloadEvent){if(dirty.value||saving.value){event.preventDefault();event.returnValue='';}}
 onMounted(()=>{void load();void loadRoutes();void loadSettings();window.addEventListener('beforeunload',beforeUnload);});
 onUnmounted(()=>{active=false;generation++;routeGeneration++;window.removeEventListener('beforeunload',beforeUnload);});
@@ -87,7 +91,7 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
 </script>
 <template><div class="page daily-overview" :class="{'pc-overview':desk}">
   <header class="page-head"><div><h1>今日与提醒</h1><p>{{desk?'看今天要做什么，也能提前看看接下来的安排。':'先看今天，再决定哪些事项需要改期。三种模式仍独立管理，不自动移动或修改任务。'}}</p></div>
-    <div v-if="desk" class="overview-heading-actions"><button class="btn" type="button" aria-controls="reminder-settings" :aria-expanded="remindersOpen" @click="remindersOpen=!remindersOpen">站内提醒设置</button><router-link class="btn" to="/weekly-review">本周复盘</router-link></div>
+    <div v-if="desk" class="overview-heading-actions"><button class="btn" type="button" aria-controls="reminder-settings" :aria-expanded="remindersOpen" @click="remindersOpen=!remindersOpen">站内提醒设置</button><router-link class="btn" to="/routes">继续路线</router-link><router-link class="btn" to="/weekly-review">本周复盘</router-link></div>
     <router-link v-else class="btn" to="/weekly-review">本周复盘</router-link>
   </header>
   <div id="overview-inline-reminders"></div>
@@ -102,14 +106,14 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
   </section>
   <nav class="overview-counts" aria-label="事项日期分类"><button v-for="item in [{id:'TODAY',label:desk&&date!==localDate()?'所选日期待完成':'今日待完成',value:total?.today},{id:'OVERDUE',label:'已逾期',value:total?.overdue},{id:'UPCOMING',label:'即将到期',value:total?.upcoming}]" :key="item.id" type="button" :aria-pressed="bucket===item.id" @click="bucket=item.id"><span>{{item.label}}</span><strong>{{item.value ?? '—'}}</strong></button></nav>
   <section aria-label="汇总事项列表" :aria-busy="loading"><p v-if="loading" role="status">正在读取事项…</p><p v-else-if="items && !visibleItems.length" class="empty">这个分类没有未完成事项。</p>
-    <article v-for="item in visibleItems" :key="`${item.kind}:${item.id}`" class="overview-row"><div><span class="tag">{{item.kind==='PLAN'?'周期计划':'今日待办'}}</span><h2>{{item.title}}</h2><p>{{item.dueDate}}<span v-if="item.parentName"> · {{item.parentName}}</span></p></div><router-link class="btn" :to="dailyItemDestination(item)">查看并处理</router-link></article>
+    <article v-for="item in visibleItems" :key="`${item.kind}:${item.id}`" class="overview-row"><div><PlanTagPill v-if="desk" v-bind="itemTypes[item.kind]"/><span v-else class="tag">{{item.kind==='PLAN'?'周期计划':'今日待办'}}</span><h2>{{item.title}}</h2><p>{{item.dueDate}}<span v-if="item.parentName"> · {{item.parentName}}</span></p></div><router-link class="btn" :to="dailyItemDestination(item)">查看并处理</router-link></article>
     <footer v-if="items" class="pagination-bar"><span>共 {{items.totalElements}} 项 · 第 {{page+1}} / {{displayPages}} 页</span><div class="button-row"><button class="btn" :disabled="loading||page===0" @click="movePage(page-1)">上一页</button><button class="btn" :disabled="loading||page>=displayPages-1" @click="movePage(page+1)">下一页</button></div></footer>
   </section>
   </div>
-  <section class="section overview-routes" :aria-busy="routeLoading"><header class="section-title"><div><h2>目标路线</h2><p>{{desk?'没有截止日期，有空时就接着做。':'没有截止日期，不标记逾期。有空时继续，步骤顺序仍由原路线规则决定。'}}</p></div><router-link class="btn" to="/routes">路线工作区</router-link></header>
+  <section v-if="!desk" class="section overview-routes" :aria-busy="routeLoading"><header class="section-title"><div><h2>目标路线</h2><p>没有截止日期，不标记逾期。有空时继续，步骤顺序仍由原路线规则决定。</p></div><router-link class="btn" to="/routes">路线工作区</router-link></header>
     <p v-if="routeLoading" role="status">正在读取路线…</p><div v-else-if="routeError" class="overview-route-error"><p role="alert" class="error-text">{{routeError}}</p><button class="btn" type="button" @click="loadRoutes">重新读取路线</button></div>
     <template v-else><p v-if="routes && !routes.content.length" class="empty">还没有未归档路线。</p>
-      <article v-for="line in routes?.content" :key="line.id" class="overview-row"><div><h3>{{line.name}}</h3><p>已完成 {{line.completed}} / {{line.total}} 步</p><progress v-if="desk&&line.total" :value="line.completed" :max="line.total" :aria-label="`${line.name}的完成进度`"/></div><router-link class="btn" :to="{path:'/mainlines',query:{line:line.id}}">查看路线</router-link></article>
+      <article v-for="line in routes?.content" :key="line.id" class="overview-row"><div><h3>{{line.name}}</h3><p>已完成 {{line.completed}} / {{line.total}} 步</p></div><router-link class="btn" :to="{path:'/mainlines',query:{line:line.id}}">查看路线</router-link></article>
       <div v-if="routes && routes.totalPages>1" class="pagination-bar"><span>共 {{routes.totalElements}} 条路线</span><div class="button-row"><button class="btn" :disabled="routePage===0" @click="routePage--">上一组路线</button><button class="btn" :disabled="routePage>=routes.totalPages-1" @click="routePage++">下一组路线</button></div></div>
     </template>
   </section>
@@ -140,7 +144,7 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
 .pc-overview .page-head{padding-bottom:16px}
 .pc-overview .overview-heading-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .pc-overview .overview-heading-actions [aria-expanded=true]{color:var(--blue);background:var(--blue-soft)}
-.pc-overview :is(.overview-workbench,.overview-routes,.overview-reminders){border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:16px;margin:0 0 16px}
+.pc-overview :is(.overview-workbench,.overview-reminders){border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:16px;margin:0 0 16px}
 .pc-overview .overview-workbench{display:block}
 .pc-overview :is(.overview-workbench,.overview-reminders)>p{margin:0 0 10px}
 .pc-overview .overview-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:8px 12px;margin:12px 0}
@@ -150,10 +154,8 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
 .pc-overview .overview-counts strong{font-size:1.3rem;font-weight:750;font-variant-numeric:tabular-nums}
 .pc-overview .overview-row{padding:10px 0;gap:8px 16px;border-color:var(--line)}
 .pc-overview .overview-row h2,.pc-overview .overview-row h3{font-size:.95rem;margin:4px 0}
-.pc-overview .overview-row progress{display:block;accent-color:var(--blue);width:min(170px,100%);height:8px;margin-top:6px}
 .pc-overview .overview-row>div{min-width:0}
-.pc-overview .section-title{padding:0 0 10px}
-.pc-overview :is(.section-title p,.overview-reminders h2){margin:0 0 6px}
+.pc-overview .overview-reminders h2{margin:0 0 6px}
 .pc-overview a.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
 .pc-overview .reminder-form{gap:12px}
 .pc-overview .reminder-form fieldset{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));align-items:center;gap:8px 12px;padding:12px;border-color:var(--line)}
