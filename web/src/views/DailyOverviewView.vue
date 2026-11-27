@@ -16,15 +16,15 @@ const route=useRoute(), remindersOpen=ref(false);
 watch(()=>route.hash,hash=>{if(hash==='#reminder-settings')remindersOpen.value=true;},{immediate:true});
 const date=ref(localDate()), days=ref(3), bucket=ref('TODAY'), mode=ref('ALL'), page=ref(0);
 const summary=ref<DailySummary|null>(null), items=ref<ItemPage|null>(null), routes=ref<PageResponse<DailyRoute>|null>(null), routePage=ref(0);
-const ITEM_BATCH_SIZE=20, OVERDUE_PAGE_SIZE=5;
-const compactOverdue=computed(()=>desk.value&&bucket.value==='OVERDUE');
-const batchPage=computed(()=>compactOverdue.value?Math.floor(page.value*OVERDUE_PAGE_SIZE/ITEM_BATCH_SIZE):page.value);
-const displayPages=computed(()=>Math.max(1,compactOverdue.value?Math.ceil((items.value?.totalElements??0)/OVERDUE_PAGE_SIZE):items.value?.totalPages??0));
+const ITEM_BATCH_SIZE=20, COMPACT_PAGE_SIZE=5;
+const compactItems=computed(()=>desk.value&&(bucket.value==='OVERDUE'||bucket.value==='UPCOMING'));
+const batchPage=computed(()=>compactItems.value?Math.floor(page.value*COMPACT_PAGE_SIZE/ITEM_BATCH_SIZE):page.value);
+const displayPages=computed(()=>Math.max(1,compactItems.value?Math.ceil((items.value?.totalElements??0)/COMPACT_PAGE_SIZE):items.value?.totalPages??0));
 const visibleItems=computed(()=>{
   const data=items.value;
-  if(!data||!compactOverdue.value)return data?.content??[];
-  const offset=page.value*OVERDUE_PAGE_SIZE-data.page*ITEM_BATCH_SIZE;
-  return data.content.slice(offset,offset+OVERDUE_PAGE_SIZE);
+  if(!data||!compactItems.value)return data?.content??[];
+  const offset=page.value*COMPACT_PAGE_SIZE-data.page*ITEM_BATCH_SIZE;
+  return data.content.slice(offset,offset+COMPACT_PAGE_SIZE);
 });
 const loading=ref(false), error=ref(''), saving=ref(false), settingsReady=ref(false), settingsError=ref(''), message=ref('');
 const routeLoading=ref(false), routeError=ref(''), settingsLoading=ref(false);
@@ -41,8 +41,8 @@ async function load() {
     const params={date:date.value,days:days.value};
     const [counts,list]=(await Promise.all([api.get<DailySummary>('/daily/summary',{params}),api.get<ItemPage>('/daily/items',{params:{...params,bucket:bucket.value,mode:mode.value,page:requestedBatch,size:ITEM_BATCH_SIZE}})]));
     if(request===generation){
-      if(compactOverdue.value){
-        const last=Math.max(0,Math.ceil(list.data.totalElements/OVERDUE_PAGE_SIZE)-1);
+      if(compactItems.value){
+        const last=Math.max(0,Math.ceil(list.data.totalElements/COMPACT_PAGE_SIZE)-1);
         if(page.value>last){page.value=last;if(batchPage.value!==requestedBatch){void load();return;}}
       }
       summary.value=counts.data;items.value=list.data;

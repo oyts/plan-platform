@@ -15,12 +15,13 @@ async function fixture(page:Page,{theme='simple',empty=false}={}){
     if(p==='/api/auth/refresh')return reply({accessToken:'synthetic-overview-session',expiresInSeconds:3600,user:person});
     if(p==='/api/dashboard/today')return reply({date:day,tasks:[],total:0,completed:0,actualSeconds:0,plannedMinutes:0});
     if(p.startsWith('/api/daily/'))seen.push(req);
-    if(p==='/api/daily/summary')return reply({date:d,through:d,plan:{today:empty?0:21,overdue:empty?0:overdue,upcoming:0},todo:{today:empty?0:1,overdue:0,upcoming:0},activeRoutes:empty?0:1});
+    if(p==='/api/daily/summary')return reply({date:d,through:d,plan:{today:empty?0:21,overdue:empty?0:overdue,upcoming:empty?0:overdue},todo:{today:empty?0:1,overdue:0,upcoming:0},activeRoutes:empty?0:1});
     if(p==='/api/daily/items'){
       if(holdItems){holdItems=false;await new Promise<void>(resolve=>{release=resolve;});}
-      if(q.get('bucket')==='OVERDUE'){
+      if(q.get('bucket')==='OVERDUE'||q.get('bucket')==='UPCOMING'){
+        const upcoming=q.get('bucket')==='UPCOMING';
         const total=empty||q.get('mode')==='TODO'?0:overdue;
-        const content=Array.from({length:Math.max(0,Math.min(20,total-pg*20))},(_,index)=>{const n=pg*20+index+1;return {kind:'PLAN',id:`late-${n}`,parentId:'plan-synthetic',title:`逾期事项 ${n}`,parentName:'论文练习',dueDate:'2026-11-25',status:'PENDING'};});
+        const content=Array.from({length:Math.max(0,Math.min(20,total-pg*20))},(_,index)=>{const n=pg*20+index+1;return {kind:'PLAN',id:`${q.get('bucket')}-${n}`,parentId:'plan-synthetic',title:`${upcoming?'即将到期':'逾期'}事项 ${n}`,parentName:'论文练习',dueDate:upcoming?next:'2026-11-25',status:'PENDING'};});
         return reply({content,page:pg,size:20,totalElements:total,totalPages:Math.ceil(total/20)});
       }
       const todo=q.get('mode')==='TODO', kind=todo?'TODO':'PLAN', content=empty||q.get('bucket')!=='TODAY'?[]:[{kind,id:`${kind}-${pg}`,parentId:'plan-synthetic',title:`${todo?'合成待办':'合成计划'} ${d} · 第 ${pg+1} 页`,parentName:todo?'':'论文练习',dueDate:d,status:'PENDING'}];
@@ -147,4 +148,17 @@ test('actual reminder deep link opens the single form near the top and collapsin
   await toggle.click();await expect(days).toHaveValue('8');await expect(page.locator('#reminder-settings form')).toHaveCount(1);
   expect(f.seen.filter(r=>r.method==='PUT')).toHaveLength(0);
   await page.screenshot({path:info.outputPath('overview-reminders-top.png')});
+});
+
+test('upcoming inherits compact pagination without changing the cache query',async({page})=>{
+  const f=await fixture(page);await f.open();
+  const list=page.getByRole('region',{name:'汇总事项列表'}), rows=list.locator('article h2');
+  const button=list.getByRole('button',{name:'下一页'});
+  await page.getByRole('button',{name:/即将到期/}).click();await expect(rows).toHaveCount(5);
+  for(let i=0;i<4;i++)await button.click();
+  await expect(rows).toHaveText(['即将到期事项 21','即将到期事项 22']);await expect(button).toBeDisabled();
+  const queries=f.seen.filter(r=>r.path==='/api/daily/items').map(r=>Object.fromEntries(new URLSearchParams(r.query??''))).filter(q=>q.bucket==='UPCOMING');
+  expect(queries).toEqual(['0','1'].map(page=>({date:day,days:'3',bucket:'UPCOMING',mode:'ALL',page,size:'20'})));
+  await choose(page,'提前查看','未来 7 天');await expect(rows.first()).toHaveText('即将到期事项 1');
+  await expect(list.getByText('共 22 项 · 第 1 / 5 页')).toBeVisible();
 });
