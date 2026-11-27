@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import { cacheResponse } from '@/offlineCache';
@@ -19,6 +19,13 @@ const selected=ref(weeklyReviewSelection(route.query.date,localDate())), start=r
 const summary=ref<WeekSummary|null>(null), current=ref<WeeklyReview|null>(null), history=ref<PageResponse<WeeklyReview>|null>(null), historyPage=ref(0);
 const loading=ref(false), saving=ref(false), error=ref(''), notice=ref('');
 const summaryError=ref(''), historyError=ref(''), historyLoading=ref(false);
+const historyMonth=ref<{first:number;rows:WeeklyReview[];older:boolean}|null>(null);
+const monthPages=new Map<number,PageResponse<WeeklyReview>>();
+const historyMonthLabel=computed(()=>{
+  const date=historyMonth.value?.rows[0]?.weekStart;
+  return date?`${date.slice(0,4)} 年 ${Number(date.slice(5,7))} 月`:'';
+});
+let retryMonth={index:0,direction:1};
 const draft=reactive({wins:'',blockers:'',nextFocus:''}); const baseline=ref(JSON.stringify(draft));
 const localDraft=ref<WeeklyLocalDraft|null>(null),localSaving=ref(false),baseVersion=ref<number|null>(null),storageError=ref('');
 const localClean=ref('');const needsReview=computed(()=>!!current.value&&baseVersion.value!==current.value.version);
@@ -44,10 +51,53 @@ async function load() {
   }catch(e){if(request===requestNumber)error.value=apiMessage(e);}finally{if(request===requestNumber)loading.value=false;}
 }
 async function loadHistory(){
+  if(desk.value){historyRequest++;historyLoading.value=false;monthPages.clear();await loadMonth(0,1);return;}
   const request=++historyRequest;historyLoading.value=true;historyError.value='';
   try{const result=(await api.get<PageResponse<WeeklyReview>>('/weekly/reviews',{params:{page:historyPage.value,size:10}})).data;if(request===historyRequest&&inContext())history.value=result;}
   catch(e){if(request===historyRequest&&inContext()){if(desk.value)historyError.value=apiMessage(e);else error.value=apiMessage(e);}}
   finally{if(request===historyRequest)historyLoading.value=false;}
+}
+// The existing newest-first batches are also the offline cache keys. Only read
+// the current month and one boundary row, never every intervening calendar month.
+async function loadMonth(index:number,direction:number){
+  if(historyLoading.value)return;
+  const request=++historyRequest;historyLoading.value=true;historyError.value='';retryMonth={index,direction};
+  let total:number|undefined, inconsistent=false;
+  const assertCurrent=()=>request===historyRequest&&inContext()&&desk.value;
+  async function at(position:number){
+    if(position<0||total!==undefined&&position>=total)return undefined;
+    const batch=Math.floor(position/10);
+    let data=monthPages.get(batch);
+    if(!data)data=(await api.get<PageResponse<WeeklyReview>>('/weekly/reviews',{params:{page:batch,size:10}})).data;
+    if(!assertCurrent())return undefined;
+    if(total!==undefined&&data.totalElements!==total||data.page!==batch){inconsistent=true;throw new Error('历史记录有变化，请重新读取。');}
+    total=data.totalElements;
+    monthPages.delete(batch);monthPages.set(batch,data);
+    if(monthPages.size>4)monthPages.delete(monthPages.keys().next().value!);
+    const row=data.content[position%10];
+    if(position<total&&!row){inconsistent=true;throw new Error('历史记录有变化，请重新读取。');}
+    return row;
+  }
+  try{
+    const anchor=await at(index);
+    if(!assertCurrent())return;
+    const rows:WeeklyReview[]=[];let first=index, position=index, previous:WeeklyReview|undefined;
+    const month=anchor?.weekStart.slice(0,7);
+    let next=anchor;
+    while(next&&next.weekStart.slice(0,7)===month){
+      if(rows.length>=5||previous&&(direction===1?next.weekStart>=previous.weekStart:next.weekStart<=previous.weekStart)){inconsistent=true;throw new Error('历史记录有变化，请重新读取。');}
+      rows.push(next);first=Math.min(first,position);previous=next;position+=direction;next=await at(position);
+    }
+    if(assertCurrent())historyMonth.value={first,rows:direction===1?rows:rows.reverse(),older:first+rows.length<(total??0)};
+  }catch(e){if(assertCurrent()){
+    historyError.value=apiMessage(e);
+    if(inconsistent){monthPages.clear();retryMonth={index:0,direction:1};}
+  }}finally{if(request===historyRequest)historyLoading.value=false;}
+}
+function moveMonth(direction:number){
+  const month=historyMonth.value;if(!month)return;
+  if(direction===1&&month.older)void loadMonth(month.first+month.rows.length,1);
+  else if(direction===-1&&month.first>0)void loadMonth(month.first-1,-1);
 }
 function mayLeave(){return !currentQueueOwner() || !saving.value&&!localSaving.value && (!dirty.value||JSON.stringify(draft)===localClean.value || confirm('周复盘还有未保存到本机或云端的修改。确定离开吗？'));}
 async function choose(value=selected.value){try{const week=mondayOf(value);if(route.query.date!==week){await router.replace({path:'/weekly-review',query:{...route.query,date:week}});if(route.query.date!==week)selected.value=start.value;return;}if(!mayLeave()){selected.value=start.value;return;}start.value=week;selected.value=week;current.value=null;summary.value=null;baseVersion.value=null;localDraft.value=null;localClean.value='';Object.assign(draft,{wins:'',blockers:'',nextFocus:''});clean();await load();}catch(e){error.value=apiMessage(e);}}
@@ -73,6 +123,7 @@ async function historyMove(delta:number){historyPage.value+=delta;await loadHist
 function beforeUnload(event:BeforeUnloadEvent){if((dirty.value&&JSON.stringify(draft)!==localClean.value)||saving.value||localSaving.value){event.preventDefault();event.returnValue='';}}
 onBeforeRouteLeave(mayLeave);
 onBeforeRouteUpdate(mayLeave);
+watch(desk,()=>{historyRequest++;historyLoading.value=false;void loadHistory();});
 onMounted(()=>{void load();void loadHistory();window.addEventListener('beforeunload',beforeUnload);});
 onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEventListener('beforeunload',beforeUnload);});
 </script>
@@ -121,9 +172,21 @@ onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEven
     </form>
     <section v-else-if="desk" class="weekly-editor"><h2>写下这一周</h2><p class="helper-text">{{loading?'正在读取复盘内容…':'尚未读到这一周的复盘。'}}</p></section>
     <section class="weekly-history" :aria-busy="historyLoading"><h2>已保存的周复盘</h2>
+      <template v-if="desk">
+        <p v-if="historyLoading" role="status">正在读取历史…</p>
+        <div v-if="historyError"><p class="error-text" role="alert">{{historyError}}</p><button class="btn" type="button" @click="loadMonth(retryMonth.index,retryMonth.direction)">重新读取历史</button></div>
+        <template v-if="historyMonth?.rows.length">
+          <div class="weekly-month-heading"><h3>{{historyMonthLabel}}</h3><span>{{historyMonth.rows.length}} 篇</span></div>
+          <button v-for="item in historyMonth.rows" :key="item.weekStart" type="button" class="weekly-history-item" :aria-current="item.weekStart===start?'true':undefined" :disabled="weekBusy||historyLoading" @click="choose(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button>
+          <div class="weekly-month-nav" role="group" aria-label="按月翻阅周复盘"><button class="btn" type="button" :disabled="historyLoading||!historyMonth.older" @click="moveMonth(1)">更早月份</button><button class="btn" type="button" :disabled="historyLoading||historyMonth.first===0" @click="moveMonth(-1)">较新月份</button></div>
+        </template>
+        <p v-else-if="historyMonth&&!historyLoading&&!historyError" class="empty">保存第一篇周复盘后，会在这里列出。</p>
+      </template>
+      <template v-else>
       <p v-if="desk&&historyLoading" role="status">正在读取历史…</p>
       <div v-else-if="desk&&historyError"><p class="error-text" role="alert">{{historyError}}</p><button class="btn" type="button" @click="loadHistory">重新读取历史</button></div>
       <template v-else><button v-for="item in history?.content" :key="item.weekStart" type="button" class="weekly-history-item" :aria-current="item.weekStart===start ? 'true' : undefined" :disabled="weekBusy" @click="choose(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button><p v-if="history && !history.content.length" class="empty">保存第一篇周复盘后，会在这里列出。</p><footer v-if="history" class="pagination-bar"><span>共 {{history.totalElements}} 周</span><div class="button-row"><button class="btn" :disabled="historyPage===0||historyLoading" @click="historyMove(-1)">上一页</button><button class="btn" :disabled="historyPage>=history.totalPages-1||historyLoading" @click="historyMove(1)">下一页</button></div></footer></template>
+      </template>
       <router-link class="btn" to="/reviews">周期计划每日复盘</router-link></section></div>
   <button v-if="!loading && (!summary||!current)" class="btn" @click="load">重新读取</button>
 </div></template>
@@ -131,26 +194,30 @@ onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEven
 .weekly-controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:24px 0}.weekly-controls label,.weekly-editor label{display:grid;gap:10px}.weekly-summary{border-top:1px solid #ddd;border-bottom:1px solid #ddd;padding:20px 0}.weekly-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid #ddd;border-left:1px solid #ddd;margin:20px 0}.weekly-metrics article{display:grid;gap:12px;padding:20px;border-right:1px solid #ddd;border-bottom:1px solid #ddd}.weekly-metrics strong{font-size:40px;color:#002fa7;font-weight:500}.weekly-metrics .weekly-time{font-size:24px}.weekly-metrics small{color:#666;line-height:1.7}.weekly-layout{display:grid;grid-template-columns:3fr 2fr;gap:40px;margin:32px 0}.weekly-editor{display:grid;align-content:start;gap:20px;min-width:0}.weekly-editor textarea{width:100%;min-width:0}.weekly-history{min-width:0}.weekly-history-item{display:grid;gap:10px;text-align:left;width:100%;padding:20px 0;background:transparent;border:0;border-bottom:1px solid #ddd;cursor:pointer}.weekly-history-item[aria-current=true]{color:#002fa7}.weekly-history-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.weekly-review p{line-height:1.8}.weekly-history>.btn{margin-top:20px}
 @media(max-width:800px){.weekly-layout{grid-template-columns:minmax(0,1fr);gap:24px}.weekly-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-metrics article{padding:16px}.weekly-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-controls label{grid-column:1/-1}.weekly-metrics .weekly-time{font-size:20px}.weekly-editor .button-row{flex-wrap:wrap}.weekly-editor .btn{flex:1}.weekly-review .pagination-bar{flex-wrap:wrap;gap:12px}}
 @media(max-width:480px){.weekly-metrics article:last-child{grid-column:1/-1}}
-.pc-weekly .page-head{padding-bottom:16px}
-.pc-weekly :is(.weekly-controls,.weekly-summary,.weekly-editor,.weekly-history){padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-width:0}
-.pc-weekly .weekly-controls{display:flex;align-items:end;gap:12px 16px;margin:0 0 16px}
+.pc-weekly .page-head{padding-bottom:10px}
+.pc-weekly :is(.weekly-controls,.weekly-summary,.weekly-editor,.weekly-history){padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-width:0}
+.pc-weekly .weekly-controls{display:flex;align-items:end;gap:8px 12px;margin:0 0 8px}
 .pc-weekly .weekly-range{margin-inline-end:auto;min-width:0;align-self:center}
 .pc-weekly .weekly-range span{color:var(--muted);font-size:.8125rem}
 .pc-weekly :is(.weekly-controls,.weekly-summary,.weekly-editor,.weekly-history) h2{margin:0;font-size:1.05rem;overflow-wrap:anywhere}
 .pc-weekly :is(.weekly-picker,.weekly-navigation){display:flex;align-items:end;flex-wrap:wrap;gap:8px}
 .pc-weekly .weekly-picker{flex:0 1 auto}
-.pc-weekly .weekly-metrics{border:0;gap:8px;margin:12px 0}
-.pc-weekly .weekly-metrics article{padding:10px;gap:4px;border:1px solid var(--line);border-radius:8px;font-size:.85rem;min-width:0}
+.pc-weekly .weekly-metrics{border:0;gap:6px;margin:7px 0}
+.pc-weekly .weekly-metrics article{padding:6px 8px;gap:1px;border:1px solid var(--line);border-radius:8px;font-size:.82rem;min-width:0}
 .pc-weekly .weekly-metrics strong{font-size:1.4rem;font-weight:750;font-variant-numeric:tabular-nums}
 .pc-weekly .weekly-metrics .weekly-time{font-size:1.15rem;white-space:nowrap}
 .pc-weekly .weekly-stat-notes{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);font-size:.8125rem}
 .pc-weekly .weekly-stat-notes p{margin:0}
-.pc-weekly .weekly-methodology{border-top:1px solid var(--line);margin-top:9px;padding-top:8px}
+.pc-weekly .weekly-methodology{border-top:1px solid var(--line);margin-top:5px;padding-top:4px}
 .pc-weekly .weekly-methodology summary{cursor:pointer;font-weight:650;font-size:.875rem}
-.pc-weekly .weekly-layout{grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;align-items:start;margin:16px 0}
+.pc-weekly .weekly-layout{grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;align-items:stretch;margin:8px 0}
 .pc-weekly .weekly-editor{gap:10px}.pc-weekly .weekly-editor p{margin:0}
 .pc-weekly .weekly-editor .button-row{flex-wrap:wrap}
-.pc-weekly .weekly-history-item{border-radius:6px;padding:8px;gap:4px}
+.pc-weekly .weekly-history-item{border-radius:6px;padding:6px 8px;gap:2px}
+.pc-weekly .weekly-month-heading,.pc-weekly .weekly-month-nav{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;margin:8px 0}
+.pc-weekly .weekly-month-heading h3{font-size:.9rem;margin:0}
+.pc-weekly .weekly-month-heading span{color:var(--muted);font-size:.8rem}
+.pc-weekly .weekly-history>.btn{margin-top:4px}
 .pc-weekly .weekly-history-item[aria-current=true]{background:var(--blue-soft)}
 .pc-weekly .weekly-history-item span{color:var(--muted);font-size:.8125rem}
 .pc-weekly a.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}

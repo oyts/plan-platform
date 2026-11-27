@@ -8,9 +8,10 @@ const sample=(weekStart:string,version=1):WeeklyReview=>({weekStart,wins:`已保
 async function fixture(page:Page,theme='simple'){
   await page.clock.setFixedTime(new Date(`${today}T04:00:00Z`));
   const reads:Req[]=[],writes:Req[]=[],reviews=new Map([[week,sample(week)],[prior,sample(prior)]]);
-  let failHistory=false,failMetrics=false;
+  let failHistory=false,failMetrics=false,holdOlder=false,releaseHistory=()=>{};
+  const archived=['2026-09-28','2026-09-21','2026-07-13','2026-04-27','2026-04-20','2026-03-30','2026-03-23','2026-03-16','2026-03-09','2026-03-02','2025-12-29'].map(d=>sample(d));
   const reply=(value:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(value)});
-  await page.exposeBinding('pcWeeklyApi',(_,r:Req)=>{
+  await page.exposeBinding('pcWeeklyApi',async(_,r:Req)=>{
     if(r.path==='/api/auth/config')return reply({registrationEnabled:false,invitationEnabled:true,todoEnabled:true});
     if(r.path==='/api/auth/refresh')return reply({accessToken:'synthetic-weekly-session',expiresInSeconds:3600,user});
     if(r.path==='/api/dashboard/today')return reply({date:today,tasks:[],total:0,completed:0,actualSeconds:0,plannedMinutes:0});
@@ -22,7 +23,9 @@ async function fixture(page:Page,theme='simple'){
       return failMetrics?reply({message:'统计暂时无法读取'},503):reply({start,end,planCompleted:4,planScheduled:12,todoCompleted:6,todoScheduled:9,routeCompleted:3,recordedPlanSeconds:447720,openPlansThroughEnd:8,openTodosThroughEnd:2,calculatedAt:'2026-11-27T04:00:00Z',legacyCompletedTodosUntimed:2});
     }
     if(r.path==='/api/weekly/reviews'){
-      const pg=Number(params.get('page'));return failHistory?reply({message:'历史暂时无法读取'},503):reply({page:pg,size:10,totalElements:11,totalPages:2,content:pg?[sample('2026-08-03')]:[...reviews.values()]});
+      const pg=Number(params.get('page')),all=[...reviews.values(),...archived].sort((a,b)=>b.weekStart.localeCompare(a.weekStart));
+      if(pg===1&&holdOlder){holdOlder=false;await new Promise<void>(resolve=>{releaseHistory=resolve;});}
+      return failHistory?reply({message:'历史暂时无法读取'},503):reply({page:pg,size:10,totalElements:all.length,totalPages:Math.ceil(all.length/10),content:all.slice(pg*10,pg*10+10)});
     }
     const requested=r.path.split('/').at(-1)!;
     const review=reviews.get(requested)??{weekStart:requested,wins:'',blockers:'',nextFocus:'',version:null,updatedAt:null};
@@ -41,7 +44,7 @@ async function fixture(page:Page,theme='simple'){
     w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(cmd:string,args:{request:Req})=>cmd==='desktop_info'?{version:'0.1.30',serverUrl:server,updatesEnabled:false}:cmd==='desktop_request'?w.pcWeeklyApi(args.request):cmd==='reminder_status'?{enabled:false}:null};
   },{server,user,theme});
   await page.goto('/#/');await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();
-  return {reads,writes,reviews,failHistory:(v:boolean)=>{failHistory=v;},failMetrics:(v:boolean)=>{failMetrics=v;},open:async()=>{await page.evaluate(()=>{location.hash='/weekly-review';});await expect(page.getByRole('heading',{name:'周复盘',exact:true})).toBeVisible();}};
+  return {reads,writes,reviews,holdOlder:()=>{holdOlder=true;},releaseHistory:()=>releaseHistory(),failHistory:(v:boolean)=>{failHistory=v;},failMetrics:(v:boolean)=>{failMetrics=v;},open:async()=>{await page.evaluate(()=>{location.hash='/weekly-review';});await expect(page.getByRole('heading',{name:'周复盘',exact:true})).toBeVisible();}};
 }
 
 test('select an earlier week, keep its native reload URL, and restore the current week',async({page},info)=>{
@@ -87,7 +90,7 @@ test('history and metrics failures are distinct and narrow layout keeps all acti
   await expect(history.getByText('保存第一篇周复盘后，会在这里列出。')).toHaveCount(0);
   await expect(page.getByLabel('本周收获',{exact:true})).toBeVisible();
   f.failHistory(false);await history.getByRole('button',{name:'重新读取历史'}).click();
-  await history.getByRole('button',{name:'下一页'}).click();await expect(history.getByRole('button',{name:/2026-08-03/})).toBeVisible();
+  await history.getByRole('button',{name:'更早月份'}).click();await expect(history.getByRole('button',{name:/2026-09-28/})).toBeVisible();
   f.failMetrics(false);await page.getByRole('button',{name:'重新读取',exact:true}).click();
   await page.setViewportSize({width:410,height:690});await expect(page.locator('.weekly-metrics article')).toHaveCount(4);
   await expect(page.getByRole('button',{name:'保存本机草稿'})).toHaveCSS('white-space','nowrap');
@@ -95,4 +98,33 @@ test('history and metrics failures are distinct and narrow layout keeps all acti
   await page.screenshot({path:info.outputPath('weekly-narrow.png'),fullPage:true});
   const alternate=await page.context().newPage();const old=await fixture(alternate,'stars');await old.open();
   await expect(alternate.locator('.weekly-controls input[type=date]')).toBeVisible();await expect(alternate.locator('.pc-weekly')).toHaveCount(0);
+  await expect(alternate.locator('.weekly-history-item')).toHaveCount(10);
+});
+
+test('history browses recorded months, joins a split month and reuses adjacent cached batches',async({page,context},info)=>{
+  const f=await fixture(page);await f.open();
+  const history=page.locator('.weekly-history'),title=history.locator('.weekly-month-heading h3'),items=history.locator('.weekly-history-item strong');
+  const older=history.getByRole('button',{name:'更早月份'}),newer=history.getByRole('button',{name:'较新月份'});
+  const requests=()=>f.reads.filter(r=>r.path==='/api/weekly/reviews').map(r=>r.query);
+  await expect(title).toHaveText('2026 年 11 月');await expect(items).toHaveCount(2);await expect(newer).toBeDisabled();
+  for(const month of [9,7,4,3]){await older.click();await expect(title).toHaveText(`2026 年 ${month} 月`);}
+  await expect(items).toHaveText(['30','23','16','09','02'].map(d=>`2026-03-${d} 这一周`));
+  await page.screenshot({path:info.outputPath('weekly-history-split-month.png'),fullPage:true});
+  await context.setOffline(true);await older.click();await expect(title).toHaveText('2025 年 12 月');await expect(items).toHaveText(['2025-12-29 这一周']);await expect(older).toBeDisabled();
+  await newer.click();await expect(title).toHaveText('2026 年 3 月');await expect(items).toHaveCount(5);
+  expect(requests()).toEqual(['page=0&size=10','page=1&size=10']);
+});
+
+test('saving refreshes the most recent month without letting an outstanding older batch replace it',async({page})=>{
+  const f=await fixture(page);await f.open();
+  const history=page.locator('.weekly-history'),title=history.locator('.weekly-month-heading h3');
+  const older=history.getByRole('button',{name:'更早月份'});
+  for(const month of [9,7,4]){await older.click();await expect(title).toHaveText(`2026 年 ${month} 月`);}
+  f.holdOlder();await older.click();await expect(history.getByText('正在读取历史…')).toBeVisible();
+  await expect.poll(()=>f.reads.some(r=>r.path==='/api/weekly/reviews'&&r.query==='page=1&size=10')).toBe(true);
+  await page.getByLabel('下周重点',{exact:true}).fill('本轮刷新校验');
+  await page.getByRole('button',{name:'保存本周复盘',exact:true}).click();
+  await expect(title).toHaveText('2026 年 11 月');await expect(history.getByText('本轮刷新校验')).toBeVisible();
+  f.releaseHistory();await expect(history.getByText('正在读取历史…')).toHaveCount(0);
+  await expect(title).toHaveText('2026 年 11 月');
 });
