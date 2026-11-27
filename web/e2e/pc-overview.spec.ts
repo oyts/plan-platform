@@ -7,7 +7,7 @@ const demo={enabled:false,includePlans:true,includeTodos:true,showOverdue:true,l
 async function fixture(page:Page,{theme='simple',empty=false}={}){
   await page.clock.setFixedTime(new Date(`${day}T04:00:00Z`));
   const seen:Req[]=[];
-  let settings={...demo},failRoutes=false,holdItems=false,release:()=>void=()=>undefined;
+  let settings={...demo},failRoutes=false,holdItems=false,release:()=>void=()=>undefined,overdue=22;
   const reply=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
   await page.exposeBinding('pcOverviewApi',async(_,req:Req)=>{
     const p=req.path,q=new URLSearchParams(req.query??''),d=q.get('date')??day,pg=Number(q.get('page')??0);
@@ -15,9 +15,14 @@ async function fixture(page:Page,{theme='simple',empty=false}={}){
     if(p==='/api/auth/refresh')return reply({accessToken:'synthetic-overview-session',expiresInSeconds:3600,user:person});
     if(p==='/api/dashboard/today')return reply({date:day,tasks:[],total:0,completed:0,actualSeconds:0,plannedMinutes:0});
     if(p.startsWith('/api/daily/'))seen.push(req);
-    if(p==='/api/daily/summary')return reply({date:d,through:d,plan:{today:empty?0:21,overdue:0,upcoming:0},todo:{today:empty?0:1,overdue:0,upcoming:0},activeRoutes:empty?0:1});
+    if(p==='/api/daily/summary')return reply({date:d,through:d,plan:{today:empty?0:21,overdue:empty?0:overdue,upcoming:0},todo:{today:empty?0:1,overdue:0,upcoming:0},activeRoutes:empty?0:1});
     if(p==='/api/daily/items'){
       if(holdItems){holdItems=false;await new Promise<void>(resolve=>{release=resolve;});}
+      if(q.get('bucket')==='OVERDUE'){
+        const total=empty||q.get('mode')==='TODO'?0:overdue;
+        const content=Array.from({length:Math.max(0,Math.min(20,total-pg*20))},(_,index)=>{const n=pg*20+index+1;return {kind:'PLAN',id:`late-${n}`,parentId:'plan-synthetic',title:`逾期事项 ${n}`,parentName:'论文练习',dueDate:'2026-11-25',status:'PENDING'};});
+        return reply({content,page:pg,size:20,totalElements:total,totalPages:Math.ceil(total/20)});
+      }
       const todo=q.get('mode')==='TODO', kind=todo?'TODO':'PLAN', content=empty||q.get('bucket')!=='TODAY'?[]:[{kind,id:`${kind}-${pg}`,parentId:'plan-synthetic',title:`${todo?'合成待办':'合成计划'} ${d} · 第 ${pg+1} 页`,parentName:todo?'':'论文练习',dueDate:d,status:'PENDING'}];
       return reply({content,page:pg,size:20,totalElements:content.length?(todo?1:21):0,totalPages:content.length?(todo?1:2):0});
     }
@@ -35,7 +40,7 @@ async function fixture(page:Page,{theme='simple',empty=false}={}){
     w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(cmd:string,args:{request:Req})=>cmd==='desktop_info'?{version:'0.1.30',serverUrl:server,updatesEnabled:false}:cmd==='desktop_request'?w.pcOverviewApi(args.request):cmd==='reminder_status'?{enabled:false}:null};
   },{server,person,theme});
   await page.goto('/#/');await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();
-  return {seen,failRoutes:(on:boolean)=>{failRoutes=on;},hold:()=>{holdItems=true;},release:()=>release(),open:async()=>{await page.evaluate(()=>{location.hash='/overview';});await expect(page.getByRole('heading',{name:'今日与提醒',exact:true})).toBeVisible();}};
+  return {seen,failRoutes:(on:boolean)=>{failRoutes=on;},hold:()=>{holdItems=true;},release:()=>release(),setOverdue:(n:number)=>{overdue=n;},open:async()=>{await page.evaluate(()=>{location.hash='/overview';});await expect(page.getByRole('heading',{name:'今日与提醒',exact:true})).toBeVisible();}};
 }
 async function choose(page:Page,name:string,value:string){await page.getByRole('combobox',{name,exact:true}).click();await page.getByRole('listbox').getByRole('option',{name:value,exact:true}).click();}
 
@@ -70,6 +75,7 @@ test('route failure stays separate; reminder opt-in preserves draft on canceled 
   f.failRoutes(false);await page.getByRole('button',{name:'重新读取路线'}).click();
   await expect(page.getByRole('progressbar',{name:'合成吉他路线的完成进度'})).toHaveAttribute('value','2');
   expect(Object.fromEntries(new URLSearchParams(f.seen.filter(r=>r.path.endsWith('/routes')).at(-1)?.query??''))).toEqual({page:'0',size:'10'});
+  await page.getByRole('button',{name:'站内提醒设置',exact:true}).click();
   const enable=page.getByLabel('启用站内提醒'),ahead=page.getByLabel('提前提醒天数'),save=page.getByRole('button',{name:'保存提醒设置'});
   await expect(enable).not.toBeChecked();await enable.check();await ahead.fill('7');
   page.once('dialog',d=>d.dismiss());await page.getByRole('button',{name:'读取云端设置',exact:true}).click();await expect(ahead).toHaveValue('7');
@@ -89,4 +95,46 @@ test('empty lists are distinct from failure; alternate theme retains native filt
   const other=await fixture(alternate,{theme:'stars',empty:true});await other.open();
   await expect(alternate.locator('html')).toHaveAttribute('data-ui-theme','stars');
   await expect(alternate.locator('.pc-overview')).toHaveCount(0);await expect(alternate.locator('input[type=date]')).toBeVisible();
+  await expect(alternate.getByRole('button',{name:'站内提醒设置',exact:true})).toHaveCount(0);
+  await expect(alternate.locator('#reminder-settings')).toBeVisible();
+});
+
+test('overdue uses five rows with the same 20-row server batches, including last page, shrink and filter reset',async({page},info)=>{
+  const f=await fixture(page);await f.open();
+  const region=page.getByRole('region',{name:'汇总事项列表'}),rows=region.locator('article h2');
+  const nextPage=region.getByRole('button',{name:'下一页'}),previous=region.getByRole('button',{name:'上一页'});
+  const reads=()=>f.seen.filter(r=>r.path==='/api/daily/items').map(r=>new URLSearchParams(r.query??'')).filter(q=>q.get('bucket')==='OVERDUE');
+  await page.getByRole('button',{name:/已逾期/}).click();await expect(rows).toHaveCount(5);
+  await expect(region.getByText('共 22 项 · 第 1 / 5 页')).toBeVisible();await expect(previous).toBeDisabled();
+  await page.screenshot({path:info.outputPath('overview-overdue-five.png')});
+  for(let i=0;i<3;i++)await nextPage.click();
+  await expect(rows.first()).toHaveText('逾期事项 16');expect(reads().map(q=>q.get('page'))).toEqual(['0']);
+  f.hold();await nextPage.click();await expect(region.getByText('正在读取事项…')).toBeVisible();f.release();
+  await expect(rows).toHaveText(['逾期事项 21','逾期事项 22']);await expect(nextPage).toBeDisabled();
+  expect(reads().map(q=>`${q.get('page')}/${q.get('size')}`)).toEqual(['0/20','1/20']);
+  f.setOverdue(6);await page.getByRole('button',{name:'刷新事项'}).click();
+  await expect(rows).toHaveText(['逾期事项 6']);await expect(region.getByText('共 6 项 · 第 2 / 2 页')).toBeVisible();
+  expect(reads().slice(-2).map(q=>q.get('page'))).toEqual(['1','0']);
+  await choose(page,'模式','周期计划');await expect(rows.first()).toHaveText('逾期事项 1');
+  await expect(region.getByText('共 6 项 · 第 1 / 2 页')).toBeVisible();
+  expect(reads().at(-1)?.get('page')).toBe('0');
+});
+
+test('actual reminder deep link opens the single form near the top and collapsing preserves its route-leave guard',async({page},info)=>{
+  const f=await fixture(page);await f.open();
+  const toggle=page.getByRole('button',{name:'站内提醒设置',exact:true});
+  const panel=page.locator('#reminder-settings'),openForm=panel.locator('form');
+  await expect(toggle).toHaveAttribute('aria-expanded','false');await expect(panel).toBeHidden();
+  await page.evaluate(()=>{location.hash='/reminders';});
+  await page.getByRole('link',{name:'站内提醒设置',exact:true}).click();
+  await expect(page).toHaveURL(/\/overview#reminder-settings$/);
+  await expect(toggle).toHaveAttribute('aria-expanded','true');await expect(openForm).toBeVisible();
+  expect(await panel.evaluate(el=>el.compareDocumentPosition(document.querySelector('.overview-workbench')!)&Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+  const days=panel.getByLabel('提前提醒天数');await days.fill('8');
+  await toggle.click();await expect(panel).toBeHidden();
+  page.once('dialog',d=>d.dismiss());await page.getByRole('link',{name:'本周复盘',exact:true}).click();
+  await expect(page).toHaveURL(/\/overview#reminder-settings$/);
+  await toggle.click();await expect(days).toHaveValue('8');await expect(page.locator('#reminder-settings form')).toHaveCount(1);
+  expect(f.seen.filter(r=>r.method==='PUT')).toHaveLength(0);
+  await page.screenshot({path:info.outputPath('overview-reminders-top.png')});
 });

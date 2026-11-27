@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
+import { onBeforeRouteLeave, useRoute } from 'vue-router';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import { cacheResponse } from '@/offlineCache';
 import { requiresConnection } from '@/connectionState';
@@ -11,8 +11,20 @@ import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import type { PageResponse } from '@/types';
 const desk=computed(isSimplePlanDesktop);
+const route=useRoute(), remindersOpen=ref(false);
+watch(()=>route.hash,hash=>{if(hash==='#reminder-settings')remindersOpen.value=true;},{immediate:true});
 const date=ref(localDate()), days=ref(3), bucket=ref('TODAY'), mode=ref('ALL'), page=ref(0);
 const summary=ref<DailySummary|null>(null), items=ref<ItemPage|null>(null), routes=ref<PageResponse<DailyRoute>|null>(null), routePage=ref(0);
+const ITEM_BATCH_SIZE=20, OVERDUE_PAGE_SIZE=5;
+const compactOverdue=computed(()=>desk.value&&bucket.value==='OVERDUE');
+const batchPage=computed(()=>compactOverdue.value?Math.floor(page.value*OVERDUE_PAGE_SIZE/ITEM_BATCH_SIZE):page.value);
+const displayPages=computed(()=>Math.max(1,compactOverdue.value?Math.ceil((items.value?.totalElements??0)/OVERDUE_PAGE_SIZE):items.value?.totalPages??0));
+const visibleItems=computed(()=>{
+  const data=items.value;
+  if(!data||!compactOverdue.value)return data?.content??[];
+  const offset=page.value*OVERDUE_PAGE_SIZE-data.page*ITEM_BATCH_SIZE;
+  return data.content.slice(offset,offset+OVERDUE_PAGE_SIZE);
+});
 const loading=ref(false), error=ref(''), saving=ref(false), settingsReady=ref(false), settingsError=ref(''), message=ref('');
 const routeLoading=ref(false), routeError=ref(''), settingsLoading=ref(false);
 const settings=reactive(reminderDefaults()); const baseline=ref(''); let generation=0, routeGeneration=0, active=true;
@@ -22,12 +34,24 @@ const range=computed({get:()=>String(days.value),set:value=>{days.value=Number(v
 const dirty=computed(()=>settingsReady.value && JSON.stringify(settings)!==baseline.value);
 const total=computed(()=> mode.value==='PLAN' ? summary.value?.plan : mode.value==='TODO' ? summary.value?.todo : summary.value ? {today:summary.value.plan.today+summary.value.todo.today,overdue:summary.value.plan.overdue+summary.value.todo.overdue,upcoming:summary.value.plan.upcoming+summary.value.todo.upcoming} : null);
 async function load() {
-  const request=++generation; loading.value=true; error.value=''; items.value=null; if(desk.value)summary.value=null;
+  const request=++generation, requestedBatch=batchPage.value; loading.value=true; error.value=''; items.value=null; if(desk.value)summary.value=null;
   try {
     const params={date:date.value,days:days.value};
-    const [counts,list]=(await Promise.all([api.get<DailySummary>('/daily/summary',{params}),api.get<ItemPage>('/daily/items',{params:{...params,bucket:bucket.value,mode:mode.value,page:page.value,size:20}})]));
-    if(request===generation){summary.value=counts.data;items.value=list.data;}
+    const [counts,list]=(await Promise.all([api.get<DailySummary>('/daily/summary',{params}),api.get<ItemPage>('/daily/items',{params:{...params,bucket:bucket.value,mode:mode.value,page:requestedBatch,size:ITEM_BATCH_SIZE}})]));
+    if(request===generation){
+      if(compactOverdue.value){
+        const last=Math.max(0,Math.ceil(list.data.totalElements/OVERDUE_PAGE_SIZE)-1);
+        if(page.value>last){page.value=last;if(batchPage.value!==requestedBatch){void load();return;}}
+      }
+      summary.value=counts.data;items.value=list.data;
+    }
   } catch(e){if(request===generation){summary.value=null;error.value=apiMessage(e);}} finally{if(request===generation)loading.value=false;}
+}
+function movePage(next:number){
+  if(loading.value||next<0||next>=displayPages.value)return;
+  const previousBatch=batchPage.value;
+  page.value=next;
+  if(batchPage.value!==previousBatch)void load();
 }
 async function loadRoutes(){
   const request=++routeGeneration;routeLoading.value=true;routeError.value='';
@@ -55,14 +79,18 @@ async function saveSettings(){
   }catch(e){settingsError.value=apiMessage(e);}finally{saving.value=false;}
 }
 function reloadSettings(){if(!dirty.value || confirm('读取云端设置将替换本页尚未保存的提醒设置，是否继续？'))void loadSettings();}
-watch([date,days,bucket,mode],()=>{if(page.value===0)void load();else page.value=0;});watch(page,load);watch(routePage,loadRoutes);
+watch([date,days,bucket,mode,desk],()=>{page.value=0;void load();});watch(routePage,loadRoutes);
 function beforeUnload(event:BeforeUnloadEvent){if(dirty.value||saving.value){event.preventDefault();event.returnValue='';}}
 onMounted(()=>{void load();void loadRoutes();void loadSettings();window.addEventListener('beforeunload',beforeUnload);});
 onUnmounted(()=>{active=false;generation++;routeGeneration++;window.removeEventListener('beforeunload',beforeUnload);});
 onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value || confirm('提醒设置尚未保存，确定离开吗？')));
 </script>
 <template><div class="page daily-overview" :class="{'pc-overview':desk}">
-  <header class="page-head"><div><h1>今日与提醒</h1><p>{{desk?'看今天要做什么，也能提前看看接下来的安排。':'先看今天，再决定哪些事项需要改期。三种模式仍独立管理，不自动移动或修改任务。'}}</p></div><router-link class="btn" to="/weekly-review">本周复盘</router-link></header>
+  <header class="page-head"><div><h1>今日与提醒</h1><p>{{desk?'看今天要做什么，也能提前看看接下来的安排。':'先看今天，再决定哪些事项需要改期。三种模式仍独立管理，不自动移动或修改任务。'}}</p></div>
+    <div v-if="desk" class="overview-heading-actions"><button class="btn" type="button" aria-controls="reminder-settings" :aria-expanded="remindersOpen" @click="remindersOpen=!remindersOpen">站内提醒设置</button><router-link class="btn" to="/weekly-review">本周复盘</router-link></div>
+    <router-link v-else class="btn" to="/weekly-review">本周复盘</router-link>
+  </header>
+  <div id="overview-inline-reminders"></div>
   <div class="overview-workbench">
   <p class="helper-text">{{desk?'这里统计已同步的事项。':'汇总使用云端已同步数据；本机离线队列尚未提交的修改不会计入。离线时仅可查看已加载的快照。'}}</p>
   <p v-if="requiresConnection()" role="status" class="helper-text">{{desk?'当前离线，显示上次保存的数据。提醒设置需联网保存。':'当前为离线快照，数量可能已变化；保存提醒设置需要联网。'}}</p>
@@ -73,9 +101,9 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
     <button class="btn" type="button" :disabled="loading" @click="load">刷新事项</button>
   </section>
   <nav class="overview-counts" aria-label="事项日期分类"><button v-for="item in [{id:'TODAY',label:desk&&date!==localDate()?'所选日期待完成':'今日待完成',value:total?.today},{id:'OVERDUE',label:'已逾期',value:total?.overdue},{id:'UPCOMING',label:'即将到期',value:total?.upcoming}]" :key="item.id" type="button" :aria-pressed="bucket===item.id" @click="bucket=item.id"><span>{{item.label}}</span><strong>{{item.value ?? '—'}}</strong></button></nav>
-  <section aria-label="汇总事项列表" :aria-busy="loading"><p v-if="loading" role="status">正在读取事项…</p><p v-else-if="items && !items.content.length" class="empty">这个分类没有未完成事项。</p>
-    <article v-for="item in items?.content" :key="`${item.kind}:${item.id}`" class="overview-row"><div><span class="tag">{{item.kind==='PLAN'?'周期计划':'今日待办'}}</span><h2>{{item.title}}</h2><p>{{item.dueDate}}<span v-if="item.parentName"> · {{item.parentName}}</span></p></div><router-link class="btn" :to="dailyItemDestination(item)">查看并处理</router-link></article>
-    <footer v-if="items" class="pagination-bar"><span>共 {{items.totalElements}} 项 · 第 {{items.page+1}} / {{Math.max(1,items.totalPages)}} 页</span><div class="button-row"><button class="btn" :disabled="loading||page===0" @click="page--">上一页</button><button class="btn" :disabled="loading||page>=items.totalPages-1" @click="page++">下一页</button></div></footer>
+  <section aria-label="汇总事项列表" :aria-busy="loading"><p v-if="loading" role="status">正在读取事项…</p><p v-else-if="items && !visibleItems.length" class="empty">这个分类没有未完成事项。</p>
+    <article v-for="item in visibleItems" :key="`${item.kind}:${item.id}`" class="overview-row"><div><span class="tag">{{item.kind==='PLAN'?'周期计划':'今日待办'}}</span><h2>{{item.title}}</h2><p>{{item.dueDate}}<span v-if="item.parentName"> · {{item.parentName}}</span></p></div><router-link class="btn" :to="dailyItemDestination(item)">查看并处理</router-link></article>
+    <footer v-if="items" class="pagination-bar"><span>共 {{items.totalElements}} 项 · 第 {{page+1}} / {{displayPages}} 页</span><div class="button-row"><button class="btn" :disabled="loading||page===0" @click="movePage(page-1)">上一页</button><button class="btn" :disabled="loading||page>=displayPages-1" @click="movePage(page+1)">下一页</button></div></footer>
   </section>
   </div>
   <section class="section overview-routes" :aria-busy="routeLoading"><header class="section-title"><div><h2>目标路线</h2><p>{{desk?'没有截止日期，有空时就接着做。':'没有截止日期，不标记逾期。有空时继续，步骤顺序仍由原路线规则决定。'}}</p></div><router-link class="btn" to="/routes">路线工作区</router-link></header>
@@ -85,7 +113,8 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
       <div v-if="routes && routes.totalPages>1" class="pagination-bar"><span>共 {{routes.totalElements}} 条路线</span><div class="button-row"><button class="btn" :disabled="routePage===0" @click="routePage--">上一组路线</button><button class="btn" :disabled="routePage>=routes.totalPages-1" @click="routePage++">下一组路线</button></div></div>
     </template>
   </section>
-  <section id="reminder-settings" class="section overview-reminders"><h2>站内提醒设置</h2><p>{{desk?'开启后，只有打开应用并联网时才会看到站内提醒。设置随账号同步，“今天不再提示”只影响这台设备。':'默认关闭。开启后，只在打开应用且联网时显示站内提示，不发送邮件、系统通知或后台推送。设置随账号同步；“今天不再提示”只影响当前设备。'}}</p>
+  <Teleport to="#overview-inline-reminders" defer :disabled="!desk">
+  <section v-show="!desk||remindersOpen" id="reminder-settings" class="section overview-reminders"><h2>站内提醒设置</h2><p>{{desk?'开启后，只有打开应用并联网时才会看到站内提醒。设置随账号同步，“今天不再提示”只影响这台设备。':'默认关闭。开启后，只在打开应用且联网时显示站内提示，不发送邮件、系统通知或后台推送。设置随账号同步；“今天不再提示”只影响当前设备。'}}</p>
     <p v-if="settingsError" role="alert" class="error-text">{{settingsError}}</p><p v-if="message" role="status" class="success-text">{{message}}</p>
     <p v-if="settingsLoading" role="status">正在读取提醒设置…</p>
     <form v-if="settingsReady" class="reminder-form" @submit.prevent="saveSettings">
@@ -101,12 +130,16 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
     </form>
     <button v-else-if="!settingsLoading" class="btn" type="button" @click="loadSettings">重新读取提醒设置</button>
   </section>
+  </Teleport>
 </div></template>
 <style scoped>
 .overview-workbench{display:contents}
+#overview-inline-reminders{display:contents}
 .overview-controls{display:flex;align-items:end;gap:16px;flex-wrap:wrap;margin:24px 0}.overview-controls label{display:grid;gap:8px}.overview-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #ddd;border-left:1px solid #ddd}.overview-counts button{padding:20px;background:#fff;text-align:left;border:0;border-right:1px solid #ddd;border-bottom:1px solid #ddd;display:grid;gap:12px;color:#333;cursor:pointer}.overview-counts button[aria-pressed=true]{color:#002fa7;box-shadow:inset 0 -3px #002fa7}.overview-counts strong{font-size:36px;font-weight:500}.overview-row{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:20px 0;border-bottom:1px solid #ddd}.overview-row h2,.overview-row h3{font-size:18px;margin:8px 0;overflow-wrap:anywhere}.overview-row p{color:#666;font-size:13px;margin:0}.overview-row .btn{flex-shrink:0}.reminder-form{display:grid;gap:20px;max-width:720px}.reminder-form fieldset{display:grid;gap:16px;border:1px solid #ddd;padding:20px}.reminder-form input[type=number]{max-width:160px}.reminder-form .check{display:flex;align-items:center;gap:10px}.daily-overview p{line-height:1.8}
 @media(max-width:700px){.overview-controls{display:grid;grid-template-columns:minmax(0,1fr)}.overview-counts button{padding:16px 10px}.overview-counts strong{font-size:30px}.overview-counts span{font-size:13px}.overview-row{align-items:start;flex-direction:column;gap:12px}.overview-row .btn{width:100%}.pagination-bar{align-items:start;gap:12px;flex-direction:column}.reminder-form .button-row{flex-wrap:wrap}.reminder-form .btn{flex:1}.daily-overview .section-title{align-items:start;gap:12px;flex-direction:column}}
 .pc-overview .page-head{padding-bottom:16px}
+.pc-overview .overview-heading-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.pc-overview .overview-heading-actions [aria-expanded=true]{color:var(--blue);background:var(--blue-soft)}
 .pc-overview :is(.overview-workbench,.overview-routes,.overview-reminders){border:1px solid var(--line);border-radius:12px;background:var(--paper);padding:16px;margin:0 0 16px}
 .pc-overview .overview-workbench{display:block}
 .pc-overview :is(.overview-workbench,.overview-reminders)>p{margin:0 0 10px}
