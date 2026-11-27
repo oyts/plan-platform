@@ -6,18 +6,25 @@ const user={id:'pc-templates-synthetic',email:'pc-templates@example.test',displa
 const id=(n:number)=>'00000000-0000-4000-8000-'+String(n).padStart(12,'0');
 const names=['周期写作练习','吉他入门路线','摄影记录'];
 type Req={path:string;method:string;query:string|null;body:string|null};
-function blueprint(kind:TemplateKind,name:string):Blueprint{
+function blueprint(kind:TemplateKind,name:string,size=1):Blueprint{
   const item={id:'exercise',title:kind==='PLAN'?'写一段合成练习':'认识琴弦',description:'供布局验收的示例结构。',planned_minutes:25,sort_order:0,acceptance_json:'[]'};
+  const rows=Array.from({length:size},(_,i)=>({...item,id:'exercise-'+i,title:size===1?item.title:`${item.title} ${String(i+1).padStart(2,'0')}`,sort_order:i}));
   return {schemaVersion:1,kind,parent:{name,description:'没有执行记录的可复用结构。',start_date:day,end_date:'2026-12-02',rest_days_mask:64,execution_mode:'SEQUENTIAL'},
-    rows:kind==='PLAN'?{plan_tasks:[{...item,required_task:true,task_date:day,tag_id:'t1'}],plan_tags:[{id:'t1',name:'练习',color:'#002FA7'}]}:{mainline_items:[{...item,stage_id:'s1',dependency_mode:'NONE'}],mainline_stages:[{id:'s1',name:'基础',description:'从最小练习开始'}]}};
+    rows:kind==='PLAN'?{plan_tasks:rows.map(row=>({...row,required_task:true,task_date:day,tag_id:'t1'})),plan_tags:[{id:'t1',name:'练习',color:'#002FA7'}]}:{mainline_items:rows.map(row=>({...row,stage_id:'s1',dependency_mode:'NONE'})),mainline_stages:[{id:'s1',name:'基础',description:'从最小练习开始'}]}};
 }
 function make(n:number,kind:TemplateKind,name:string,category:string,favorite=false):PersonalTemplate{
   return {id:id(n),kind,name,category,favorite,version:2,description:'适合留作下一次练习。',updatedAt:day,blueprint:blueprint(kind,name),counts:{items:1,stages:Number(kind==='ROUTE'),tags:Number(kind==='PLAN'),milestones:0}};
 }
-async function fixture(page:Page,{theme='simple',empty=false}={}){
+async function fixture(page:Page,{theme='simple',empty=false,dense=false}={}){
   await page.clock.setFixedTime(new Date(day+'T04:00:00Z'));
   const reads:Req[]=[],writes:Req[]=[];
   const items=empty?[]:[make(1,'PLAN',names[0],'学习',true),make(2,'ROUTE',names[1],'音乐'),make(3,'PLAN',names[2],'日常')];
+  if(dense&&!empty){
+    for(const [idx,size] of [[0,22],[1,13]]){
+      items[idx].blueprint=blueprint(items[idx].kind,items[idx].name,size);items[idx].counts.items=size;
+    }
+    for(let i=4;i<=13;i++)items.push(make(i,'PLAN','合成模板 '+String(i).padStart(2,'0'),i%2===0?'学习':'日常'));
+  }
   let failList=false,failApply=false;
   const reply=(value:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(value)});
   await page.exposeBinding('pcTemplateApi',async(_,r:Req)=>{
@@ -37,7 +44,7 @@ async function fixture(page:Page,{theme='simple',empty=false}={}){
         const data=items.filter(t=>(!q.get('search')||(t.name+' '+t.description).includes(q.get('search')!))&&
           (q.get('kind')==='ALL'||q.get('kind')===t.kind)&&(!q.get('category')||q.get('category')===t.category)&&
           (q.get('favorite')!=='true'||t.favorite));
-        return reply({page:pg,size:2,totalElements:data.length,totalPages:Math.ceil(data.length/2),content:data.slice(pg*2,pg*2+2).map(t=>({...t,blueprint:null}))});
+        return reply({page:pg,size:12,totalElements:data.length,totalPages:Math.ceil(data.length/12),content:data.slice(pg*12,pg*12+12).map(t=>({...t,blueprint:null}))});
       }
       return reply(items.find(t=>r.path===base+'/'+t.id)??{message:'模板不存在'},items.some(t=>r.path===base+'/'+t.id)?200:404);
     }
@@ -48,17 +55,24 @@ async function fixture(page:Page,{theme='simple',empty=false}={}){
       if(value.version!==original.version)return reply({message:'模板版本已变化'},409);
       Object.assign(original,value,{version:original.version+1});return reply(original);
     }
+    if(r.method==='DELETE'&&original){
+      if(q.get('version')!==String(original.version))return reply({message:'模板版本已变化'},409);
+      items.splice(items.indexOf(original),1);return reply(null,204);
+    }
     const capture=r.path.startsWith(base+'/capture');
     const source=capture?(value.request??value).source:undefined;
     const kind:TemplateKind=(capture?(source==='ROUTE'?'ROUTE':'PLAN'):original?.kind)??'PLAN';
-    if(r.path.endsWith('/preview'))return reply({kind,checksum:'a'.repeat(64),counts:{items:1,stages:Number(kind==='ROUTE'),tags:Number(kind==='PLAN'),milestones:0},blueprint:blueprint(kind,value.name),warnings:['只生成结构，不带执行历史。']});
+    if(r.path.endsWith('/preview')){
+      const size=original?.counts.items??1;
+      return reply({kind,checksum:'a'.repeat(64),counts:{items:size,stages:Number(kind==='ROUTE'),tags:Number(kind==='PLAN'),milestones:0},blueprint:blueprint(kind,value.name,size),warnings:['只生成结构，不带执行历史。']});
+    }
     if(failApply){failApply=false;return reply({message:'本次提交结果暂时无法确认'},503);}
     if(!value.confirmed||value.checksum!=='a'.repeat(64))return reply({message:'缺少确认'},400);
     if(capture){
       const {targetId,name,category,description,favorite,version}=value.request;
       let saved=items.find(t=>t.id===targetId);
       if(saved){if(saved.version!==version)return reply({message:'模板版本已变化'},409);Object.assign(saved,{name,category,description,favorite,blueprint:blueprint(kind,name),version:version+1});}
-      else{saved=make(items.length+7,kind,name,category,favorite);items.push(saved);}
+      else{saved=make(items.length+1000,kind,name,category,favorite);items.push(saved);}
       return reply({id:saved.id,kind,count:1,path:'/templates?selected='+saved.id});
     }
     return reply({id:id(9),kind,count:1,path:kind==='PLAN'?'/plans?selected='+id(9):'/routes?selected='+id(9)});
@@ -96,8 +110,8 @@ test('browse, correct pagination, filters and deep link show the selected detail
   await expect(page.getByRole('region',{name:'保存整套结构'})).toBeHidden();
   expect(f.reads.some(r=>[ '/api/plans','/api/organize/routes','/api/ai/saved-drafts'].includes(r.path))).toBe(false);
   await page.screenshot({path:info.outputPath('templates-desktop.png'),fullPage:true});
-  await button(page,'下一页模板').click();await expect(entry(page,names[2])).toBeVisible();
-  await button(page,'上一页模板').click();await expect(entry(page,names[0])).toBeVisible();
+  await expect(entry(page,names[2])).toBeVisible();
+  await expect(button(page,'下一页模板')).toHaveCount(0);
   await chooseOption(page,'模板模式','周期计划');
   await page.getByLabel('分类筛选').fill('学习');await page.getByLabel('只看收藏').check();
   await page.getByLabel('搜索模板').fill('写作');await button(page,'查询模板').click();
@@ -221,10 +235,97 @@ test('a private capture input survives reopen without submission and a local edi
 });
 
 test('a desktop alternate theme still uses the original form and source loading',async({page})=>{
-  const f=await fixture(page,{theme:'stars'});await f.open('?selected='+id(1));
+  const f=await fixture(page,{theme:'stars',dense:true});await f.open('?selected='+id(1));
   await expect(page.locator('.pc-template')).toHaveCount(0);
   await expect(page.getByRole('heading',{name:'保存一套结构'})).toBeVisible();
   await expect(page.getByRole('combobox',{name:/^结构来源/})).toHaveJSProperty('tagName','SELECT');
   await expect(page.locator('input[type=date]').first()).toBeVisible();
   expect(f.reads.some(r=>r.path==='/api/plans')).toBe(true);
+  await expect(page.getByRole('region',{name:'我的模板'}).locator('article')).toHaveCount(12);
+  const structure=selected(page).getByRole('region',{name:'完整模板结构'});
+  await expect(structure.locator('article')).toHaveCount(20);
+  await expect(structure).toContainText('每页20项');
+  await structure.getByRole('button',{name:'下一页结构'}).click();
+  await expect(structure.locator('article')).toHaveCount(2);
+});
+
+test('six-row library uses the committed filters, keeps its page on failure, and resets on search',async({page})=>{
+  const f=await fixture(page,{dense:true});await f.open();
+  const lib=page.getByRole('region',{name:'我的模板'}),list=lib.locator('article'),next=button(page,'下一页模板'),prev=button(page,'上一页模板');
+  const queries=()=>f.reads.filter(r=>r.path===base).map(r=>new URLSearchParams(r.query??''));
+  await expect(list).toHaveCount(6);await expect(lib.getByText('第 1 / 3 页')).toBeVisible();
+  await next.click();await expect(lib.getByText('第 2 / 3 页')).toBeVisible();
+  await expect(list).toHaveCount(6);await expect(list.first()).toContainText('合成模板 07');
+  expect(queries().map(q=>q.get('page'))).toEqual(['0']);
+  await page.getByLabel('搜索模板').fill('合成');
+  f.failList(true);await next.click();
+  await expect(page.getByRole('alert')).toContainText('模板列表暂时无法读取');
+  await expect(lib.getByText('第 2 / 3 页')).toBeVisible();await expect(list.first()).toContainText('合成模板 07');
+  f.failList(false);await next.click();
+  await expect(lib.getByText('第 3 / 3 页')).toBeVisible();await expect(list).toHaveCount(1);await expect(next).toBeDisabled();
+  expect(queries().map(q=>[q.get('page'),q.get('search'),q.has('size')])).toEqual([['0','',false],['1','',false],['1','',false]]);
+  await prev.click();await expect(lib.getByText('第 2 / 3 页')).toBeVisible();
+  await next.click();await expect(lib.getByText('第 3 / 3 页')).toBeVisible();
+  await page.getByLabel('搜索模板').press('Enter');
+  await expect(lib.getByText('第 1 / 2 页')).toBeVisible();
+  await expect(list.first()).toContainText('合成模板 04');
+  await expect(list).toHaveCount(6);
+  expect(queries().map(q=>q.get('page'))).toEqual(['0','1','1','0','1','0']);
+  expect(queries().at(-1)?.get('search')).toBe('合成');expect(f.writes).toHaveLength(0);
+});
+
+test('deleting the only item on the last page returns to the previous batch without a stale selection',async({page})=>{
+  const f=await fixture(page,{dense:true});await f.open();
+  const lib=page.getByRole('region',{name:'我的模板'}),next=button(page,'下一页模板');
+  await next.click();await next.click();
+  await expect(lib.getByText('第 3 / 3 页')).toBeVisible();
+  await entry(page,'合成模板 13').click();await button(page,'编辑资料').click();
+  page.once('dialog',d=>d.accept());await button(page,'删除此模板').click();
+  await expect(page.getByRole('status').filter({hasText:'模板已删除'})).toBeVisible();
+  await expect(lib.getByText('第 2 / 2 页')).toBeVisible();
+  await expect(lib.locator('article')).toHaveCount(6);await expect(lib.locator('article').last()).toContainText('合成模板 12');
+  await expect(next).toBeDisabled();await expect(selected(page)).toBeHidden();
+  expect(f.reads.filter(r=>r.path===base).map(r=>new URLSearchParams(r.query??'').get('page'))).toEqual(['0','1','1','0']);
+  expect(f.writes.map(r=>[r.path,r.method,new URLSearchParams(r.query??'').get('version')])).toEqual([[base+'/'+id(13),'DELETE','2']]);
+});
+
+test('dense right preview resets independently and compact actions stay reachable in wide, short and narrow windows',async({page},info)=>{
+  await page.setViewportSize({width:1280,height:960});
+  const f=await fixture(page,{dense:true});await f.open();
+  const lib=page.getByRole('region',{name:'我的模板'}),use=button(page,'使用模板');
+  const detail=selected(page),structure=detail.getByRole('region',{name:'完整模板结构'});
+  await expect(structure.locator('article')).toHaveCount(6);
+  await expect(structure).toContainText('第 1 页 · 每页6项');
+  const group=detail.getByRole('group',{name:'管理这份模板'});
+  await expect(use).toHaveClass(/primary/);await expect(group.locator('.primary')).toHaveCount(0);
+  await expect(group.getByRole('button')).toHaveCount(2);
+  const search=(await page.getByLabel('搜索模板').boundingBox())!,query=(await button(page,'查询模板').boundingBox())!;
+  expect(Math.abs(search.y+search.height-query.y-query.height)).toBeLessThanOrEqual(2);
+  expect(query.x-search.x-search.width).toBeLessThanOrEqual(10);
+  const libBox=(await lib.boundingBox())!,detailBox=(await detail.boundingBox())!;
+  expect(Math.abs(libBox.y-detailBox.y)).toBeLessThanOrEqual(2);
+  await expect(lib).toHaveCSS('position','sticky');
+  await expect(lib).toHaveCSS('overflow-y','visible');
+  await expect(structure).toHaveCSS('overflow-y','visible');
+  await page.screenshot({path:info.outputPath('templates-dense.png')});
+  await structure.getByRole('button',{name:'下一页结构'}).click();await expect(structure.locator('article').first()).toContainText('写一段合成练习 07');
+  await structure.getByRole('button',{name:'下一页结构'}).click();
+  await structure.getByRole('button',{name:'下一页结构'}).click();await expect(structure.locator('article')).toHaveCount(4);
+  await expect(structure.getByRole('button',{name:'下一页结构'})).toBeDisabled();
+  await entry(page,names[1]).click();
+  await expect(structure.locator('article').first()).toContainText('认识琴弦 01');
+  await expect(structure).toContainText('第 1 页 · 每页6项');
+  for (const [width,height] of [[1280,630],[380,710]]){
+    await page.setViewportSize({width,height});
+    await expect(lib).toHaveCSS('position','static');
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await use.click({trial:true});await group.getByRole('button',{name:'替换结构'}).click({trial:true});
+  }
+  await page.screenshot({path:info.outputPath('templates-narrow-actions.png')});
+  await use.click();await button(page,'预览建立新副本').click();
+  const submitted=confirm(page).getByRole('region',{name:'完整模板结构'});
+  await expect(submitted.locator('article')).toHaveCount(6);await expect(submitted).toContainText('第 1 页 · 每页6项');
+  await submitted.getByRole('button',{name:'下一页结构'}).click();await expect(submitted.locator('article').first()).toContainText('认识琴弦 07');
+  await button(page,'预览建立新副本').click();await expect(submitted.locator('article').first()).toContainText('认识琴弦 01');
+  expect(f.writes.every(req=>req.path.endsWith('/preview'))).toBe(true);
 });
