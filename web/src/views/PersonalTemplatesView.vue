@@ -203,12 +203,13 @@ onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeun
 <option value="ROUTE">目标路线</option>
 </select>
 </label>
-<label>分类筛选<input v-model="filters.category" maxlength="60" placeholder="完整分类名"/>
+<label><span :class="{'pc-filter-label':desk}">分类筛选</span><input v-model="filters.category" maxlength="60" placeholder="完整分类名"/>
 </label>
 </div>
 <div class="template-filter-actions">
-<label class="check">
-<input v-model="filters.favorite" type="checkbox"/>只看收藏</label>
+<label class="template-favorite" :class="{check:!desk}">
+<span v-if="desk" class="pc-filter-label" aria-hidden="true">收藏</span>
+<span class="template-favorite-control"><input v-model="filters.favorite" type="checkbox"/>只看收藏</span></label>
 <button v-if="!desk" class="btn" :disabled="busy">查询模板</button>
 </div>
 </div>
@@ -357,7 +358,7 @@ onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeun
 <style scoped>
 .template-page .section{padding:24px;margin-bottom:24px}.template-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}.template-page form,.template-page fieldset{display:grid;gap:16px}.template-page fieldset{border:0;padding:0;min-width:0}.template-page label{display:grid;gap:8px}.template-page .check{display:flex;align-items:center;gap:10px}.template-page input[type=checkbox]{width:20px;min-height:20px;height:20px;flex:0 0 20px;accent-color:#002FA7}.library article{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 8px;border-bottom:1px solid var(--line)}.library article.chosen{border-left:4px solid #002FA7;padding-left:12px}.template-page p,.template-page h2,.template-page strong{overflow-wrap:anywhere}.template-page p{line-height:1.7}.template-page .button-row{flex-wrap:wrap;gap:12px}.template-page .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.selected .structure,.use-template{margin-top:24px;border-top:1px solid var(--line);padding-top:24px}.template-confirm,.pending{border:1px solid #002FA7;background:#F7F7F8}.template-page .template-confirm>.check{margin:24px 0}.template-page .btn{white-space:normal}
 @media(max-width:700px){.template-layout{grid-template-columns:minmax(0,1fr);gap:0}.template-page .section{padding:16px}.template-page .form-grid{grid-template-columns:minmax(0,1fr)}.library article{align-items:stretch;flex-direction:column}.template-page input,.template-page select{max-width:100%;min-width:0}.template-page .button-row>.btn{flex:1 1 40%}}
-.template-detail-column,.template-search,.template-refinements,.template-filter-actions,.template-page:not(.pc-template) .pc-template-action-head{display:contents}
+.template-detail-column,.template-search,.template-refinements,.template-filter-actions,.template-page:not(.pc-template) :is(.pc-template-action-head,.template-favorite-control){display:contents}
 .template-page:not(.pc-template) .template-detail-column > :is(.selected,.template-confirm){grid-column:1/-1}
 .pc-template .page-head{gap:12px;align-items:center;padding-block:14px 18px}
 .pc-template .page-head h1,.pc-template h2,.pc-template h3{margin:0}
@@ -375,10 +376,12 @@ onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeun
 .pc-template .library form{gap:6px;padding-bottom:8px;border-bottom:1px solid var(--line)}
 .pc-template .template-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;align-items:end}
 .pc-template .template-search label,.pc-template .template-refinements label{min-width:0}
-.pc-template .template-search :is(input,.btn),.pc-template .template-refinements input:not([type=checkbox]),.pc-template .template-refinements :deep(.select-trigger){min-height:36px;padding-block:6px}
+.pc-template .template-search :is(input,.btn),.pc-template .template-refinements input:not([type=checkbox]),.pc-template .template-refinements :deep(.select-trigger),.pc-template .template-favorite-control{height:42px;min-height:42px;padding-block:6px}
 .pc-template .template-refinements{display:flex;align-items:end;flex-wrap:wrap;gap:4px 9px}
 .pc-template .template-refinements .form-grid{flex:1 1 214px;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.pc-template .template-refinements .check{min-height:32px;white-space:nowrap;font-size:.875rem}
+.pc-template .template-favorite-control{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:.875rem}
+.pc-template .template-favorite-control input{margin:0}
+.pc-template .pc-filter-label,.pc-template :deep(.template-refinements .select-label){font-size:.8rem;font-weight:650;line-height:1.4;color:var(--muted)}
 .pc-template :deep(.template-refinements .select-label){margin-bottom:4px}
 .pc-template .library article,.pc-template .library article.chosen{padding:0;border-left:0}
 .pc-template-entry{display:grid;width:100%;gap:4px;text-align:left;border:1px solid transparent;padding:7px 10px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}

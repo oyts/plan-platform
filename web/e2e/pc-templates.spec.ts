@@ -94,6 +94,23 @@ const entry=(page:Page,name:string)=>page.getByRole('button',{name:new RegExp('^
 const selected=(page:Page)=>page.getByRole('region',{name:'所选模板'});
 const detailTitle=(page:Page,name:string)=>selected(page).getByRole('heading',{name,exact:true,level:2});
 const confirm=(page:Page)=>page.getByRole('region',{name:'模板提交预览'});
+test('filter controls align at their edges and checkbox center in wide and narrow windows',async({page},info)=>{
+  const f=await fixture(page);await f.open();
+  for(const width of [1280,430,340]){
+    await page.setViewportSize({width,height:800});
+    const box=async(selector:string)=>(await page.locator(selector).boundingBox())!;
+    const match=(a:number,b:number)=>expect(Math.abs(a-b)).toBeLessThanOrEqual(2);
+    const search=await box('.template-search input'),query=await box('.template-search .btn');
+    const kind=await box('.template-refinements .select-trigger'),category=await box('.template-refinements input:not([type=checkbox])');
+    const favorite=await box('.template-favorite-control'),checkbox=await box('.template-favorite-control input');
+    match(search.y,query.y);match(search.height,query.height);
+    match(kind.y,category.y);match(kind.height,category.height);match(category.height,favorite.height);
+    match(checkbox.y+checkbox.height/2,favorite.y+favorite.height/2);
+    if(width===1280)match(category.y,favorite.y);
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    if(width>=430)await page.screenshot({path:info.outputPath(`template-controls-${width}.png`)});
+  }
+});
 async function chooseOption(page:Page,label:string,name:string){
   await page.getByRole('combobox',{name:label,exact:true}).click();
   await page.getByRole('listbox',{name:label,exact:true}).getByRole('option',{name,exact:true}).click();
