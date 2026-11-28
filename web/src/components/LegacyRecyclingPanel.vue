@@ -2,7 +2,7 @@
 import {onMounted,ref} from 'vue';
 import {api,apiMessage} from '@/api/client';
 import {requiresConnection} from '@/connectionState';
-interface Batch {importId:string;sourceVersion:string;status:string}
+interface Batch {importId:string;sourceVersion:string;status:string;createdAt?:string;completedAt?:string|null}
 interface Entry {type:string;legacyId:string;legacyParentId:string;deletedAt:string;action:string;targetParentId:string|null;parentVersion:number|null}
 interface Preview {importId:string;fingerprint:string;alreadyIncluded:boolean;writeSupported:boolean;retainedPermanentMarkers:number;entries:Entry[];notice:string}
 const props=defineProps<{showLoadStatus?:boolean}>();
@@ -10,6 +10,13 @@ const batches=ref<Batch[]>([]),selected=ref(''),preview=ref<Preview|null>(null),
 const reading=ref(true);
 let operationKey='';
 const names:Record<string,string>={plan:'周期计划',mainline:'目标路线','mainline-item':'路线步骤',tag:'计划标签'};
+const date=new Intl.DateTimeFormat('zh-CN',{dateStyle:'medium',timeStyle:'short'});
+function batchLabel(batch:Batch){
+ const at=batch.completedAt??batch.createdAt;
+ return props.showLoadStatus&&at&&Number.isFinite(Date.parse(at))
+  ?`${batch.sourceVersion} · ${date.format(new Date(at))} · ${batch.importId.slice(0,8)}`
+  :`${batch.sourceVersion} · ${batch.importId}`;
+}
 async function load(){
   reading.value=true;if(props.showLoadStatus)error.value='';
   try{batches.value=(await api.get<Batch[]>('/migrations/legacy')).data.filter(b=>b.status==='COMPLETED');}
@@ -42,7 +49,7 @@ onMounted(()=>void load());
     <p v-if="showLoadStatus&&reading" role="status">正在读取已完成的批次…</p>
     <p v-else-if="!batches.length&&!error">暂无已完成的旧版迁移批次。</p>
     <button v-else-if="showLoadStatus&&!batches.length" class="btn" type="button" :disabled="busy||requiresConnection()" @click="load">重新读取批次</button>
-    <div v-else class="button-row"><label>已完成批次<select v-model="selected" :disabled="busy" @change="preview=null;confirmed=false"><option value="">请选择批次</option><option v-for="batch in batches" :key="batch.importId" :value="batch.importId">{{batch.sourceVersion}} · {{batch.importId}}</option></select></label><button type="button" class="btn" :disabled="busy||!selected||requiresConnection()" @click="inspect">{{busy?'处理中…':'只读预检'}}</button></div>
+    <div v-else class="button-row"><label>已完成批次<select v-model="selected" :disabled="busy" @change="preview=null;confirmed=false"><option value="">请选择批次</option><option v-for="batch in batches" :key="batch.importId" :value="batch.importId">{{batchLabel(batch)}}</option></select></label><button type="button" class="btn" :disabled="busy||!selected||requiresConnection()" @click="inspect">{{busy?'处理中…':'只读预检'}}</button></div>
     <div v-if="preview" class="recycling-preview">
       <p v-if="preview.alreadyIncluded" role="status">此批次已经包含回收站转换，无需重复补迁。</p>
       <template v-else>
