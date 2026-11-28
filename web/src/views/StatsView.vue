@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
-import { api, apiMessage } from '@/api/client';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
+import {isSimplePlanDesktop,validPlanDate} from '@/pcPlanFields';
+import ScheduleSelect from '@/components/ScheduleSelect.vue';
+import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
+import PlanTagPill from '@/components/PlanTagPill.vue';
 import type { DailyStat, PageResponse, Plan, Stats } from '@/types';
 
 const plans = ref<Plan[]>([]);
@@ -11,47 +15,132 @@ const page = ref(0);
 const size = ref(14);
 const summary = ref<Stats | null>(null);
 const ledger = ref<PageResponse<DailyStat> | null>(null);
-const error = ref('');
-const loading = ref(false);
+const plansError=ref(''),summaryError=ref(''),ledgerError=ref('');
+const plansLoading=ref(true),summaryLoading=ref(false),ledgerLoading=ref(false);
+const error=computed(()=>plansError.value||summaryError.value||ledgerError.value);
+const loading=computed(()=>plansLoading.value||summaryLoading.value||ledgerLoading.value);
+const desktop=computed(isSimplePlanDesktop);
+const sizes=[{value:'7',label:'7 天'},{value:'14',label:'14 天'},{value:'28',label:'28 天'}];
+const planOptions=computed(()=>plans.value.map(({id,name})=>({value:id,label:name})));
+const owner=currentQueueOwner(),scope=serverScope();
+let mounted=true,plansRun=0,summaryRun=0,ledgerRun=0;
+const inContext=()=>mounted&&owner===currentQueueOwner()&&scope===serverScope();
 
 function duration(seconds: number) { const h = Math.floor(seconds / 3600); const m = Math.floor(seconds % 3600 / 60); return `${h} 小时 ${m} 分`; }
 function percent(actual: number, planned: number) { return planned ? Math.round(actual / (planned * 60) * 100) : 0; }
 const activePlan = computed(() => plans.value.find(plan => plan.id === planId.value) ?? null);
+const validRange=computed(()=>validPlanDate(from.value,desktop.value?activePlan.value?.startDate:undefined)&&
+  validPlanDate(to.value,from.value,desktop.value?activePlan.value?.endDate:undefined));
+const query=()=>activePlan.value&&validRange.value?{id:activePlan.value.id,from:from.value,to:to.value}:null;
+const completion=computed(()=>summary.value?.taskCount?Math.round(summary.value.completedCount/summary.value.taskCount*100):0);
+const comparable=(seconds:number)=>summary.value?100*seconds/Math.max(1,summary.value.actualSeconds,summary.value.plannedMinutes*60):0;
 
 async function loadPlans() {
-  plans.value = (await api.get<Plan[]>('/plans')).data;
-  const plan = plans.value[0];
-  if (plan && !plans.value.some(item => item.id === planId.value)) {
-    planId.value = plan.id;
-    from.value = plan.startDate;
-    to.value = plan.endDate;
-  }
+  const run=++plansRun;plansLoading.value=true;plansError.value='';
+  try{
+    const {data}=await api.get<Plan[]>('/plans');
+    if(!inContext()||run!==plansRun)return;
+    plans.value=data;
+    if(!data.some(item=>item.id===planId.value))planId.value=data[0]?.id??'';
+  }catch(exception){if(inContext()&&run===plansRun)plansError.value=apiMessage(exception);}
+  finally{if(inContext()&&run===plansRun)plansLoading.value=false;}
 }
-async function load() {
-  if (!planId.value || !from.value || !to.value) return;
-  loading.value = true; error.value = '';
-  try {
-    const [stats, daily] = await Promise.all([
-      api.get<Stats>(`/plans/${planId.value}/stats`, { params: { from: from.value, to: to.value } }),
-      api.get<PageResponse<DailyStat>>(`/plans/${planId.value}/stats/daily`, { params: { from: from.value, to: to.value, page: page.value, size: size.value } }),
-    ]);
-    summary.value = stats.data; ledger.value = daily.data;
-  } catch (exception) { error.value = apiMessage(exception); }
-  finally { loading.value = false; }
+async function loadSummary(){
+  const run=++summaryRun,range=query();summary.value=null;summaryError.value='';summaryLoading.value=!!range;
+  if(!range)return;
+  try{
+    const {data}=await api.get<Stats>(`/plans/${range.id}/stats`,{params:{from:range.from,to:range.to}});
+    if(inContext()&&run===summaryRun)summary.value=data;
+  }catch(exception){if(inContext()&&run===summaryRun)summaryError.value=apiMessage(exception);}
+  finally{if(inContext()&&run===summaryRun)summaryLoading.value=false;}
+}
+async function loadLedger(){
+  const run=++ledgerRun,range=query(),requestedPage=page.value,requestedSize=size.value;
+  ledger.value=null;ledgerError.value='';ledgerLoading.value=!!range;
+  if(!range)return;
+  try{
+    const {data}=await api.get<PageResponse<DailyStat>>(`/plans/${range.id}/stats/daily`,{params:{from:range.from,to:range.to,page:requestedPage,size:requestedSize}});
+    if(inContext()&&run===ledgerRun)ledger.value=data;
+  }catch(exception){if(inContext()&&run===ledgerRun)ledgerError.value=apiMessage(exception);}
+  finally{if(inContext()&&run===ledgerRun)ledgerLoading.value=false;}
 }
 function changePlan() {
   const plan = activePlan.value;
-  if (!plan) return;
-  from.value = plan.startDate; to.value = plan.endDate; page.value = 0;
+  from.value = plan?.startDate??''; to.value = plan?.endDate??''; page.value = 0;
 }
-function setPage(next: number) { if (!ledger.value || next < 0 || next >= ledger.value.totalPages) return; page.value = next; }
-watch(planId, changePlan);
-watch([planId, from, to, page, size], load);
-onMounted(async () => { try { await loadPlans(); await load(); } catch (exception) { error.value = apiMessage(exception); } });
+function setPage(next: number) { if (ledgerLoading.value||!ledger.value || next < 0 || next >= ledger.value.totalPages) return; page.value = next; }
+watch(planId,changePlan,{flush:'sync'});
+watch([planId,from,to],()=>{page.value=0;void loadSummary();});
+watch(size,()=>{page.value=0;});
+watch([planId,from,to,page,size],()=>void loadLedger(),{flush:'post'});
+onMounted(loadPlans);
+onUnmounted(()=>{mounted=false;});
 </script>
 
 <template>
-  <div class="page stats-page">
+  <div v-if="desktop" class="page stats-page pc-stats">
+    <header class="page-head"><div><h1>统计</h1><p>比较计划用时、实际记录和任务完成情况。</p></div></header>
+    <p v-if="plansLoading" role="status">正在读取计划…</p>
+    <div v-else-if="plansError"><p class="error-text" role="alert">{{plansError}}</p><button class="btn" type="button" @click="loadPlans">重新读取计划</button></div>
+    <p v-else-if="!activePlan" class="pc-stats-card">创建周期计划后，就能在这里查看统计。</p>
+    <template v-else>
+      <section class="pc-stats-card pc-stats-filters" aria-label="统计筛选">
+        <ScheduleSelect v-model="planId" label="计划" :options="planOptions"/>
+        <ScheduleDatePicker v-model="from" label="开始日期" :min="activePlan.startDate" :max="to" required/>
+        <ScheduleDatePicker v-model="to" label="结束日期" :min="from" :max="activePlan.endDate" required/>
+      </section>
+      <p v-if="!validRange" role="alert" class="error-text">请选择计划范围内有效的开始和结束日期。</p>
+      <template v-else>
+        <section class="pc-stats-card" aria-labelledby="pc-stats-summary">
+          <h2 id="pc-stats-summary">投入与完成</h2>
+          <p v-if="summaryLoading" role="status">正在读取统计…</p>
+          <div v-else-if="summaryError"><p role="alert" class="error-text">{{summaryError}}</p><button class="btn" type="button" @click="loadSummary">重新读取统计</button></div>
+          <template v-else-if="summary">
+            <p v-if="!summary.taskCount" class="pc-stats-muted">所选日期没有任务。</p>
+            <div class="pc-stats-overview">
+              <div class="pc-duration-comparison" aria-label="计划与实际时长对比">
+                <div><span>实际投入</span><strong>{{duration(summary.actualSeconds)}}</strong><div class="pc-stats-bar" aria-hidden="true"><i :style="{width:comparable(summary.actualSeconds)+'%'}"/></div></div>
+                <div><span>计划时长</span><strong>{{duration(summary.plannedMinutes*60)}}</strong><div class="pc-stats-bar pc-stats-planned" aria-hidden="true"><i :style="{width:comparable(summary.plannedMinutes*60)+'%'}"/></div></div>
+              </div>
+              <div class="pc-completion"><span>完成率</span><strong>{{completion}}%</strong><span>已完成 {{summary.completedCount}} / {{summary.taskCount}} 项</span></div>
+            </div>
+          </template>
+        </section>
+        <section v-if="summary" class="pc-stats-card" aria-labelledby="pc-stats-tags">
+          <header class="pc-stats-title"><h2 id="pc-stats-tags">标签投入</h2><span>{{summary.tags.length}} 个</span></header>
+          <ul v-if="summary.tags.length" class="pc-tag-stats">
+            <li v-for="tag in summary.tags" :key="tag.tagId">
+              <PlanTagPill :name="tag.tagName" :color="tag.color"/><span>完成 {{tag.completedCount}} / {{tag.taskCount}}</span><span>计划 {{tag.plannedMinutes}} 分</span><strong>实际 {{duration(tag.actualSeconds)}}</strong>
+            </li>
+          </ul>
+          <p v-else class="pc-stats-muted">所选日期没有标签投入。</p>
+        </section>
+        <section class="pc-stats-card" aria-labelledby="pc-stats-ledger">
+          <header class="pc-stats-title"><h2 id="pc-stats-ledger">逐日明细</h2><span v-if="ledger">{{ledger.totalElements}} 天</span></header>
+          <p v-if="ledgerLoading" role="status">正在读取逐日明细…</p>
+          <div v-else-if="ledgerError"><p role="alert" class="error-text">{{ledgerError}}</p><button class="btn" type="button" @click="loadLedger">重新读取逐日明细</button></div>
+          <template v-else-if="ledger">
+            <table v-if="ledger.content.length" class="pc-daily-stats">
+              <thead><tr><th scope="col">日期</th><th scope="col">已完成 / 任务</th><th scope="col">计划</th><th scope="col">实际</th><th scope="col">其他状态</th></tr></thead>
+              <tbody><tr v-for="row in ledger.content" :key="row.date">
+                <th scope="row"><time :datetime="row.date">{{row.date}}</time></th>
+                <td><span class="pc-cell-label" aria-hidden="true">已完成 / 任务</span>{{row.completedCount}} / {{row.taskCount}}</td>
+                <td><span class="pc-cell-label" aria-hidden="true">计划</span>{{row.plannedMinutes}} 分</td>
+                <td><span class="pc-cell-label" aria-hidden="true">实际</span>{{duration(row.actualSeconds)}}</td>
+                <td class="pc-daily-states"><span>部分 {{row.partialCount}}</span> · <span>跳过 {{row.skippedCount}}</span> · <span>延期 {{row.deferredCount}}</span></td>
+              </tr></tbody>
+            </table>
+            <p v-else class="pc-stats-muted">所选日期没有逐日明细。</p>
+          </template>
+          <footer class="pc-stats-footer">
+            <ScheduleSelect :model-value="String(size)" label="每页天数" :options="sizes" @update:model-value="size=Number($event)"/>
+            <div v-if="ledger&&ledger.totalPages>0" class="button-row"><span>第 {{ledger.page+1}} / {{ledger.totalPages}} 页</span><button class="btn" type="button" :disabled="ledger.page===0" @click="setPage(ledger.page-1)">上一页</button><button class="btn" type="button" :disabled="ledger.page+1>=ledger.totalPages" @click="setPage(ledger.page+1)">下一页</button></div>
+          </footer>
+        </section>
+      </template>
+    </template>
+  </div>
+  <div v-else class="page stats-page">
     <header class="page-head"><div><p class="eyebrow">STATS / EVIDENCE</p><h1>计划与实际</h1><p>以任务状态、计划时长与服务器计时流水核对真实投入。</p></div><span v-if="summary" class="stats-range">{{ summary.from }} — {{ summary.to }}</span></header>
     <p v-if="error" class="error-text">{{ error }}</p>
     <section v-if="plans.length" class="stats-filter-bar">
@@ -82,3 +171,39 @@ onMounted(async () => { try { await loadPlans(); await load(); } catch (exceptio
     </template>
   </div>
 </template>
+<style scoped>
+.pc-stats .page-head{border:0;padding-block:12px 14px}.pc-stats :is(h1,h2){margin:0}.pc-stats h2{font-size:1.125rem}
+.pc-stats-card{min-width:0;margin:0 0 12px;padding:13px 16px;background:var(--paper);border:1px solid var(--line);border-radius:9px}
+.pc-stats-filters{display:grid;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr));align-items:end;gap:9px}
+.pc-stats-title,.pc-stats-footer{display:flex;justify-content:space-between;align-items:end;gap:8px;flex-wrap:wrap}
+.pc-stats-title span,.pc-stats-muted{color:var(--muted)}.pc-stats-muted{margin:8px 0 0}
+.pc-stats-overview{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-top:8px;font-variant-numeric:tabular-nums}
+.pc-duration-comparison{display:grid;gap:8px}
+.pc-duration-comparison>div{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px 8px}
+.pc-duration-comparison strong,.pc-completion strong{color:var(--blue);white-space:nowrap}
+.pc-duration-comparison strong{font-size:1.175rem}
+.pc-stats-bar{grid-column:1/-1;height:5px;background:var(--blue-soft);border-radius:2px}
+.pc-stats-bar i{display:block;height:100%;background:var(--blue);border-radius:inherit}
+.pc-stats-planned i{background:var(--line-strong)}
+.pc-completion{min-width:0;padding-inline-start:12px;border-inline-start:1px solid var(--line);display:grid;gap:3px;align-content:center}
+.pc-completion strong{font-size:1.4rem}
+.pc-completion span:last-child{color:var(--muted);font-size:.85rem}
+.pc-tag-stats{padding:0;margin:8px 0 0;list-style:none}
+.pc-tag-stats li{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr));align-items:center;gap:5px 10px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.pc-tag-stats li>strong{font-size:.875rem}.pc-tag-stats li>span:not(:first-child){color:var(--muted);font-size:.875rem}
+.pc-daily-stats{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
+.pc-daily-stats :is(td,th){padding:7px 6px;text-align:left;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.pc-daily-stats thead th{color:var(--muted);font-size:.8125rem}.pc-daily-stats td:last-child{font-size:.8125rem;color:var(--muted)}
+.pc-daily-stats time,.pc-daily-states span{white-space:nowrap}.pc-cell-label{display:none}
+.pc-stats-footer{margin-top:9px}.pc-stats-footer .button-row{flex-wrap:wrap}.pc-stats-footer .schedule-select{min-width:92px}
+@media(max-width:760px){
+ .pc-stats-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pc-stats-filters>*:first-child{grid-column:1/-1}
+ .pc-tag-stats li{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pc-daily-stats thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .pc-daily-stats tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px 0;border-top:1px solid var(--line)}
+ .pc-daily-stats :is(td,th){border:0;padding:3px 4px}.pc-daily-stats tbody th,.pc-daily-states{grid-column:1/-1}
+ .pc-cell-label{display:block;font-size:.7rem;color:var(--muted)}
+}
+@media(max-width:390px){.pc-stats-overview{grid-template-columns:minmax(0,1fr)}.pc-completion{padding:8px 0 0;border-inline-start:0;border-top:1px solid var(--line)}}
+</style>
