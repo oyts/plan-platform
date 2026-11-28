@@ -1,0 +1,67 @@
+import {test,expect,type Page} from '@playwright/test';
+import {navigationGroups} from '../src/navigationCatalog';
+type Req={path:string};
+const server='http://127.0.0.1:43251';
+async function fixture(page:Page,{role='USER',required=false,theme='simple'}={}){
+ const user={id:'more-synthetic',email:'menu@example.test',displayName:'更多验收',role};
+ await page.exposeBinding('pcMoreApi',async(_,r:Req)=>{
+  const body=r.path==='/api/auth/config'?{registrationEnabled:false}:r.path==='/api/auth/refresh'?{accessToken:'synthetic-menu-session',expiresInSeconds:3600,user}:
+    r.path==='/api/dashboard/today'?{date:'2026-11-28',tasks:[],total:0,completed:0,actualSeconds:0,plannedMinutes:0}:[];
+  return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify(body)};
+ });
+ await page.route('**/api/**',route=>route.abort());
+ await page.addInitScript(({server,user,required,theme})=>{
+   localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(server)}:${user.id}`,JSON.stringify({version:1,theme,showIp:false,chosen:true}));
+   const w=window as typeof window&{isTauri:boolean;__TAURI_INTERNALS__:unknown;pcMoreApi:(r:Req)=>Promise<unknown>};
+   w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(cmd:string,args:{request:Req})=>cmd==='desktop_info'?{version:'0.1.30',serverUrl:server,updatesEnabled:required,updateChannel:'isolated-test-channel'}
+     :cmd==='desktop_request'?w.pcMoreApi(args.request):cmd==='reminder_status'?{enabled:false}:cmd==='desktop_check_update'?{version:'0.1.31',notes:'合成验收',mandatory:true}:null};
+ },{server,user,required,theme});
+ await page.goto(required?'/#/desktop':'/#/');
+ const trigger=page.locator('.desktop-navigation').getByRole('button',{name:'更多',exact:true}),menu=page.getByRole('dialog',{name:'更多功能'});
+ await expect(trigger).toBeVisible();
+ return {trigger,menu,open:async()=>{await trigger.click();await expect(menu).toBeVisible();}};
+}
+const summary=(page:Page,name:string)=>page.locator('.pc-more-menu summary').filter({hasText:name});
+test('PC more tiers preserve every entitled link and close with keyboard, backdrop and route navigation',async({page},info)=>{
+ const f=await fixture(page);await f.open();
+ const areas=f.menu.locator('.pc-more-menu h3:visible');
+ await expect(areas).toHaveText(['当前工作区','常用工具']);
+ const current=f.menu.getByRole('navigation',{name:'当前工作区'});
+ expect(await current.getByRole('link').evaluateAll(links=>links.map(l=>l.getAttribute('href')))).toEqual(['#/stats','#/reviews','#/records']);
+ await expect(f.menu.getByRole('link',{name:'设置',exact:true})).toHaveCount(0);
+ await page.screenshot({path:info.outputPath('more-desktop.png')});
+ await summary(page,'更多工具').click();await summary(page,'主导航与客户端快捷入口').click();
+ const actual=await f.menu.getByRole('link').evaluateAll(links=>links.map(l=>l.getAttribute('href')?.replace(/^#/,'')).sort());
+ expect(actual).toEqual(navigationGroups('plan',false,true).flatMap(g=>g.items.map(i=>i.path)).sort());
+ await expect(f.menu.getByRole('link',{name:'管理中心'})).toHaveCount(0);
+ await page.keyboard.press('Escape');await expect(f.menu).toBeHidden();await expect(f.trigger).toBeFocused();
+ await f.open();await page.mouse.click(20,150);await expect(f.menu).toBeHidden();await expect(f.trigger).toBeFocused();
+ await page.setViewportSize({width:820,height:420});await f.open();
+ const scrolling=await f.menu.evaluate(el=>[el.scrollWidth,el.clientWidth,(el.querySelector('.sheet-content') as HTMLElement).scrollHeight,(el.querySelector('.sheet-content') as HTMLElement).clientHeight]);
+ expect(scrolling[0]).toBeLessThanOrEqual(scrolling[1]);expect(scrolling[2]).toBeGreaterThan(scrolling[3]);
+ await expect(f.menu.locator('.pc-more-details').first()).toHaveCSS('overflow-y','visible');
+ await page.screenshot({path:info.outputPath('more-short.png')});
+ await f.menu.getByRole('link',{name:'统计',exact:true}).click();await expect(page).toHaveURL(/#\/stats/);await expect(f.menu).toBeHidden();
+ for(const [path,name] of [['/routes','记录'],['/todos',null]] as const){
+   await page.evaluate(path=>{location.hash=path;},path);await expect(page).toHaveURL(new RegExp(path+'$'));
+   await f.open();
+   if(name)await expect(f.menu.getByRole('navigation',{name:'当前工作区'}).getByRole('link',{name})).toHaveAttribute('href','#/route-records');
+   else await expect(f.menu.getByText('今日待办已在主导航。')).toBeVisible();
+   await expect(f.menu.getByRole('link',{name:'统计',exact:true})).toHaveCount(0);
+   await f.menu.getByRole('button',{name:'关闭面板'}).click();await expect(f.trigger).toBeFocused();
+ }
+});
+
+test('PC more preserves admin entry but never exposes a blocked link during a required update',async({page})=>{
+ const f=await fixture(page,{role:'ADMIN',required:true});await expect(page.getByRole('heading',{name:/必须更新至/}).first()).toBeVisible();
+ await f.open();const menu=f.menu;
+ await expect(menu.getByRole('link',{name:'统计',exact:true})).toHaveCount(0);
+ await expect(menu.getByText('更新客户端后可用').first()).toBeVisible();
+ await expect(menu.getByRole('link',{name:'数据中心',exact:true})).toHaveAttribute('href','#/exports');
+ await summary(page,'更多工具').click();await expect(menu.getByRole('navigation',{name:'管理员'}).getByText('管理中心')).toBeVisible();
+ await expect(menu.getByRole('link',{name:'管理中心',exact:true})).toHaveCount(0);
+ await summary(page,'主导航与客户端快捷入口').click();await expect(menu.getByRole('link',{name:'客户端',exact:true})).toHaveAttribute('href','#/desktop');
+ const stars=await page.context().newPage(),other=await fixture(stars,{role:'ADMIN',theme:'stars'});await other.open();
+ await expect(other.menu.locator('.pc-more-menu')).toHaveCount(0);
+ await expect(other.menu.getByRole('link',{name:'管理中心',exact:true})).toHaveAttribute('href','#/admin');
+});
