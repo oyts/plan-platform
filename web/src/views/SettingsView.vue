@@ -7,6 +7,9 @@ import type { SessionInfo, User } from '@/types';
 import EmailVerificationPanel from '@/components/EmailVerificationPanel.vue';
 import LegacyRecyclingPanel from '@/components/LegacyRecyclingPanel.vue';
 import EmailChangePanel from '@/components/EmailChangePanel.vue';
+import PcSettingsAppearance from '@/components/PcSettingsAppearance.vue';
+import {isSimplePlanDesktop} from '@/pcPlanFields';
+import {isDesktop} from '@/desktop';
 
 interface MigrationPreview { checksum:string; sourceVersion:string; ready:boolean; plans:number; tasks:number; mainlines:number; mainlineItems:number; reflections:number; timeEntries:number; preservedOnly:number; warnings:string[]; errors:string[] }
 interface MigrationHistory { importId:string; sourceVersion:string; checksum:string; status:string; createdAt:string; completedAt:string|null; rolledBackAt:string|null }
@@ -14,16 +17,149 @@ interface MigrationHistory { importId:string; sourceVersion:string; checksum:str
 const auth=useAuthStore(); const router=useRouter(); const sessions=ref<SessionInfo[]>([]);
 const profile=reactive({displayName:''}); const password=reactive({currentPassword:'',newPassword:'',confirmPassword:''}); const accountBusy=ref(false);
 const fileName=ref(''); const payload=ref<unknown>(null); const preview=ref<MigrationPreview|null>(null); const history=ref<MigrationHistory[]>([]); const busy=ref(false); const message=ref(''); const error=ref('');
-async function loadSessions(){sessions.value=(await api.get<SessionInfo[]>('/auth/sessions')).data;}
+const pcSettingsTabs=[{id:'appearance',label:'外观偏好'},{id:'security',label:'账号与安全'},{id:'data',label:'数据管理'}] as const;
+const pcTab=ref<typeof pcSettingsTabs[number]['id']>('appearance'),readingFile=ref(false);
+function movePcTab(event:KeyboardEvent){
+  const index=pcSettingsTabs.findIndex(tab=>tab.id===pcTab.value),last=pcSettingsTabs.length-1;
+  const next=event.key==='ArrowRight'?(index+1)%pcSettingsTabs.length:event.key==='ArrowLeft'?(index+last)%pcSettingsTabs.length:event.key==='Home'?0:event.key==='End'?last:-1;
+  if(next<0)return;
+  event.preventDefault();pcTab.value=pcSettingsTabs[next].id;document.getElementById('pc-settings-tab-'+pcTab.value)?.focus();
+}
+const reads=reactive({profile:{state:'loading',error:''},sessions:{state:'loading',error:''},history:{state:'loading',error:''}});
+async function readSetting(key:keyof typeof reads,fetch:()=>Promise<void>){
+ const s=reads[key];s.state='loading';s.error='';
+ try{await fetch();s.state='done';}catch(reason){s.state='error';s.error=apiMessage(reason);throw reason;}
+}
+const tryRead=(read:()=>Promise<void>)=>void read().catch(()=>{});
+function goToLegacyRecycling(){
+ const target=document.getElementById('pc-settings-recycling');target?.focus({preventScroll:true});target?.scrollIntoView({block:'start'});
+}
+const migrationStatus=(value:string)=>({COMPLETED:'已完成',ROLLED_BACK:'已回滚'} as Record<string,string>)[value]??'状态未知';
+async function loadSessions(){await readSetting('sessions',async()=>{sessions.value=(await api.get<SessionInfo[]>('/auth/sessions')).data;});}
 async function revokeSession(item:SessionInfo){busy.value=true;try{await api.delete(`/auth/sessions/${item.id}`);if(item.current){await auth.logout();await router.push('/login');}else await loadSessions();}catch(reason){error.value=apiMessage(reason);}finally{busy.value=false;}}
 async function logoutEverywhere(){if(!confirm('将退出包括当前设备在内的全部登录会话。确认继续吗？'))return;busy.value=true;try{await auth.logoutAll();await router.push('/login');}catch(reason){error.value=apiMessage(reason);}finally{busy.value=false;}}
-async function loadProfile(){const {data}=await api.get<User>('/auth/me');profile.displayName=data.displayName;auth.updateProfile(data);}
+async function loadProfile(){await readSetting('profile',async()=>{const {data}=await api.get<User>('/auth/me');profile.displayName=data.displayName;auth.updateProfile(data);});}
 async function saveProfile(){accountBusy.value=true;error.value='';try{const {data}=await api.patch<User>('/auth/me',{displayName:profile.displayName});auth.updateProfile(data);message.value='个人资料已保存。';}catch(reason){error.value=apiMessage(reason);}finally{accountBusy.value=false;}}
 async function changePassword(){if(password.newPassword!==password.confirmPassword){error.value='两次输入的新密码不一致。';return;}accountBusy.value=true;error.value='';try{await api.post('/auth/password',{currentPassword:password.currentPassword,newPassword:password.newPassword});await auth.logout();await router.push('/login');}catch(reason){error.value=apiMessage(reason);}finally{accountBusy.value=false;}}
-async function loadHistory(){history.value=(await api.get<MigrationHistory[]>('/migrations/legacy')).data;}
+async function loadHistory(){await readSetting('history',async()=>{history.value=(await api.get<MigrationHistory[]>('/migrations/legacy')).data;});}
 async function choose(event:Event){const file=(event.target as HTMLInputElement).files?.[0];if(!file)return;fileName.value=file.name;preview.value=null;message.value='';try{payload.value=JSON.parse(await file.text());preview.value=(await api.post<MigrationPreview>('/migrations/legacy/preview',payload.value)).data;error.value=preview.value.errors.join('；');}catch(reason){payload.value=null;error.value=reason instanceof SyntaxError?'JSON 文件无法解析。':apiMessage(reason);}}
 async function migrate(){if(!payload.value||!preview.value?.ready)return;busy.value=true;try{const{data}=await api.post('/migrations/legacy/import',payload.value);message.value=`迁移完成：${data.tasks} 个计划任务、${data.mainlineItems} 个路线步骤、${data.timeEntries} 条计时流水。`;error.value='';await loadHistory();}catch(reason){error.value=apiMessage(reason);}finally{busy.value=false;}}
 async function rollback(item:MigrationHistory){if(!confirm('将删除这一批迁移创建的周期计划和目标路线，原始 JSON 快照仍会保留。确认继续吗？'))return;busy.value=true;try{await api.post(`/migrations/legacy/${item.importId}/rollback`);message.value='迁移已回滚，原始快照仍保存在服务器。';error.value='';await loadHistory();}catch(reason){error.value=apiMessage(reason);}finally{busy.value=false;}}
-onMounted(()=>{Promise.all([loadHistory(),loadSessions(),loadProfile()]).catch(reason=>{error.value=apiMessage(reason);});});
+async function choosePc(event:Event){if(readingFile.value||busy.value)return;readingFile.value=true;error.value='';try{await choose(event);}finally{readingFile.value=false;}}
+onMounted(()=>{const work=[loadHistory(),loadSessions(),loadProfile()];if(isSimplePlanDesktop())void Promise.allSettled(work);else Promise.all(work).catch(reason=>{error.value=apiMessage(reason);});});
 </script>
-<template><div class="page"><section class="page-head"><div><p class="eyebrow">SETTINGS / SECURITY / MIGRATION</p><h1>账号安全与数据迁移</h1></div><p>管理身份资料、密码、登录设备与旧版数据迁移。</p></section><p v-if="message" class="success-text">{{message}}</p><p v-if="error" class="error-text">{{error}}</p><section class="settings-grid account-grid"><form class="editor-card account-panel" @submit.prevent="saveProfile"><div><strong class="panel-number small">01</strong><h2>个人资料</h2><p>显示名称用于客户端顶部与后续协作界面，邮箱作为登录标识，不能在此处直接修改。</p></div><label>显示名称<input v-model="profile.displayName" maxlength="80" required/></label><label>登录邮箱<input :value="auth.user?.email" disabled/></label><button class="btn primary" :disabled="accountBusy">保存资料</button></form><form class="editor-card account-panel" @submit.prevent="changePassword"><div><strong class="panel-number small">02</strong><h2>修改密码</h2><p>修改成功后，所有设备都会退出，需使用新密码重新登录。</p></div><label>当前密码<input v-model="password.currentPassword" type="password" autocomplete="current-password" required/></label><label>新密码<input v-model="password.newPassword" type="password" minlength="10" pattern="(?=.*[A-Za-z])(?=.*\d).+" autocomplete="new-password" required/></label><label>确认新密码<input v-model="password.confirmPassword" type="password" autocomplete="new-password" required/></label><button class="btn danger" :disabled="accountBusy">更新密码并退出</button></form></section><EmailVerificationPanel/><EmailChangePanel/><LegacyRecyclingPanel/><section class="section"><div class="section-title"><div><strong class="panel-number small">03</strong><h2>登录会话</h2></div><button class="btn danger" :disabled="busy||!sessions.length" @click="logoutEverywhere">退出全部设备</button></div><div v-if="!sessions.length" class="empty">没有可用的刷新会话。</div><div v-for="item in sessions" :key="item.id" class="migration-row"><div><strong>{{item.current?'当前设备':'其他设备'}}</strong><p>登录于 {{new Date(item.createdAt).toLocaleString()}} · 到期 {{new Date(item.expiresAt).toLocaleString()}}</p></div><span class="migration-status">{{item.current?'CURRENT':'ACTIVE'}}</span><button class="btn danger" :disabled="busy" @click="revokeSession(item)">退出此设备</button></div></section><section class="section settings-grid"><div><strong class="panel-number">04</strong><h2>选择旧版 JSON</h2><p>请从旧版计划控制台重新导出备份。新版导出会携带暑假计划、吉他和项目升级路线的任务目录。</p><p>较早的备份仍可上传，但预检会明确列出只能保存在原始快照中的数据。</p></div><div class="upload-box"><label class="file-button">选择 JSON<input type="file" accept="application/json,.json" @change="choose"/></label><strong>{{fileName||'尚未选择文件'}}</strong><template v-if="preview"><div class="migration-metrics"><span>计划 <b>{{preview.plans}}</b></span><span>任务 <b>{{preview.tasks}}</b></span><span>目标路线 <b>{{preview.mainlines}}</b></span><span>步骤 <b>{{preview.mainlineItems}}</b></span><span>复盘 <b>{{preview.reflections}}</b></span><span>计时 <b>{{preview.timeEntries}}</b></span></div><ul v-if="preview.warnings.length" class="warning-list"><li v-for="item in preview.warnings" :key="item">{{item}}</li></ul></template><button class="btn primary" :disabled="!preview?.ready||busy" @click="migrate">{{busy?'处理中…':'确认迁移'}}</button></div></section><section class="section"><div class="section-title"><div><strong class="panel-number small">05</strong><h2>迁移历史</h2></div><span>{{history.length}}</span></div><div v-if="!history.length" class="empty">还没有迁移记录。</div><div v-for="item in history" :key="item.importId" class="migration-row"><div><strong>{{item.sourceVersion}}</strong><p>{{item.importId}} · {{new Date(item.createdAt).toLocaleString()}}</p></div><span class="migration-status">{{item.status}}</span><button v-if="item.status==='COMPLETED'" class="btn danger" :disabled="busy" @click="rollback(item)">回滚本批</button></div></section><section class="section"><strong class="panel-number">06</strong><h2>客户端路线</h2><div class="roadmap"><article><strong>Web</strong><p>Vue 3 当前实现，作为所有客户端的业务基准。</p></article><article><strong>Windows</strong><p>Tauri 客户端已提供，复用相同账号与业务 API。macOS 暂未提供安装包。</p></article><article><strong>Android</strong><p>Capacitor 客户端已提供给受邀成员测试，使用同一云端账号同步数据；官网 APK 下载暂未开放。</p></article><article><strong>微信小程序</strong><p>使用独立 UI 层复用账号和业务 API。</p></article></div></section></div></template>
+<template>
+<div v-if="isSimplePlanDesktop()" class="page pc-settings">
+  <header class="page-head"><div><h1>设置</h1><p>调整外观，管理账号与数据。</p></div></header>
+  <div class="pc-settings-tabs" role="tablist" aria-label="设置分类" @keydown="movePcTab">
+    <button v-for="tab in pcSettingsTabs" :id="'pc-settings-tab-'+tab.id" :key="tab.id" type="button" role="tab" :aria-selected="pcTab===tab.id" :aria-controls="'pc-settings-panel-'+tab.id" :tabindex="pcTab===tab.id?0:-1" @click="pcTab=tab.id">{{tab.label}}</button>
+  </div>
+  <p v-if="message" class="success-text" role="status">{{message}}</p>
+  <p v-if="error" class="error-text" role="alert">{{error}}</p>
+  <div id="pc-settings-panel-appearance" v-show="pcTab==='appearance'" role="tabpanel" aria-labelledby="pc-settings-tab-appearance">
+    <PcSettingsAppearance/>
+  </div>
+  <div id="pc-settings-panel-security" v-show="pcTab==='security'" role="tabpanel" aria-labelledby="pc-settings-tab-security">
+    <div class="pc-settings-columns">
+      <div class="pc-settings-stack">
+        <section class="pc-settings-card" aria-labelledby="pc-profile-title">
+          <h2 id="pc-profile-title">个人资料</h2><p>显示名称会出现在客户端。邮箱验证和变更有独立入口。</p>
+          <p v-if="reads.profile.state==='loading'" role="status">正在读取个人资料…</p>
+          <div v-else-if="reads.profile.state==='error'"><p role="alert" class="error-text">{{reads.profile.error}}</p><button class="btn" type="button" @click="tryRead(loadProfile)">重新读取资料</button></div>
+          <form v-else class="pc-settings-form" @submit.prevent="saveProfile">
+            <label>显示名称<input v-model="profile.displayName" maxlength="80" required/></label>
+            <label>登录邮箱<input :value="auth.user?.email" disabled/></label>
+            <button class="btn primary" :disabled="accountBusy">保存资料</button>
+          </form>
+        </section>
+        <section class="pc-settings-card" aria-labelledby="pc-password-title">
+          <h2 id="pc-password-title">修改密码</h2><p>保存后所有设备都要用新密码重新登录。</p>
+          <form class="pc-settings-form" @submit.prevent="changePassword">
+            <label>当前密码<input v-model="password.currentPassword" type="password" autocomplete="current-password" required/></label>
+            <label>新密码<input v-model="password.newPassword" type="password" minlength="10" pattern="(?=.*[A-Za-z])(?=.*\d).+" autocomplete="new-password" required/></label>
+            <label>确认新密码<input v-model="password.confirmPassword" type="password" autocomplete="new-password" required/></label>
+            <button class="btn danger" :disabled="accountBusy">更新密码并退出</button>
+          </form>
+        </section>
+      </div>
+      <div class="pc-settings-stack pc-settings-verification" aria-label="登录邮箱与验证">
+        <EmailVerificationPanel/>
+        <EmailChangePanel/>
+      </div>
+    </div>
+    <section class="pc-settings-card pc-settings-sessions" aria-labelledby="pc-sessions-title">
+      <header class="pc-section-head"><div><h2 id="pc-sessions-title">登录会话</h2><p>查看已登录的设备，或结束不再使用的会话。</p></div><button class="btn danger" type="button" :disabled="busy||reads.sessions.state!=='done'||!sessions.length" @click="logoutEverywhere">退出全部设备</button></header>
+      <p v-if="reads.sessions.state==='loading'" role="status">正在读取登录会话…</p>
+      <div v-else-if="reads.sessions.state==='error'"><p role="alert" class="error-text">{{reads.sessions.error}}</p><button class="btn" type="button" @click="tryRead(loadSessions)">重新读取会话</button></div>
+      <p v-else-if="!sessions.length">没有可用的登录会话。</p>
+      <ul v-else class="pc-settings-list"><li v-for="item in sessions" :key="item.id"><div><strong>{{item.current?'当前设备':'其他设备'}}</strong><p>登录于 {{new Date(item.createdAt).toLocaleString()}} · 到期 {{new Date(item.expiresAt).toLocaleString()}}</p></div><button class="btn danger" type="button" :disabled="busy" @click="revokeSession(item)">退出此设备</button></li></ul>
+    </section>
+  </div>
+  <div id="pc-settings-panel-data" v-show="pcTab==='data'" role="tabpanel" aria-labelledby="pc-settings-tab-data">
+    <section class="pc-settings-card" aria-labelledby="pc-data-title">
+      <header class="pc-section-head"><div><h2 id="pc-data-title">备份与回收</h2><p>导出或恢复个人数据，或为已迁移的旧版数据补入回收站。</p></div>
+        <div class="button-row"><router-link to="/exports" class="btn primary">备份与恢复</router-link><button class="btn" type="button" @click="goToLegacyRecycling">查看补迁入口</button></div>
+      </header>
+    </section>
+    <div class="pc-settings-columns pc-settings-data-columns">
+      <section class="pc-settings-card" aria-labelledby="pc-migration-title">
+        <h2 id="pc-migration-title">旧版备份迁移</h2><p>选择旧版导出的 JSON。先预检，确认后才会导入。</p>
+        <div class="pc-settings-file"><label for="pc-migration-file">旧版备份文件</label><input id="pc-migration-file" type="file" accept="application/json,.json" :disabled="busy||readingFile" @change="choosePc"/></div>
+        <p v-if="readingFile" role="status">正在预检文件…</p>
+        <template v-if="preview">
+          <h3>预检结果</h3>
+          <dl class="pc-migration-metrics"><div v-for="[title,value] in [['计划',preview.plans],['任务',preview.tasks],['路线',preview.mainlines],['步骤',preview.mainlineItems],['复盘',preview.reflections],['计时',preview.timeEntries]]" :key="title"><dt>{{title}}</dt><dd>{{value}}</dd></div></dl>
+          <ul v-if="preview.warnings.length" class="warning-list"><li v-for="item in preview.warnings" :key="item">{{item}}</li></ul>
+        </template>
+        <button class="btn primary" type="button" :disabled="!preview?.ready||busy||readingFile" @click="migrate">{{busy?'处理中…':'确认迁移'}}</button>
+      </section>
+      <section class="pc-settings-card" aria-labelledby="pc-history-title">
+        <h2 id="pc-history-title">迁移历史</h2>
+        <p v-if="reads.history.state==='loading'" role="status">正在读取迁移历史…</p>
+        <div v-else-if="reads.history.state==='error'"><p role="alert" class="error-text">{{reads.history.error}}</p><button class="btn" type="button" @click="tryRead(loadHistory)">重新读取历史</button></div>
+        <p v-else-if="!history.length">还没有迁移记录。</p>
+        <ul v-else class="pc-settings-list"><li v-for="item in history" :key="item.importId"><div><strong>{{item.sourceVersion}} · {{migrationStatus(item.status)}}</strong><p>{{new Date(item.createdAt).toLocaleString()}} · {{item.importId}}</p></div><button v-if="item.status==='COMPLETED'" class="btn danger" type="button" :disabled="busy" @click="rollback(item)">回滚本批</button></li></ul>
+      </section>
+    </div>
+    <div id="pc-settings-recycling" class="pc-settings-recycling" tabindex="-1"><LegacyRecyclingPanel show-load-status/></div>
+  </div>
+</div>
+<div v-else class="page"><section class="page-head"><div><p class="eyebrow">SETTINGS / SECURITY / MIGRATION</p><h1>账号安全与数据迁移</h1></div><p>管理身份资料、密码、登录设备与旧版数据迁移。</p></section><PcSettingsAppearance v-if="isDesktop()"/><p v-if="message" class="success-text">{{message}}</p><p v-if="error" class="error-text">{{error}}</p><section class="settings-grid account-grid"><form class="editor-card account-panel" @submit.prevent="saveProfile"><div><strong class="panel-number small">01</strong><h2>个人资料</h2><p>显示名称用于客户端顶部与后续协作界面，邮箱作为登录标识，不能在此处直接修改。</p></div><label>显示名称<input v-model="profile.displayName" maxlength="80" required/></label><label>登录邮箱<input :value="auth.user?.email" disabled/></label><button class="btn primary" :disabled="accountBusy">保存资料</button></form><form class="editor-card account-panel" @submit.prevent="changePassword"><div><strong class="panel-number small">02</strong><h2>修改密码</h2><p>修改成功后，所有设备都会退出，需使用新密码重新登录。</p></div><label>当前密码<input v-model="password.currentPassword" type="password" autocomplete="current-password" required/></label><label>新密码<input v-model="password.newPassword" type="password" minlength="10" pattern="(?=.*[A-Za-z])(?=.*\d).+" autocomplete="new-password" required/></label><label>确认新密码<input v-model="password.confirmPassword" type="password" autocomplete="new-password" required/></label><button class="btn danger" :disabled="accountBusy">更新密码并退出</button></form></section><EmailVerificationPanel/><EmailChangePanel/><LegacyRecyclingPanel/><section class="section"><div class="section-title"><div><strong class="panel-number small">03</strong><h2>登录会话</h2></div><button class="btn danger" :disabled="busy||!sessions.length" @click="logoutEverywhere">退出全部设备</button></div><div v-if="!sessions.length" class="empty">没有可用的刷新会话。</div><div v-for="item in sessions" :key="item.id" class="migration-row"><div><strong>{{item.current?'当前设备':'其他设备'}}</strong><p>登录于 {{new Date(item.createdAt).toLocaleString()}} · 到期 {{new Date(item.expiresAt).toLocaleString()}}</p></div><span class="migration-status">{{item.current?'CURRENT':'ACTIVE'}}</span><button class="btn danger" :disabled="busy" @click="revokeSession(item)">退出此设备</button></div></section><section class="section settings-grid"><div><strong class="panel-number">04</strong><h2>选择旧版 JSON</h2><p>请从旧版计划控制台重新导出备份。新版导出会携带暑假计划、吉他和项目升级路线的任务目录。</p><p>较早的备份仍可上传，但预检会明确列出只能保存在原始快照中的数据。</p></div><div class="upload-box"><label class="file-button">选择 JSON<input type="file" accept="application/json,.json" @change="choose"/></label><strong>{{fileName||'尚未选择文件'}}</strong><template v-if="preview"><div class="migration-metrics"><span>计划 <b>{{preview.plans}}</b></span><span>任务 <b>{{preview.tasks}}</b></span><span>目标路线 <b>{{preview.mainlines}}</b></span><span>步骤 <b>{{preview.mainlineItems}}</b></span><span>复盘 <b>{{preview.reflections}}</b></span><span>计时 <b>{{preview.timeEntries}}</b></span></div><ul v-if="preview.warnings.length" class="warning-list"><li v-for="item in preview.warnings" :key="item">{{item}}</li></ul></template><button class="btn primary" :disabled="!preview?.ready||busy" @click="migrate">{{busy?'处理中…':'确认迁移'}}</button></div></section><section class="section"><div class="section-title"><div><strong class="panel-number small">05</strong><h2>迁移历史</h2></div><span>{{history.length}}</span></div><div v-if="!history.length" class="empty">还没有迁移记录。</div><div v-for="item in history" :key="item.importId" class="migration-row"><div><strong>{{item.sourceVersion}}</strong><p>{{item.importId}} · {{new Date(item.createdAt).toLocaleString()}}</p></div><span class="migration-status">{{item.status}}</span><button v-if="item.status==='COMPLETED'" class="btn danger" :disabled="busy" @click="rollback(item)">回滚本批</button></div></section><section class="section"><strong class="panel-number">06</strong><h2>客户端路线</h2><div class="roadmap"><article><strong>Web</strong><p>Vue 3 当前实现，作为所有客户端的业务基准。</p></article><article><strong>Windows</strong><p>Tauri 客户端已提供，复用相同账号与业务 API。macOS 暂未提供安装包。</p></article><article><strong>Android</strong><p>Capacitor 客户端已提供给受邀成员测试，使用同一云端账号同步数据；官网 APK 下载暂未开放。</p></article><article><strong>微信小程序</strong><p>使用独立 UI 层复用账号和业务 API。</p></article></div></section></div></template>
+<style scoped>
+.pc-settings{--settings-space:12px}
+.pc-settings .page-head{padding-block:12px 16px;border:0}
+.pc-settings h1,.pc-settings h2,.pc-settings h3{margin:0}
+.pc-settings h2{font-size:1.125rem}
+.pc-settings p{margin:6px 0;color:var(--muted);overflow-wrap:anywhere}
+.pc-settings .success-text{color:var(--success)}
+.pc-settings .error-text{color:var(--danger)}
+.pc-settings-tabs{display:flex;flex-wrap:wrap;gap:4px 8px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.pc-settings-tabs button{background:transparent;border:0;border-block-end:2px solid transparent;padding:9px 12px;min-height:42px;color:var(--muted);cursor:pointer;text-align:left}
+.pc-settings-tabs button[aria-selected=true]{color:var(--blue);border-color:var(--blue);font-weight:700}
+.pc-settings :is(button,a,input):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pc-settings .pc-settings-card,.pc-settings-stack :deep(.email-verification),.pc-settings-stack :deep(.email-change-panel),.pc-settings-recycling :deep(.recycling-panel){
+ min-width:0;margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--paper)
+}
+.pc-settings-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--settings-space);align-items:start}
+.pc-settings-stack{min-width:0;display:grid;gap:var(--settings-space)}
+.pc-settings .pc-settings-sessions,.pc-settings-data-columns,.pc-settings-recycling{margin-top:var(--settings-space);scroll-margin-top:84px}
+.pc-section-head,.pc-settings-list li{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.pc-settings-list{margin:8px 0 0;padding:0;list-style:none}
+.pc-settings-list li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.pc-settings-list li p{font-size:.8125rem}
+.pc-settings .button-row{flex-wrap:wrap}
+.pc-settings a.btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
+.pc-settings-form,.pc-settings-file{display:grid;gap:7px;margin-top:9px}
+.pc-settings-form label{display:grid;gap:4px}
+.pc-settings-form button{justify-self:start}
+.pc-settings-file{margin-bottom:10px}
+.pc-settings-file input{max-width:100%;min-width:0;padding:5px}
+.pc-settings-file input::file-selector-button{min-height:30px;cursor:pointer;margin-right:9px;border:1px solid var(--line);border-radius:5px;background:var(--blue-soft);color:var(--blue);font:inherit}
+.pc-migration-metrics{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0}
+.pc-migration-metrics div{display:flex;gap:4px}.pc-migration-metrics dd{margin:0;font-weight:700}
+.pc-settings-verification :deep(.email-change-form){grid-template-columns:minmax(0,1fr);gap:7px}
+.pc-settings-verification :deep(.email-change-form label){display:grid;gap:4px}
+.pc-settings :deep(.btn){max-width:100%;white-space:normal}
+@media(max-width:850px){.pc-settings-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:430px){.pc-settings-tabs{column-gap:2px}.pc-settings-tabs button{padding-inline:8px}}
+</style>

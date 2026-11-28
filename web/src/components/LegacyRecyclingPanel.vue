@@ -5,10 +5,16 @@ import {requiresConnection} from '@/connectionState';
 interface Batch {importId:string;sourceVersion:string;status:string}
 interface Entry {type:string;legacyId:string;legacyParentId:string;deletedAt:string;action:string;targetParentId:string|null;parentVersion:number|null}
 interface Preview {importId:string;fingerprint:string;alreadyIncluded:boolean;writeSupported:boolean;retainedPermanentMarkers:number;entries:Entry[];notice:string}
+const props=defineProps<{showLoadStatus?:boolean}>();
 const batches=ref<Batch[]>([]),selected=ref(''),preview=ref<Preview|null>(null),confirmed=ref(false),busy=ref(false),error=ref(''),notice=ref('');
+const reading=ref(true);
 let operationKey='';
 const names:Record<string,string>={plan:'周期计划',mainline:'目标路线','mainline-item':'路线步骤',tag:'计划标签'};
-async function load(){try{batches.value=(await api.get<Batch[]>('/migrations/legacy')).data.filter(b=>b.status==='COMPLETED');}catch(reason){error.value=apiMessage(reason);}}
+async function load(){
+  reading.value=true;if(props.showLoadStatus)error.value='';
+  try{batches.value=(await api.get<Batch[]>('/migrations/legacy')).data.filter(b=>b.status==='COMPLETED');}
+  catch(reason){error.value=apiMessage(reason);}finally{reading.value=false;}
+}
 async function inspect(){
   if(busy.value||requiresConnection()||!selected.value)return;
   busy.value=true;error.value='';notice.value='';preview.value=null;confirmed.value=false;operationKey='';
@@ -33,7 +39,9 @@ onMounted(()=>void load());
     <header><h2 id="recycling-title">补迁旧版回收站</h2><p>仅用于已经完成旧版迁移、但当时未转换回收站的批次。不需要回滚或重新导入。</p></header>
     <p v-if="requiresConnection()" class="helper-text">预检与补迁需要联网确认，不会进入离线队列。</p>
     <p v-if="error" role="alert" class="error-text">{{error}}</p><p v-if="notice" role="status" class="success-text">{{notice}}</p>
-    <p v-if="!batches.length&&!error">暂无已完成的旧版迁移批次。</p>
+    <p v-if="showLoadStatus&&reading" role="status">正在读取已完成的批次…</p>
+    <p v-else-if="!batches.length&&!error">暂无已完成的旧版迁移批次。</p>
+    <button v-else-if="showLoadStatus&&!batches.length" class="btn" type="button" :disabled="busy||requiresConnection()" @click="load">重新读取批次</button>
     <div v-else class="button-row"><label>已完成批次<select v-model="selected" :disabled="busy" @change="preview=null;confirmed=false"><option value="">请选择批次</option><option v-for="batch in batches" :key="batch.importId" :value="batch.importId">{{batch.sourceVersion}} · {{batch.importId}}</option></select></label><button type="button" class="btn" :disabled="busy||!selected||requiresConnection()" @click="inspect">{{busy?'处理中…':'只读预检'}}</button></div>
     <div v-if="preview" class="recycling-preview">
       <p v-if="preview.alreadyIncluded" role="status">此批次已经包含回收站转换，无需重复补迁。</p>
