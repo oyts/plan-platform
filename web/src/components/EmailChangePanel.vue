@@ -5,6 +5,7 @@ import {api,apiMessage} from '@/api/client';
 import {requiresConnection} from '@/connectionState';
 import {useAuthStore} from '@/stores/auth';
 interface Status {enabled:boolean;configured:boolean;requestId:string|null;newEmail:string|null;state:string;oldVerified:boolean;newVerified:boolean;expiresAt:string|null;retryAfterSeconds:number}
+defineProps<{labelledBy?:string}>();
 const auth=useAuthStore(),router=useRouter(),status=ref<Status|null>(null),password=ref(''),newEmail=ref(''),confirmEmail=ref(''),confirmed=ref(false),busy=ref(false),wait=ref(0),error=ref(''),notice=ref('');
 let disposed=false;
 const pending=computed(()=>status.value?.state==='PENDING');
@@ -32,9 +33,10 @@ const clock=setInterval(()=>{if(wait.value>0)wait.value--;},1000);
 onMounted(()=>void refresh());onUnmounted(()=>{disposed=true;password.value='';clearInterval(clock);});
 </script>
 <template>
-  <section class="section email-change-panel" aria-labelledby="email-change-title">
-    <header><h2 id="email-change-title">更改登录邮箱</h2><p>分别验证原邮箱和新邮箱，再由你最终确认。账号和计划保留，完成后所有设备需要重新登录。</p></header>
+  <section class="section email-change-panel" :aria-labelledby="labelledBy||'email-change-title'">
+    <header><h2 v-if="!labelledBy" id="email-change-title">更改登录邮箱</h2><p>分别验证原邮箱和新邮箱，再由你最终确认。账号和计划保留，完成后所有设备需要重新登录。</p></header>
     <p v-if="requiresConnection()" class="helper-text">更改邮箱需要联网，不保存密码或把确认操作加入离线队列。</p>
+    <p v-else-if="labelledBy&&!status&&!error" role="status">正在读取邮箱变更状态…</p>
     <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
     <p v-if="status&&!status.enabled">服务器暂未启用邮箱变更，当前邮箱仍可照常登录。</p>
     <p v-else-if="status&&!status.configured">邮件服务暂不可用，不能发起新的邮箱变更。</p>

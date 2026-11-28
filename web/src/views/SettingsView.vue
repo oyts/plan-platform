@@ -77,40 +77,53 @@ watch(isSimplePlanDesktop,simple=>{
     <PcSettingsAppearance show-preview/>
   </div>
   <div id="pc-settings-panel-security" v-show="pcTab==='security'" role="tabpanel" aria-labelledby="pc-settings-tab-security">
-    <div class="pc-settings-columns">
-      <div class="pc-settings-stack">
+    <div class="pc-security-stack">
         <section class="pc-settings-card" aria-labelledby="pc-profile-title">
-          <h2 id="pc-profile-title">个人资料</h2><p>显示名称会出现在客户端。邮箱验证和变更有独立入口。</p>
+          <h2 id="pc-profile-title">个人资料</h2><p>显示名称会出现在客户端。</p>
           <p v-if="reads.profile.state==='loading'" role="status">正在读取个人资料…</p>
           <div v-else-if="reads.profile.state==='error'"><p role="alert" class="error-text">{{reads.profile.error}}</p><button class="btn" type="button" @click="tryRead(loadProfile)">重新读取资料</button></div>
-          <form v-else class="pc-settings-form" @submit.prevent="saveProfile">
+          <form v-else class="pc-settings-form pc-profile-form" @submit.prevent="saveProfile">
             <label>显示名称<input v-model="profile.displayName" maxlength="80" required/></label>
-            <label>登录邮箱<input :value="auth.user?.email" disabled/></label>
             <button class="btn primary" :disabled="accountBusy">保存资料</button>
           </form>
         </section>
-        <section class="pc-settings-card" aria-labelledby="pc-password-title">
-          <h2 id="pc-password-title">修改密码</h2><p>保存后所有设备都要用新密码重新登录。</p>
-          <form class="pc-settings-form" @submit.prevent="changePassword">
-            <label>当前密码<input v-model="password.currentPassword" type="password" autocomplete="current-password" required/></label>
-            <label>新密码<input v-model="password.newPassword" type="password" minlength="10" pattern="(?=.*[A-Za-z])(?=.*\d).+" autocomplete="new-password" required/></label>
-            <label>确认新密码<input v-model="password.confirmPassword" type="password" autocomplete="new-password" required/></label>
-            <button class="btn danger" :disabled="accountBusy">更新密码并退出</button>
-          </form>
+        <section class="pc-settings-card pc-security-login" aria-labelledby="pc-login-title">
+          <h2 id="pc-login-title">登录与验证</h2>
+          <dl class="pc-login-address"><dt>登录邮箱</dt><dd>{{auth.user?.email||'暂无法读取'}}</dd></dl>
+          <EmailVerificationPanel/>
+          <details class="pc-security-details">
+            <summary id="pc-email-change-summary">更改登录邮箱</summary>
+            <EmailChangePanel labelled-by="pc-email-change-summary"/>
+          </details>
+          <details class="pc-security-details">
+            <summary>修改密码</summary>
+            <p>保存后所有设备都要用新密码重新登录。</p>
+            <form class="pc-settings-form pc-password-form" @submit.prevent="changePassword">
+              <label>当前密码<input v-model="password.currentPassword" type="password" autocomplete="current-password" required/></label>
+              <label>新密码<input v-model="password.newPassword" type="password" minlength="10" pattern="(?=.*[A-Za-z])(?=.*\d).+" autocomplete="new-password" required/></label>
+              <label>确认新密码<input v-model="password.confirmPassword" type="password" autocomplete="new-password" required/></label>
+              <button class="btn danger" :disabled="accountBusy">更新密码并退出</button>
+            </form>
+          </details>
         </section>
-      </div>
-      <div class="pc-settings-stack pc-settings-verification" aria-label="登录邮箱与验证">
-        <EmailVerificationPanel/>
-        <EmailChangePanel/>
-      </div>
+        <section class="pc-settings-card pc-security-devices" aria-labelledby="pc-sessions-title">
+          <h2 id="pc-sessions-title">已登录设备</h2>
+          <p>查看登录记录，或退出不再使用的设备。</p>
+          <p v-if="reads.sessions.state==='loading'" role="status">正在读取登录会话…</p>
+          <div v-else-if="reads.sessions.state==='error'"><p role="alert" class="error-text">{{reads.sessions.error}}</p><button class="btn" type="button" @click="tryRead(loadSessions)">重新读取会话</button></div>
+          <p v-else-if="!sessions.length">没有可用的登录会话。</p>
+          <ul v-else class="pc-settings-list" aria-label="登录设备列表">
+            <li v-for="item in sessions" :key="item.id">
+              <div><strong :class="{'pc-current-device':item.current}">{{item.current?'当前设备':'其他设备'}}</strong><p>登录于 {{new Date(item.createdAt).toLocaleString()}} · 到期 {{new Date(item.expiresAt).toLocaleString()}}</p></div>
+              <button class="btn" :class="{danger:item.current}" type="button" :disabled="busy" @click="revokeSession(item)">{{item.current?'退出当前设备':'退出这台设备'}}</button>
+            </li>
+          </ul>
+          <footer class="pc-session-footer">
+            <p>退出全部设备也会退出当前设备，需要重新登录。</p>
+            <button class="btn danger" type="button" :disabled="busy||reads.sessions.state!=='done'||!sessions.length" @click="logoutEverywhere">退出全部设备</button>
+          </footer>
+        </section>
     </div>
-    <section class="pc-settings-card pc-settings-sessions" aria-labelledby="pc-sessions-title">
-      <header class="pc-section-head"><div><h2 id="pc-sessions-title">登录会话</h2><p>查看已登录的设备，或结束不再使用的会话。</p></div><button class="btn danger" type="button" :disabled="busy||reads.sessions.state!=='done'||!sessions.length" @click="logoutEverywhere">退出全部设备</button></header>
-      <p v-if="reads.sessions.state==='loading'" role="status">正在读取登录会话…</p>
-      <div v-else-if="reads.sessions.state==='error'"><p role="alert" class="error-text">{{reads.sessions.error}}</p><button class="btn" type="button" @click="tryRead(loadSessions)">重新读取会话</button></div>
-      <p v-else-if="!sessions.length">没有可用的登录会话。</p>
-      <ul v-else class="pc-settings-list"><li v-for="item in sessions" :key="item.id"><div><strong>{{item.current?'当前设备':'其他设备'}}</strong><p>登录于 {{new Date(item.createdAt).toLocaleString()}} · 到期 {{new Date(item.expiresAt).toLocaleString()}}</p></div><button class="btn danger" type="button" :disabled="busy" @click="revokeSession(item)">退出此设备</button></li></ul>
-    </section>
   </div>
   <div id="pc-settings-panel-data" v-show="pcTab==='data'" role="tabpanel" aria-labelledby="pc-settings-tab-data">
     <PcBackupOverview v-if="pcTab==='data'"/>
@@ -164,12 +177,12 @@ watch(isSimplePlanDesktop,simple=>{
 .pc-settings-tabs button{background:transparent;border:0;border-block-end:2px solid transparent;padding:9px 12px;min-height:42px;color:var(--muted);cursor:pointer;text-align:left}
 .pc-settings-tabs button[aria-selected=true]{color:var(--blue);border-color:var(--blue);font-weight:700}
 .pc-settings :is(button,a,input):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.pc-settings .pc-settings-card,.pc-settings-stack :deep(.email-verification),.pc-settings-stack :deep(.email-change-panel),.pc-settings-recycling :deep(.recycling-panel){
+.pc-settings .pc-settings-card,.pc-settings-recycling :deep(.recycling-panel){
  min-width:0;margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--paper)
 }
 .pc-settings-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--settings-space);align-items:start}
-.pc-settings-stack{min-width:0;display:grid;gap:var(--settings-space)}
-.pc-settings .pc-settings-sessions,.pc-settings-data-columns,.pc-settings-recycling{margin-top:var(--settings-space);scroll-margin-top:84px}
+.pc-security-stack{display:grid;gap:var(--settings-space)}
+.pc-settings-data-columns,.pc-settings-recycling{margin-top:var(--settings-space);scroll-margin-top:84px}
 .pc-settings .pc-settings-legacy{margin-top:var(--settings-space)}
 .pc-settings-legacy>summary{font-weight:700;font-size:1.0625rem;cursor:pointer}
 .pc-settings-legacy>summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
@@ -179,7 +192,7 @@ watch(isSimplePlanDesktop,simple=>{
 .pc-migration-id{font-size:.8125rem;color:var(--muted)}
 .pc-migration-id summary{cursor:pointer}
 .pc-migration-id code{overflow-wrap:anywhere}
-.pc-section-head,.pc-settings-list li{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
+.pc-session-footer,.pc-settings-list li{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap}
 .pc-settings-list{margin:8px 0 0;padding:0;list-style:none}
 .pc-settings-list li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .pc-settings-list li p{font-size:.8125rem}
@@ -188,14 +201,40 @@ watch(isSimplePlanDesktop,simple=>{
 .pc-settings-form,.pc-settings-file{display:grid;gap:7px;margin-top:9px}
 .pc-settings-form label{display:grid;gap:4px}
 .pc-settings-form button{justify-self:start}
+.pc-profile-form{grid-template-columns:minmax(0,340px) auto;justify-content:start;align-items:end}
+.pc-password-form{grid-template-columns:repeat(3,minmax(0,1fr));max-width:750px}
+.pc-password-form .btn{grid-column:1/-1}
+.pc-login-address{margin:8px 0 0;display:flex;flex-wrap:wrap;gap:4px 9px;overflow-wrap:anywhere}
+.pc-login-address dt{color:var(--muted)}.pc-login-address dd{min-width:0;margin:0;font-weight:600}
+.pc-security-login :deep(.email-verification),.pc-security-details{
+  margin:10px 0 0;padding:10px 0 0;border:0;border-top:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none
+}
+.pc-security-login :deep(.email-verification h2){font-size:1rem;margin:0}
+.pc-security-login :deep(.email-verification header){flex-wrap:wrap;gap:4px 12px}
+.pc-security-login :deep(.email-verification p){margin:4px 0;color:var(--muted)}
+.pc-security-login :deep(.email-verification .error-text){color:var(--danger)}
+.pc-security-login :deep(.verification-state){border:0;padding:0;font-size:.875rem}
+.pc-security-details>summary{font-weight:650;cursor:pointer;padding-block:4px}
+.pc-security-details>summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pc-security-details :deep(.email-change-panel){margin:0;padding:0;border:0;box-shadow:none;background:transparent}
+.pc-security-details :deep(.email-change-panel p){margin:5px 0 8px}
+.pc-security-details :deep(.email-change-form){grid-template-columns:repeat(3,minmax(0,1fr));max-width:750px;gap:7px}
+.pc-security-details :deep(.email-change-form label){display:grid;gap:4px}
+.pc-security-details :deep(.email-change-form button){grid-column:1/-1;justify-self:start}
+.pc-session-footer{padding-top:8px;border-top:1px solid var(--line)}
+.pc-current-device{color:var(--blue)}
 .pc-settings-file{margin-bottom:10px}
 .pc-settings-file input{max-width:100%;min-width:0;padding:5px}
 .pc-settings-file input::file-selector-button{min-height:30px;cursor:pointer;margin-right:9px;border:1px solid var(--line);border-radius:5px;background:var(--blue-soft);color:var(--blue);font:inherit}
 .pc-migration-metrics{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0}
 .pc-migration-metrics div{display:flex;gap:4px}.pc-migration-metrics dd{margin:0;font-weight:700}
-.pc-settings-verification :deep(.email-change-form){grid-template-columns:minmax(0,1fr);gap:7px}
-.pc-settings-verification :deep(.email-change-form label){display:grid;gap:4px}
 .pc-settings :deep(.btn){max-width:100%;white-space:normal}
 @media(max-width:850px){.pc-settings-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:680px){
+ .pc-profile-form,.pc-password-form,.pc-security-details :deep(.email-change-form){grid-template-columns:minmax(0,1fr)}
+ .pc-profile-form{justify-content:stretch}
+ .pc-security-login :deep(.email-verification header){display:flex}
+ .pc-security-login :deep(.email-verification .btn),.pc-security-details :deep(.email-change-panel .btn){width:auto;flex:0 1 auto}
+}
 @media(max-width:430px){.pc-settings-tabs{column-gap:2px}.pc-settings-tabs button{padding-inline:8px}}
 </style>

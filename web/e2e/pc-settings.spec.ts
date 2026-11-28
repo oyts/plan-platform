@@ -9,10 +9,13 @@ const legacyRows=[
   {importId:'fixture-legacy-snapshot',sourceVersion:'示例 · 原始快照',status:'SNAPSHOT',createdAt:date,completedAt:null,rolledBackAt:null},
 ];
 type Req={path:string;method:string;body:string|null};
-async function fixture(page:Page,{withRecords=false,restoreError=false}={}){
+async function fixture(page:Page,{withRecords=false,restoreError=false,securityCase=false}={}){
   let resolveHistory=()=>{},historyFailed=false;
   const waiting=new Promise<void>(resolve=>{resolveHistory=resolve;});
   const writes:Req[]=[],reads:Req[]=[];
+  let anotherDevice=securityCase,emailChangePending=false;
+  const profile=securityCase?{...owner,email:'long-address-for-layout-test-in-pc-settings@example.test',emailVerified:false}:owner;
+  const changeStatus=()=>({enabled:securityCase,configured:securityCase,state:emailChangePending?'PENDING':'NONE',requestId:emailChangePending?'fixture-email-request':null,newEmail:emailChangePending?'replacement@example.test':null,oldVerified:false,newVerified:false,expiresAt:date,retryAfterSeconds:0});
   const response=(value:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(value)});
   await page.exposeBinding('syntheticSettingsApi',async(_,r:Req)=>{
     // The app shell may claim a reflection guide independently of this settings page.
@@ -22,11 +25,17 @@ async function fixture(page:Page,{withRecords=false,restoreError=false}={}){
     switch(r.path){
       case '/api/auth/config':return response({registrationEnabled:false,invitationEnabled:true,todoEnabled:true});
       case '/api/health':return response({ok:true,service:'plan-platform-api',version:'0.1.30',apiVersion:1});
-      case '/api/auth/refresh':return response({accessToken:'synthetic-settings-session',expiresInSeconds:3600,user:owner});
-      case '/api/auth/me':return response(r.method==='PATCH'?{...owner,...JSON.parse(r.body??'{}')}:owner);
-      case '/api/auth/sessions':return response([{id:'simulated-browser',createdAt:date,expiresAt:date,current:true}]);
-      case '/api/auth/email-verification/status':return response({enabled:true,configured:true,verified:true,retryAfterSeconds:0});
-      case '/api/auth/email-change/status':return response({enabled:false,configured:false,retryAfterSeconds:0});
+      case '/api/auth/refresh':return response({accessToken:'synthetic-settings-session',expiresInSeconds:3600,user:profile});
+      case '/api/auth/me':return response(r.method==='PATCH'?{...profile,...JSON.parse(r.body??'{}')}:profile);
+      case '/api/auth/sessions':return response([
+        {id:'simulated-browser',createdAt:date,expiresAt:date,current:true},
+        ...anotherDevice?[{id:'synthetic-other-device',createdAt:'2026-11-27T04:00:00Z',expiresAt:date,current:false}]:[],
+      ]);
+      case '/api/auth/sessions/synthetic-other-device':anotherDevice=false;return response(null,204);
+      case '/api/auth/email-verification/status':return response({enabled:true,configured:true,verified:!securityCase,retryAfterSeconds:0});
+      case '/api/auth/email-verification/request':return response(null,204);
+      case '/api/auth/email-change/status':return response(changeStatus());
+      case '/api/auth/email-change/request':emailChangePending=true;return response(changeStatus());
       case '/api/migrations/legacy':
         await waiting;return historyFailed?response({message:'迁移历史暂时无法读取'},503):response(withRecords?legacyRows:[]);
       case '/api/data/restores':
@@ -68,13 +77,19 @@ test('PC settings appearance, keyboard tab sequence, profile and reload',async({
   await expect(stars).toHaveCSS('background-color','rgb(244, 240, 250)');
   const simpleTint=await page.locator('html').evaluate(el=>getComputedStyle(el).getPropertyValue('--blue').trim().toLowerCase());
   await expect(simple.locator('.preview-current')).toHaveCSS('color',simpleTint==='#3659a8'?'rgb(54, 89, 168)':'rgb(0, 47, 167)');
+  await expect(simple.locator('.preview-task-grid .preview-progress')).toHaveCount(3);
+  await expect(simple.locator('img')).toHaveCount(0);
+  await expect(stars.locator('.preview-orbit')).toBeVisible();
+  await expect(stars.locator('.preview-star-card')).toHaveCount(2);
+  await expect(stars.locator('img')).toHaveCount(2);
+  await expect.poll(()=>stars.locator('img').evaluateAll(images=>images.every(el=>(el as HTMLImageElement).naturalWidth>0))).toBe(true);
   await page.screenshot({path:info.outputPath('settings-appearance.png')});
   await page.setViewportSize({width:430,height:800});
   await expect.poll(async()=>((await stars.boundingBox())?.y??0)>((await simple.boundingBox())?.y??0)).toBe(true);
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:info.outputPath('settings-narrow-appearance.png'),fullPage:true});
   await page.setViewportSize({width:1280,height:840});
-  await page.getByRole('radio',{name:/星下同路/}).check();
+  await page.getByRole('radio',{name:/简约/}).focus();await page.keyboard.press('ArrowRight');
   await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');await expect(ip).toBeChecked();
   await page.getByRole('radio',{name:/简约/}).check();
   await expect(page.locator('html')).toHaveAttribute('data-ui-theme','simple');
@@ -82,13 +97,57 @@ test('PC settings appearance, keyboard tab sequence, profile and reload',async({
   await tab(page,'外观偏好').focus();
   await page.keyboard.press('ArrowRight');await expect(tab(page,'账号与安全')).toBeFocused();
   const security=page.getByRole('tabpanel',{name:'账号与安全'});
-  for(const title of ['个人资料','邮箱验证','更改登录邮箱','修改密码','登录会话'])await expect(security.getByRole('heading',{name:title,exact:true})).toBeVisible();
+  await expect(security.getByRole('heading',{level:2})).toHaveText(['个人资料','登录与验证','邮箱验证','已登录设备']);
+  await expect(security.locator('summary')).toHaveText(['更改登录邮箱','修改密码']);
   await expect(security.getByText('当前设备',{exact:true})).toBeVisible();
   await expect(security.locator('.panel-number')).toHaveCount(0);
   await security.getByLabel('显示名称').fill('合成更新名称');await security.getByRole('button',{name:'保存资料'}).click();
   await expect(page.getByText('个人资料已保存。')).toBeVisible();
   expect(f.writes.map(r=>[r.path,r.method])).toEqual([['/api/auth/me','PATCH']]);
   await page.screenshot({path:info.outputPath('settings-security.png')});
+});
+
+test('PC settings security groups actions and keeps confirmation and device revocation distinct in a narrow window',async({page},info)=>{
+  const f=await fixture(page,{securityCase:true});f.release();
+  await tab(page,'账号与安全').click();
+  const profile=page.getByRole('region',{name:'个人资料'}),login=page.getByRole('region',{name:'登录与验证'}),devices=page.getByRole('region',{name:'已登录设备'});
+  await expect(profile.getByRole('button',{name:'保存资料'})).toBeVisible();
+  const bounds=async()=>Promise.all([profile,login,devices].map(async panel=>(await panel.boundingBox())!));
+  for(const width of [1280,390]){
+    await page.setViewportSize({width,height:840});const [a,b,c]=await bounds();
+    expect(Math.abs(a.width-b.width)).toBeLessThanOrEqual(1);expect(Math.abs(a.width-c.width)).toBeLessThanOrEqual(1);
+    expect(b.y).toBeGreaterThanOrEqual(a.y+a.height);expect(c.y).toBeGreaterThanOrEqual(b.y+b.height);
+    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath(`settings-security-${width}.png`),fullPage:true});
+  }
+  const summary=(name:string)=>login.locator('summary').filter({hasText:name});
+  const sendVerification=login.getByRole('button',{name:'发送验证邮件'});
+  const sendChange=login.getByRole('button',{name:'发送两封验证邮件'});
+  const update=login.getByRole('button',{name:'更新密码并退出'});
+  await expect(sendVerification).toBeVisible();await expect(sendChange).toBeHidden();await expect(update).toBeHidden();
+  await sendVerification.click();await expect(login.getByText(/发件服务器已接受验证邮件/)).toBeVisible();
+  const change=summary('更改登录邮箱');await change.focus();await change.press('Enter');await expect(change).toBeFocused();await expect(sendChange).toBeVisible();
+  const email=login.getByRole('region',{name:'更改登录邮箱'});
+  await email.getByLabel('新邮箱',{exact:true}).fill('replacement@example.test');
+  await email.getByLabel('再次输入新邮箱',{exact:true}).fill('replacement@example.test');
+  await email.getByLabel('当前密码',{exact:true}).fill('SyntheticOnly123');
+  await sendChange.click();await expect(email.getByText('等待邮件确认')).toHaveCount(2);
+  await expect(email.getByRole('button',{name:'确认变更并退出全部设备'})).toBeDisabled();
+  await change.press('Enter');await expect(sendChange).toBeHidden();
+  const password=summary('修改密码');await password.focus();await password.press('Enter');await expect(password).toBeFocused();
+  const passwordForm=password.locator('..').locator('form');
+  await passwordForm.getByLabel('当前密码',{exact:true}).fill('SyntheticOnly123');
+  await passwordForm.getByLabel('新密码',{exact:true}).fill('SyntheticNew123');
+  await passwordForm.getByLabel('确认新密码',{exact:true}).fill('SyntheticOther123');
+  await update.click();await expect(page.getByRole('alert')).toContainText('两次输入的新密码不一致');
+  await expect(devices.getByRole('button',{name:'退出当前设备'})).toBeVisible();
+  page.once('dialog',d=>d.dismiss());await devices.getByRole('button',{name:'退出全部设备',exact:true}).click();
+  await devices.getByRole('button',{name:'退出这台设备',exact:true}).click();
+  await expect(devices.getByText('其他设备',{exact:true})).toHaveCount(0);
+  await expect(devices.getByText('当前设备',{exact:true})).toBeVisible();
+  expect(f.writes.map(r=>[r.path,r.method])).toEqual([
+    ['/api/auth/email-verification/request','POST'],['/api/auth/email-change/request','POST'],['/api/auth/sessions/synthetic-other-device','DELETE'],
+  ]);
 });
 
 test('PC settings narrow migration is keyboard reachable and never imports before confirmation',async({page},info)=>{

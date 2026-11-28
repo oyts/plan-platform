@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {useId} from 'vue';
 import {changeUiPreference,uiPreferences,uiPreferenceStatus} from '@/uiPreferences';
+import tanglu from '@/ui-foundation/characters/tanglu-ui-v1.webp';
+import chengling from '@/ui-foundation/characters/chengling-ui-v1.webp';
 
 defineProps<{showPreview?:boolean}>();
 const themeGroup=useId();
@@ -14,15 +16,35 @@ const themes=[
   <div class="pc-appearance" :class="{featured:showPreview}">
     <fieldset class="appearance-options">
       <legend>界面主题</legend>
-      <p v-if="showPreview">预览界面配色，选择后立即切换。</p>
+      <p v-if="showPreview">预览主题的界面样式，选择后立即切换。</p>
       <div class="appearance-choices">
         <label v-for="theme in themes" :key="theme.value" class="appearance-choice">
           <span v-if="showPreview" class="theme-preview" :data-preview-theme="theme.value" aria-hidden="true">
             <span class="preview-top"><strong>计划舱</strong><span>周期计划</span></span>
-            <span class="preview-sidebar"><span class="preview-current">今日</span><span>日程</span><span>计划</span></span>
-            <span class="preview-content">
-              <strong>今日</strong>
-              <span class="preview-sheet"><span class="preview-rule"></span><span class="preview-rule short"></span><span class="preview-accent"></span></span>
+            <template v-if="theme.value==='simple'">
+              <span class="preview-sidebar"><span class="preview-current">今日</span><span>日程</span><span>计划</span></span>
+              <span class="preview-content simple-workspace">
+                <strong>今日任务</strong>
+                <span class="preview-task-grid">
+                  <span>任务</span><span>进度</span>
+                  <template v-for="row in 3" :key="row"><span><i class="preview-rule"></i></span><span><i class="preview-progress"></i></span></template>
+                </span>
+              </span>
+            </template>
+            <span v-else class="preview-content star-workspace">
+              <svg class="preview-orbit" viewBox="0 0 360 130" fill="none" preserveAspectRatio="none">
+                <path d="M-8 126C82 113 195 7 365 25M6 143C134 123 202 30 371 44"/>
+                <circle cx="85" cy="107" r="2.5"/><circle cx="193" cy="48" r="3"/><circle cx="330" cy="25" r="2"/>
+              </svg>
+              <span class="preview-journey">
+                <strong>今日</strong>
+                <span class="preview-star-card"><span>周期计划</span><i class="preview-rule"></i></span>
+                <span class="preview-star-card"><span>目标路线</span><i class="preview-rule"></i></span>
+              </span>
+              <span class="preview-dual">
+                <img :src="tanglu" alt="" decoding="async"/>
+                <img :src="chengling" alt="" decoding="async"/>
+              </span>
             </span>
           </span>
           <span class="appearance-choice-label">
@@ -73,9 +95,25 @@ const themes=[
 .preview-sidebar{display:flex;flex-direction:column;gap:3px;padding:7px 4px;background:var(--preview-sidebar);border-inline-end:1px solid var(--preview-line)}
 .preview-sidebar>span{padding:3px 4px}.preview-current{color:var(--preview-primary);font-weight:700;background:var(--preview-selected)}
 .preview-content{display:grid;align-content:start;gap:7px;padding:9px}
-.preview-sheet{display:grid;gap:6px;padding:8px;background:var(--preview-paper);border:1px solid var(--preview-line)}
-.preview-rule,.preview-accent{display:block;width:70%;height:4px;border-radius:2px;background:var(--preview-line)}
-.preview-rule.short{width:45%}.preview-accent{width:28%;height:6px;background:var(--preview-accent)}
+.preview-task-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(36px,1fr);background:var(--preview-paper);border:1px solid var(--preview-line);font-size:.625rem}
+.preview-task-grid>span{min-width:0;display:grid;align-items:center;min-height:16px;padding:2px 5px}
+.preview-task-grid>span:nth-child(even){border-inline-start:1px solid var(--preview-line)}
+.preview-task-grid>span:nth-child(n+3){border-top:1px solid var(--preview-line)}
+.preview-rule{display:block;width:72%;height:4px;border-radius:2px;background:var(--preview-line)}
+.preview-progress{display:block;height:4px;background:var(--preview-selected);border-radius:2px}
+.preview-progress::after{content:"";display:block;width:53%;height:100%;border-radius:inherit;background:var(--preview-primary)}
+.preview-task-grid>span:nth-child(6) .preview-progress::after{width:32%}
+.preview-task-grid>span:nth-child(8) .preview-progress::after{width:72%}
+.star-workspace{position:relative;isolation:isolate;grid-column:1/-1;grid-template-columns:minmax(0,1fr) minmax(77px,44%);align-content:stretch;padding:5px 0 0 9px}
+.preview-orbit{position:absolute;inset:0;width:100%;height:100%;z-index:-1;stroke:var(--preview-primary);stroke-opacity:.33;stroke-width:1.25}
+.preview-orbit circle{fill:var(--preview-accent);stroke:none}
+.preview-journey{display:grid;align-content:start;gap:4px;max-width:190px}
+.preview-star-card{display:grid;gap:3px;padding:4px 6px;background:var(--preview-paper);border:1px solid var(--preview-line);border-radius:6px;font-size:.625rem}
+.preview-star-card:nth-child(2) .preview-rule{background:var(--preview-selected)}
+.preview-star-card:nth-child(3) .preview-rule{background:color-mix(in srgb,var(--preview-accent) 35%,var(--preview-paper))}
+.preview-dual{display:flex;justify-content:center;align-items:end;min-width:0;height:106px;overflow:hidden}
+.preview-dual img{height:105px;width:58%;min-width:0;object-fit:contain;object-position:center bottom}
+.preview-dual img+img{margin-inline-start:-13%}
 .appearance-ip h2{margin:0}.appearance-ip p{margin:8px 0;font-size:.875rem}
 .appearance-ip label{min-height:36px}
 .appearance-status{margin:0;padding:0 16px}
