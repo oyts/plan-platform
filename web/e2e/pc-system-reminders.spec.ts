@@ -109,6 +109,19 @@ test('PC system reminders keeps local permission states and switches only the sy
  f.permission(true);await readLocal(page).click();await expect(allow(page)).toBeEnabled();
  const box=await rules(page).getByRole('checkbox',{name:'提前提醒',exact:true}).boundingBox();
  expect(box?.width).toBeLessThanOrEqual(22);expect(box?.height).toBeLessThanOrEqual(22);
+ await expect(allow(page)).toHaveClass(/\bprimary\b/);
+ await expect(readLocal(page)).not.toHaveClass(/\bprimary\b/);
+ const nativeHeight=(await local(page).boundingBox())!.height;
+ expect(nativeHeight).toBeLessThanOrEqual(150);
+ const layout=await rules(page).locator('.pc-reminder-rule').evaluateAll(rows=>rows.map(row=>{
+   const input=row.querySelector('input:not([type=checkbox])');
+   return {height:row.getBoundingClientRect().height,inputX:input?.getBoundingClientRect().x};
+ }));
+ expect(layout).toHaveLength(3);
+ expect(layout[0].inputX).toBeDefined();
+ expect(Math.abs(layout[0].inputX!-layout[2].inputX!)).toBeLessThanOrEqual(2);
+ expect(layout[1].height).toBeLessThanOrEqual(49);
+ await expect(page.locator('.pc-reminder-page-head').getByRole('link',{name:'站内提醒设置'})).toBeInViewport();
  await page.screenshot({path:info.outputPath('reminders-desktop.png'),fullPage:true});
  await allow(page).click();
  await expect(local(page).getByText('本机已开启',{exact:true})).toBeVisible();
@@ -165,6 +178,7 @@ test('PC reminder options, authorized devices, and in-app deep link work in a na
  const panel=rules(page),list=devices(page),settings=panel.getByText('更多提醒设置',{exact:true});
  await expect(panel.getByRole('heading',{name:'免打扰',exact:true})).toBeHidden();
  await page.setViewportSize({width:385,height:680});
+ await expect(page.locator('.pc-reminder-page-head').getByRole('link',{name:'站内提醒设置'})).toBeInViewport();
  await settings.focus();await page.keyboard.press('Enter');
  await expect(panel.getByRole('heading',{name:'免打扰',exact:true})).toBeVisible();
  await panel.getByLabel('启用免打扰').check();

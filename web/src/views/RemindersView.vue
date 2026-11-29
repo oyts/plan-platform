@@ -144,13 +144,16 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
 </script>
 <template>
 <div v-if="desktop" class="page pc-reminders">
-  <header class="page-head"><div><h1>系统通知与事项提醒</h1><p>单独管理本机通知和随账号同步的提醒规则。</p></div></header>
+  <header class="page-head pc-reminder-page-head">
+    <div><h1>系统通知与事项提醒</h1><p>单独管理本机通知和随账号同步的提醒规则。</p></div>
+    <router-link class="btn pc-reminder-in-app" to="/overview#reminder-settings">站内提醒设置</router-link>
+  </header>
   <section class="pc-reminder-card" aria-labelledby="pc-notice-device">
     <header class="pc-reminder-head">
       <h2 id="pc-notice-device">本机通知</h2>
       <div class="pc-reminder-actions">
-        <button class="btn" type="button" :disabled="localLoading||localBusy||revoking" @click="readLocal()">{{ localError ? '重试读取本机状态' : '刷新本机状态' }}</button>
         <button class="btn primary" type="button" :disabled="!localAllowed" @click="toggleDesktop">{{ native?.enabled ? '关闭本设备提醒' : '开启本设备提醒' }}</button>
+        <button class="btn" type="button" :disabled="localLoading||localBusy||revoking" @click="readLocal()">{{ localError ? '重试读取本机状态' : '刷新本机状态' }}</button>
       </div>
     </header>
     <dl class="pc-reminder-status">
@@ -178,21 +181,18 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
       <fieldset class="pc-reminder-fields" :disabled="saving||rulesLoading">
         <div class="pc-reminder-rules">
           <article class="pc-reminder-rule">
-            <h3>周期任务提前提醒</h3>
-            <label class="pc-reminder-check"><input v-model="prefs.advanceEnabled" type="checkbox"/>提前提醒</label>
+            <h3><label class="pc-reminder-check"><input v-model="prefs.advanceEnabled" type="checkbox" aria-label="提前提醒"/>周期任务提前提醒</label></h3>
             <label class="pc-reminder-input">提前分钟<input v-model.number="prefs.advanceMinutes" type="number" min="1" max="120" step="1"/></label>
-            <p class="pc-reminder-muted">只提醒有开始时间、还没开始的任务。</p>
+            <p class="pc-reminder-muted pc-rule-detail">只提醒有开始时间、还没开始的任务。</p>
           </article>
           <article class="pc-reminder-rule">
-            <h3>到点开始提醒</h3>
-            <label class="pc-reminder-check"><input v-model="prefs.startEnabled" type="checkbox"/>到点提醒</label>
-            <p class="pc-reminder-muted">按计划时间提醒，已开始、暂停或完成的事项不再提醒。</p>
+            <h3><label class="pc-reminder-check"><input v-model="prefs.startEnabled" type="checkbox" aria-label="到点提醒"/>到点开始提醒</label></h3>
+            <p class="pc-reminder-muted pc-rule-detail">按计划时间提醒，已开始、暂停或完成的事项不再提醒。</p>
           </article>
           <article class="pc-reminder-rule">
-            <h3>今日待办收尾</h3>
-            <label class="pc-reminder-check"><input v-model="prefs.todoEnabled" type="checkbox"/>待办收尾提醒</label>
+            <h3><label class="pc-reminder-check"><input v-model="prefs.todoEnabled" type="checkbox" aria-label="待办收尾提醒"/>今日待办收尾</label></h3>
             <PlanTimeInput v-model="prefs.todoTime" label="每日收尾时间" :disabled="saving||rulesLoading"/>
-            <p class="pc-reminder-muted">当天还有未完成的待办才提醒，不含目标路线。</p>
+            <p class="pc-reminder-muted pc-rule-detail">当天还有未完成的待办才提醒，不含目标路线。</p>
           </article>
         </div>
         <details ref="advanced" class="pc-reminder-advanced">
@@ -251,7 +251,7 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
     <PlanConfirm :open="!!revokeTarget" title="关闭设备提醒？" :message="revokeTarget ? `「${revokeTarget.label}」不再收到新的提醒。已显示的通知可能需要在该设备手动移除。` : ''" action="关闭设备提醒" :busy="revoking" :error="revokeError" @close="closeRevoke" @confirm="confirmRevoke"/>
   </section>
   <section class="pc-reminder-card pc-reminder-limits" aria-labelledby="pc-notice-limits">
-    <header class="pc-reminder-head"><h2 id="pc-notice-limits">投递边界</h2><router-link class="btn" to="/overview#reminder-settings">站内提醒设置</router-link></header>
+    <header class="pc-reminder-head"><h2 id="pc-notice-limits">投递边界</h2></header>
     <p>发出前会联网核对。离线或无法核实时，不发“尚未完成”通知。本地有未同步操作时，本机提醒会关闭；同步后可手动开启，不会清空队列。</p>
     <p>Windows 使用当前用户的单次计划任务，无需管理员权限。用户须保持系统登录；关机、强停、系统禁用通知、省电策略或延迟超过 5 分钟可能跳过本次提醒。</p>
     <p>其他设备的改期、完成或关闭提醒，下次联网核对后生效。点击通知会在同服务器网页版查看事项，浏览器可能需要登录。</p>
@@ -266,6 +266,7 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
 <section class="section"><h2>投递边界</h2><p>发出前联网核对，离线或状态无法核实时不发“尚未完成”通知。出现本地未同步操作时，本设备提醒会关闭，避免按旧云端状态通知；同步完成后可手动重新开启，不会自动清理队列。</p><p>正常后台可由系统唤醒；关机、系统强停、通知被禁用、省电策略或超过5分钟的延迟可能导致本次提醒跳过。其他端改期、完成或关闭提醒不是远程即时推送，下一次核对后才生效。</p><p v-if="isDesktop()">Windows使用当前用户的单次计划任务唤醒，无需管理员权限或常驻轮询；只有用户保持登录时投递。点击通知使用同服务器网页版查看事项，浏览器可能需要另行登录。</p><p v-if="isAndroid()">Android重启后由系统重新核对并安排；强行停止后需本人重新打开。精确时间由系统授权和节电策略决定。点击通知返回计划舱，不直接修改任务。</p><router-link to="/overview#reminder-settings">站内提醒设置</router-link></section></div></template>
 <style scoped>
 .pc-reminders .page-head{border:0;padding-block:12px 14px}
+.pc-reminders .pc-reminder-page-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px}
 .pc-reminders :is(h1,h2,h3,p){margin:0}
 .pc-reminders h2{font-size:1.125rem}.pc-reminders h3{font-size:.97rem}
 .pc-reminders .btn{min-height:36px;padding-block:6px}
@@ -274,18 +275,21 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
 .pc-reminder-head,.pc-reminder-save,.pc-reminder-actions,.pc-reminder-device-name{display:flex;gap:7px 10px;flex-wrap:wrap;align-items:center}
 .pc-reminder-head,.pc-reminder-save{justify-content:space-between}
 .pc-reminder-head p{margin-top:3px}
-.pc-reminder-status{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border-block:1px solid var(--line)}
-.pc-reminder-status>div{padding:8px 12px;min-width:0}
-.pc-reminder-status>div:first-child{padding-inline-start:0;border-inline-end:1px solid var(--line)}
+.pc-reminder-status{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;padding-block:6px;border-block:1px solid var(--line)}
+.pc-reminder-status>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 7px;min-width:0}
 .pc-reminder-status dt,.pc-reminder-muted,.pc-reminder-limits>p{color:var(--muted);font-size:.875rem;line-height:1.55;overflow-wrap:anywhere}
-.pc-reminder-status dd{margin:2px 0 0;color:var(--ink);font-weight:700}
+.pc-reminder-status dd{margin:0;color:var(--ink);font-weight:700}
 .pc-reminder-form{display:grid;gap:10px;min-width:0}
 .pc-reminder-fields{min-width:0;margin:0;padding:0;border:0}
-.pc-reminder-rules,.pc-reminder-options,.pc-reminder-time-pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.pc-reminder-rule{min-width:0;padding:11px;border:1px solid var(--line);border-radius:7px}
-.pc-reminder-rule,.pc-reminder-options>section{display:flex;flex-direction:column;align-items:stretch;gap:8px}
-.pc-reminder-input{display:grid;grid-template-columns:auto minmax(0,90px);align-items:center;justify-content:start;gap:7px}
-.pc-reminder-input input{width:100%;min-height:36px;border-radius:7px}
+.pc-reminder-options,.pc-reminder-time-pair{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pc-reminder-rules{border-block:1px solid var(--line)}
+.pc-reminder-rule{display:grid;grid-template-columns:minmax(0,180px) minmax(0,250px) minmax(0,1fr);align-items:center;gap:6px 12px;padding:7px 0;min-width:0}
+.pc-reminder-rule+.pc-reminder-rule{border-top:1px solid var(--line)}
+.pc-rule-detail{grid-column:3}
+.pc-reminder-rule h3+.pc-rule-detail{grid-column:2/-1}
+.pc-reminder-options>section{display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.pc-reminder-input,.pc-reminder-rule :deep(.plan-time){display:grid;grid-template-columns:6em minmax(0,1fr);align-items:center;gap:6px}
+.pc-reminder-input input{width:100%;min-width:0;min-height:36px;border-radius:7px}
 .pc-reminder-check{display:flex;width:auto;align-self:flex-start;min-height:32px;gap:7px;align-items:center;color:var(--ink);cursor:pointer}
 .pc-reminders .pc-reminder-check input[type=checkbox]{margin:0;padding:0;flex:0 0 18px;inline-size:18px;block-size:18px;min-block-size:0;accent-color:var(--blue)}
 .pc-reminder-advanced{margin-top:10px;border:1px solid var(--line);border-radius:7px}
@@ -297,9 +301,10 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
 .pc-reminder-devices{list-style:none;margin:0;padding:0}
 .pc-reminder-devices li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding-block:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .pc-reminder-device-name span{color:var(--blue);font-size:.75rem}
-.pc-reminder-limits .btn{text-align:center;text-decoration:none}
+.pc-reminder-in-app{text-align:center;text-decoration:none}
 @media(max-width:1100px){.pc-reminder-options{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:740px){.pc-reminder-rules,.pc-reminder-devices li{grid-template-columns:minmax(0,1fr)}.pc-reminder-devices .btn{justify-self:start}}
-@media(max-width:420px){.pc-reminder-card{padding:12px}.pc-reminder-status>div{padding-inline:7px}.pc-reminder-time-pair{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:1050px){.pc-reminder-rule{grid-template-columns:minmax(0,180px) minmax(0,250px)}.pc-rule-detail{grid-column:1/-1}}
+@media(max-width:640px){.pc-reminder-rule,.pc-reminder-devices li{grid-template-columns:minmax(0,1fr)}.pc-reminder-rule h3+.pc-rule-detail{grid-column:1/-1}.pc-reminder-devices .btn{justify-self:start}}
+@media(max-width:420px){.pc-reminder-card{padding:12px}.pc-reminder-time-pair{grid-template-columns:minmax(0,1fr)}}
 .reminders-page p{line-height:1.8;color:var(--muted)}.device-summary,.device-row{display:flex;justify-content:space-between;align-items:center;gap:20px}.device-row{padding:16px 0;border-bottom:1px solid var(--line)}.reminder-rules{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0}.reminder-rules article{padding:20px;border:1px solid var(--line)}.reminder-rules h2{font-size:1.1rem}.reminder-rules label,.reminder-options label{display:grid;gap:8px;margin:16px 0}.reminder-rules .check,.reminder-options .check{display:flex;align-items:center;gap:10px}.reminder-rules input[type=number]{max-width:140px}.reminder-options{display:grid;grid-template-columns:1fr 1fr;gap:32px}.time-pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:700px){.device-summary,.device-row{align-items:stretch;flex-direction:column}.reminder-rules,.reminder-options{grid-template-columns:minmax(0,1fr)}.device-summary .button-row{display:grid}.page-head .btn{width:100%}}
 </style>
