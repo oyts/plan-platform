@@ -24,7 +24,7 @@ async function fixture(page:Page,{empty=false,emptyLedger=false,failPlans=false,
       const tag={tagId:'sample',tagName:b?'合成写作标签':'合成阅读标签',color:'#2a6d91',taskCount:8,completedCount:5,plannedMinutes:120,actualSeconds:5400};
       return reply({from,to,...tag,tags:[
         {...tag,taskCount:7,actualSeconds:5341},
-        {...tag,tagId:'under-minute',tagName:'不足一分钟',taskCount:1,completedCount:0,plannedMinutes:0,actualSeconds:59},
+        {...tag,tagId:'under-minute',tagName:'不足一分钟的长标签，用于验证窄窗换行后仍能读出两列分钟',taskCount:1,completedCount:0,plannedMinutes:0,actualSeconds:59},
       ]});
     }
     if(failDaily)return reply({message:'逐日读取失败'},503);
@@ -65,8 +65,14 @@ test('PC stats compacts filters, shows minutes and keeps pagination in the daily
  const positions=await filters.locator('.select-trigger,.calendar-trigger').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().y));
  expect(Math.max(...positions)-Math.min(...positions)).toBeLessThanOrEqual(2);
  const tags=page.getByRole('region',{name:'标签投入'}).getByRole('listitem');
- await expect(tags.filter({hasText:'合成阅读标签'})).toContainText('计划 120 分 · 实际 89 分');
- await expect(tags.filter({hasText:'不足一分钟'})).toContainText('计划 0 分 · 实际 0 分');
+ const columns=await tags.evaluateAll(rows=>rows.map(row=>Array.from(row.children,child=>Math.round(child.getBoundingClientRect().x))));
+ expect(columns[0].slice(0,3)).toEqual(columns[1].slice(0,3));
+ expect(columns[0][3]-columns[0][2]).toBeGreaterThan(80);
+ const actualRight=await tags.evaluateAll(rows=>rows.map(row=>Math.round(row.lastElementChild!.getBoundingClientRect().right)));
+ expect(actualRight[0]).toBe(actualRight[1]);
+ await expect(tags.filter({hasText:'合成阅读标签'}).locator(':scope > *')).toHaveText(['合成阅读标签','完成 5 / 7','计划 120 分','实际 89 分']);
+ await expect(tags.filter({hasText:'不足一分钟'}).locator('.pc-tag-planned')).toHaveText('计划 0 分');
+ await expect(tags.filter({hasText:'不足一分钟'}).locator('.pc-tag-actual')).toHaveText('实际 0 分');
  await page.screenshot({path:info.outputPath('stats-desktop.png')});
  await pager.getByRole('button',{name:'下一页'}).click();await expect(pager.getByText('第 2 / 4 页')).toBeVisible();
  expect(f.reads.filter(r=>r.path.endsWith('/stats'))).toHaveLength(1);
@@ -81,6 +87,9 @@ test('PC stats compacts filters, shows minutes and keeps pagination in the daily
  const latest=new URLSearchParams(f.reads.filter(r=>r.path.endsWith('/daily')).at(-1)?.query??'');
  expect([latest.get('from'),latest.get('page'),latest.get('size')]).toEqual(['2026-11-09','0','5']);
  await page.setViewportSize({width:380,height:680});await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ const narrow=await tags.first().evaluate(row=>Array.from(row.children,child=>Math.round(child.getBoundingClientRect().y)));
+ expect(narrow[0]).toBeLessThan(narrow[2]);expect(narrow[2]).toBe(narrow[3]);
+ await expect(tags.filter({hasText:'不足一分钟'}).locator('.plan-tag-pill')).toBeVisible();
  await ledger.getByRole('button',{name:'下一页'}).click({trial:true});
  await page.screenshot({path:info.outputPath('stats-narrow.png')});
 });

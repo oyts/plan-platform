@@ -115,7 +115,8 @@ onUnmounted(()=>{mounted=false;});
           <ul v-if="summary.tags.length" class="pc-tag-stats">
             <li v-for="tag in summary.tags" :key="tag.tagId">
               <PlanTagPill :name="tag.tagName" :color="tag.color"/><span>完成 {{tag.completedCount}} / {{tag.taskCount}}</span>
-              <span class="pc-tag-times">计划 {{tag.plannedMinutes}} 分 <span aria-hidden="true">·</span> <strong>实际 {{Math.floor(tag.actualSeconds/60)}} 分</strong></span>
+              <span class="pc-tag-planned">计划 {{tag.plannedMinutes}} 分</span>
+              <strong class="pc-tag-actual">实际 {{Math.floor(tag.actualSeconds/60)}} 分</strong>
             </li>
           </ul>
           <p v-else class="pc-stats-muted">所选日期没有标签投入。</p>
@@ -206,8 +207,8 @@ onUnmounted(()=>{mounted=false;});
 .pc-completion strong{font-size:1.4rem}
 .pc-completion-count{flex:0 0 100%;color:var(--muted);font-size:.85rem}
 .pc-tag-stats{padding:0;margin:8px 0 0;list-style:none}
-.pc-tag-stats li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1.4fr);align-items:center;gap:5px 10px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.pc-tag-stats li>span:not(:first-child){color:var(--muted);font-size:.875rem}.pc-tag-times strong{color:var(--ink)}
+.pc-tag-stats li{display:grid;grid-template-columns:minmax(0,2fr) repeat(3,minmax(0,1fr));align-items:center;gap:5px 18px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.pc-tag-stats li>span:not(:first-child){color:var(--muted);font-size:.875rem}.pc-tag-actual{justify-self:end;text-align:right;color:var(--ink);font-size:.875rem}
 .pc-daily-stats{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
 .pc-daily-stats :is(td,th){padding:7px 6px;text-align:left;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .pc-daily-stats thead th{color:var(--muted);font-size:.8125rem}.pc-daily-stats td:last-child{font-size:.8125rem;color:var(--muted)}
@@ -218,8 +219,8 @@ onUnmounted(()=>{mounted=false;});
 @media(max-width:760px){
  .pc-stats-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
  .pc-stats-filters>*:first-child{grid-column:1/-1}
- .pc-tag-stats li{grid-template-columns:repeat(2,minmax(0,1fr))}
- .pc-tag-times{grid-column:1/-1}
+ .pc-tag-stats li{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px 12px}
+ .pc-tag-stats li>span:nth-child(2){justify-self:end;text-align:right}
  .pc-duration-comparison{grid-template-columns:minmax(0,1fr)}
  .pc-daily-stats thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  .pc-daily-stats tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px 0;border-top:1px solid var(--line)}
