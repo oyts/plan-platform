@@ -46,6 +46,8 @@ const exportMessage = ref('');
 const busy = ref(false), exporting = ref(false);
 const blank = () => ({ completedSummary: '', unfinishedSummary: '', blockers: '', firstTaskTomorrow: '', energy: null as number | null, note: '' });
 const draft = reactive(blank()), baseline = ref(JSON.stringify(draft));
+const previewEnergy = ref<number | null>(null);
+const displayedEnergy = computed(() => (busy.value ? draft.energy : previewEnergy.value ?? draft.energy) ?? 0);
 const dirty = computed(() => baseline.value !== JSON.stringify(draft));
 const historyRangeValid = computed(() => validPlanDate(historyFrom.value) && validPlanDate(historyTo.value, historyFrom.value, shiftDate(historyFrom.value, 366)));
 let dayRequest = 0, historyRequest = 0, active = true;
@@ -53,10 +55,16 @@ const owner = currentQueueOwner(), scope = serverScope();
 const inContext = () => active && owner === currentQueueOwner() && scope === serverScope();
 
 function resetDraft(reflection: Reflection | null) {
+  clearPreview();
   current.value = reflection;
   Object.assign(draft, reflection ? { completedSummary: reflection.completedSummary, unfinishedSummary: reflection.unfinishedSummary, blockers: reflection.blockers, firstTaskTomorrow: reflection.firstTaskTomorrow, energy: reflection.energy, note: reflection.note } : blank());
   baseline.value = JSON.stringify(draft);
 }
+function clearPreview() { previewEnergy.value = null; }
+function previewStar(event: PointerEvent, value: number) {
+  if (event.pointerType === 'mouse' && !busy.value) previewEnergy.value = value;
+}
+function clearRating() { clearPreview(); draft.energy = null; }
 function mayLeaveDay() {
   return !busy.value && (!desktop.value || !dirty.value || confirm('这天的复盘有未保存的修改。确定放弃吗？'));
 }
@@ -147,7 +155,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
 }
 watch([planId, reviewDate], loadDay);
 watch([planId, historyFrom, historyTo], () => { exportError.value = ''; exportMessage.value = ''; closeExport(false); });
-watch(desktop, () => { page.value = 0; }, { flush: 'sync' });
+watch(desktop, () => { clearPreview(); page.value = 0; }, { flush: 'sync' });
 watch([planId, historyFrom, historyTo, page, size], loadHistory);
 onBeforeRouteLeave(() => !inContext() || mayLeaveDay());
 onMounted(() => { void loadPlans(); window.addEventListener('beforeunload', beforeUnload); });
@@ -179,15 +187,15 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
             <PlanGrowText v-model="draft.blockers" label="阻塞因素" :maxlength="2000" :disabled="busy"/>
             <div class="pc-review-tomorrow">
               <label>明日第一件事<input v-model="draft.firstTaskTomorrow" maxlength="1000" :disabled="busy"/></label>
-              <fieldset class="pc-review-rating" :disabled="busy">
+              <fieldset class="pc-review-rating" :disabled="busy" @keydown="clearPreview" @change="clearPreview">
                 <legend>精力评分</legend>
-                <div class="pc-review-stars">
-                  <label v-for="value in 5" :key="value" :class="{lit:value <= (draft.energy ?? 0)}">
+                <div class="pc-review-stars" @pointerleave="clearPreview" @pointercancel="clearPreview">
+                  <label v-for="value in 5" :key="value" :class="{lit:value <= displayedEnergy, previewed:!busy && value===previewEnergy}" @pointermove="previewStar($event,value)">
                     <input v-model="draft.energy" type="radio" name="pc-review-energy" :value="value" :aria-label="`${value} 星`"/>
                     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1z"/></svg>
                   </label>
                 </div>
-                <div class="pc-review-rating-status"><span>{{ draft.energy === null ? '未评分' : `${draft.energy} / 5` }}</span><button type="button" :aria-disabled="draft.energy===null" @click="draft.energy=null">清除评分</button></div>
+                <div class="pc-review-rating-status"><span>{{ draft.energy === null ? '未评分' : `${draft.energy} / 5` }}</span><button type="button" :aria-disabled="draft.energy===null" @click="clearRating">清除评分</button></div>
               </fieldset>
             </div>
             <PlanGrowText v-model="draft.note" label="补充备注" :maxlength="2000" :disabled="busy"/>
@@ -281,13 +289,15 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
 .pc-review-tomorrow>label>input{width:100%;min-width:0;border:1px solid var(--line-strong);border-radius:7px}
 .pc-review-rating{min-width:0;border:0;padding:0;margin:0}.pc-review-rating legend{padding:0;color:var(--muted);font-size:.8rem;font-weight:650}
 .pc-review-stars{display:flex;gap:2px;margin-top:4px;width:fit-content}
-.pc-review-stars label{display:grid;place-items:center;position:relative;width:29px;height:34px;color:#707b8d;border-radius:5px;cursor:pointer}
+.pc-review-stars label{display:grid;place-items:center;position:relative;width:29px;height:34px;color:#707b8d;border-radius:5px;cursor:pointer;transition:color 100ms ease-out}
 .pc-review-stars label.lit{color:var(--blue)}
 .pc-review-stars label:has(input:focus-visible){outline:2px solid var(--blue);outline-offset:1px}
 .pc-review-stars label:has(input:disabled){cursor:default;opacity:.6}
 .pc-review-stars input{position:absolute;width:100%;height:100%;inset:0;margin:0;opacity:0;cursor:inherit}
-.pc-review-stars svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.5;pointer-events:none}
+.pc-review-stars svg{width:21px;height:21px;fill:transparent;stroke:currentColor;stroke-width:1.5;pointer-events:none;transition:fill 100ms ease-out,transform 100ms ease-out}
 .pc-review-stars .lit svg{fill:currentColor}
+.pc-review-stars .previewed svg{transform:scale(1.12)}
+@media(prefers-reduced-motion:reduce){.pc-review-stars label,.pc-review-stars svg{transition:none}.pc-review-stars .previewed svg{transform:none}}
 @media(forced-colors:active){.pc-review-stars .lit{color:Highlight;forced-color-adjust:none}.pc-review-stars label:has(input:focus-visible){outline-color:CanvasText}}
 .pc-review-rating-status{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.75rem;color:var(--muted)}
 .pc-review-rating-status button{border:0;background:none;color:var(--blue);padding:2px 4px;cursor:pointer}

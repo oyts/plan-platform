@@ -220,3 +220,44 @@ test('daily review keeps the other theme controls and the zero-plan state',async
    await expect(finished(stars)).toHaveValue('阅读记录 1');
  }finally{await stars.close();}
 });
+
+test('daily review previews mouse stars without changing the draft, and keeps reduced motion and touch',async({page,browser},info)=>{
+ const f=await fixture(page);await f.open();
+ const area=editor(page),rating=area.getByRole('group',{name:'精力评分'}),three=rating.getByRole('radio',{name:'3 星'}),five=rating.getByRole('radio',{name:'5 星'}),one=rating.getByRole('radio',{name:'1 星'});
+ await expect(three).toBeChecked();
+ await five.hover();await expect(rating.locator('.lit')).toHaveCount(5);
+ await expect(three).toBeChecked();
+ await expect(area.getByText('有未保存的修改')).toHaveCount(0);
+ expect(f.writes).toHaveLength(0);
+ await page.screenshot({path:info.outputPath('stars-hover.png')});
+ await one.hover();await expect(rating.locator('.lit')).toHaveCount(1);
+ await area.getByRole('heading',{name:'记录当天'}).hover();
+ await expect(rating.locator('.lit')).toHaveCount(3);
+ await expect(three).toBeChecked();
+ await chooseDate(page,'复盘日期',2);
+ await expect(rating.getByText('未评分')).toBeVisible();
+ await expect(rating.locator('.lit')).toHaveCount(0);
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await five.hover();await expect(rating.locator('.lit')).toHaveCount(5);
+ const preview=rating.locator('label.previewed svg');
+ await expect(preview).toHaveCSS('transform','none');
+ await expect(preview).toHaveCSS('transition-duration','0s');
+ await expect(rating.getByRole('radio',{checked:true})).toHaveCount(0);
+ await five.click();
+ await expect(five).toBeChecked();await expect(area.getByText('有未保存的修改')).toBeVisible();
+ await area.getByRole('heading',{name:'记录当天'}).hover();
+ await expect(rating.locator('.lit')).toHaveCount(5);
+ expect(f.writes).toHaveLength(0);
+ await area.getByRole('button',{name:'保存复盘'}).click();
+ await expect(area.getByText('当日复盘已保存。')).toBeVisible();
+ expect(JSON.parse(f.writes[0].body!).energy).toBe(5);
+ const touch=await browser.newContext({baseURL:new URL(page.url()).origin,hasTouch:true,viewport:{width:1280,height:840}});
+ try{
+  const touchPage=await touch.newPage(),fixtureTouch=await fixture(touchPage);await fixtureTouch.open();
+  const touchRating=editor(touchPage).getByRole('group',{name:'精力评分'});
+  await touchRating.getByRole('radio',{name:'2 星'}).tap();
+  await expect(touchRating.getByRole('radio',{name:'2 星'})).toBeChecked();
+  await expect(touchRating.locator('.lit')).toHaveCount(2);
+  await expect(touchRating.locator('.previewed')).toHaveCount(0);
+ }finally{await touch.close();}
+});
