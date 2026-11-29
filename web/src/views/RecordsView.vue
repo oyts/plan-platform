@@ -35,6 +35,9 @@ const sourceNames: Record<string, string> = { TIMER: '计时器', MANUAL: '手�
 const sourceOptions = [{ value: '', label: '全部来源' }, ...Object.entries(sourceNames).map(([value, label]) => ({ value, label }))];
 const sizeOptions = [6, 10, 20, 50, 100].map(value => ({ value: String(value), label: `${value} 条` }));
 const trashTypes: Record<TrashItem['type'], string> = { TASK: '任务', MILESTONE: '里程碑', TEMPLATE: '模板', PLAN: '周期计划', TAG: '标签', MAINLINE: '目标路线', MAINLINE_ITEM: '路线步骤' };
+const trashTypeColors = new Map<TrashItem['type'], string>([
+  ['PLAN', '#3157a6'], ['TASK', '#087e74'], ['MILESTONE', '#9a610b'], ['TEMPLATE', '#7343b3'], ['TAG', '#b34873'],
+]);
 const typeOptions = [{ value: '', label: '全部类型' }, ...(['TASK', 'PLAN', 'MILESTONE', 'TEMPLATE', 'TAG'] as const).map(type => ({ value: type, label: trashTypes[type] }))];
 const trashType = ref(''), trashPage = ref(0), trashSize = 10;
 const visibleTrash = computed(() => trash.value.filter(item => Boolean(props.routeOnly) === ['MAINLINE', 'MAINLINE_ITEM'].includes(item.type)));
@@ -241,7 +244,7 @@ onUnmounted(() => { mounted = false; });
       <ul v-else class="pc-trash-list">
         <li v-for="item in trashRows" :key="`${item.type}-${item.id}`">
           <div class="pc-trash-item">
-            <div class="pc-trash-title"><span class="pc-trash-type">{{ typeLabel(item.type) }}</span><strong>{{ item.title }}</strong></div>
+            <div class="pc-trash-title"><PlanTagPill :name="typeLabel(item.type)" :color="trashTypeColors.get(item.type) ?? '#64748b'"/><strong>{{ item.title }}</strong></div>
             <div class="pc-trash-meta"><span v-if="item.detail">{{ item.detail }}</span><span>删除于 <time :datetime="item.deletedAt">{{ dateTime(item.deletedAt) }}</time></span></div>
           </div>
           <div class="button-row pc-trash-actions" role="group" :aria-label="`处理 ${item.title}`">
@@ -300,7 +303,8 @@ onUnmounted(() => { mounted = false; });
 .pc-trash-list{padding:0;margin:0;list-style:none}.pc-trash-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;padding:9px 0;border-top:1px solid var(--line);align-items:center}
 .pc-trash-item{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .pc-trash-title,.pc-trash-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
-.pc-trash-type{border:1px solid var(--line);background:var(--blue-soft);color:var(--blue);border-radius:5px;padding:2px 6px;font-size:.75rem;white-space:nowrap}
+.pc-trash-title :deep(.plan-tag-pill){box-sizing:border-box;flex:0 0 auto;inline-size:90px;white-space:nowrap}
+.pc-trash-title strong{flex:1 1 130px;min-width:0}
 .pc-trash-meta{font-size:.8rem}.pc-trash-meta time{white-space:nowrap}
 .pc-trash-actions{column-gap:28px;row-gap:8px}
 .pc-trash-pager{justify-content:flex-end}

@@ -13,11 +13,18 @@ const sample = (index:number):TimeEntry => {
   endedAt:'2026-11-29T23:10:10+08:00',seconds:index===0?3605:63,source:['TIMER','MANUAL','LEGACY'][index%3]};
 };
 const trashItem=(type:TrashItem['type'],id:string,title:string):TrashItem=>({id,type,title,detail:'合成详情',deletedAt:'2026-11-27T12:30:00+08:00'});
-async function fixture(page:Page,{theme='simple'}={}){
+async function fixture(page:Page,{theme='simple',mixedTrash=false}={}){
  await page.clock.setFixedTime(new Date('2026-11-29T12:00:00+08:00'));
  const rows=Array.from({length:24},(_,i)=>sample(i));
  let trash=[...Array.from({length:10},(_,i)=>trashItem('TASK',`task-${i}`,`已删任务 ${i+1}`)),
   trashItem('TASK','task-last','仅末页的合成任务'),trashItem('PLAN','plan-bin','暂存计划'),trashItem('MAINLINE','route-bin','暂存路线')];
+ if(mixedTrash)trash=[
+  trashItem('PLAN','typed-plan','合成计划'),trashItem('TASK','typed-task','合成任务'),
+  trashItem('MILESTONE','typed-milestone','合成里程碑'),trashItem('TEMPLATE','typed-template','合成模板'),
+  trashItem('TAG','typed-tag','合成标签'),
+  trashItem('FUTURE_TYPE' as TrashItem['type'],'typed-future','用于验证窄窗能读清完整名称的未知类型合成名称'),
+  trashItem('MAINLINE','route-bin','不属于周期计划的路线'),
+ ];
  const ledgerReads:URLSearchParams[]=[],exports:URLSearchParams[]=[],mutations:Request[]=[],files:{fileName:string;body:string}[]=[];
  const holds=new Map<string,Promise<void>>();
  let replies=0,trashFail=false,timeFail=false,optionsFail=false,exportFail=false,restoreFail=false,purgeFail=false,recordSaved=true;
@@ -223,4 +230,22 @@ test('star theme and the dedicated route records keep the original layout and sc
  await expect(page.getByText('暂存路线')).toBeVisible();
  await expect(page.getByText('暂存计划')).toHaveCount(0);
  expect(f.ledgerReads).toHaveLength(reads);
+});
+
+test('recycle bin displays distinct category pills and a neutral fallback',async({page},info)=>{
+ const f=await fixture(page,{mixedTrash:true});await f.open();await selectPane(page,'回收站');
+ const panel=bin(page),rows=panel.getByRole('listitem'),pills=rows.locator('.plan-tag-pill');
+ const colors=['#3157A6','#087E74','#9A610B','#7343B3','#B34873','#64748B'];
+ await expect(pills).toHaveText(['周期计划','任务','里程碑','模板','标签','其他']);
+ expect(await pills.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).getPropertyValue('--tag-accent').trim()))).toEqual(colors);
+ expect(new Set(await pills.locator('i').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor))).size).toBe(6);
+ await page.screenshot({path:info.outputPath('trash-types-desktop.png')});
+ await page.setViewportSize({width:385,height:680});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(new Set(await pills.evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().width)))).size).toBe(1);
+ expect(new Set(await rows.locator('.pc-trash-title strong').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().x)))).size).toBe(1);
+ await page.screenshot({path:info.outputPath('trash-types-narrow.png')});
+ await pick(panel,'类型','里程碑');await expect(rows).toHaveCount(1);await expect(pills).toHaveText('里程碑');
+ await expect(pills).toHaveCSS('--tag-accent',colors[2]);
+ expect(f.mutations).toHaveLength(0);
 });
