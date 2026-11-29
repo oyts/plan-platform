@@ -1,79 +1,281 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
-import { api, apiMessage } from '@/api/client';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
+import { onBeforeRouteLeave } from 'vue-router';
+import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import type { PageResponse, Plan, Reflection } from '@/types';
-import { downloadFile } from '@/download';
+import { downloadErrorMessage, downloadFile } from '@/download';
+import { isSimplePlanDesktop, validPlanDate } from '@/pcPlanFields';
+import { localDate, shiftDate } from '@/todos';
+import ScheduleSelect from '@/components/ScheduleSelect.vue';
+import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
+import PlanGrowText from '@/components/PlanGrowText.vue';
 
+const desktop = computed(isSimplePlanDesktop);
 const plans = ref<Plan[]>([]);
 const planId = ref('');
-const reviewDate = ref(new Date().toLocaleDateString('sv-SE'));
+const reviewDate = ref('');
+const activePlan = computed(() => plans.value.find(item => item.id === planId.value));
+const planOptions = computed(() => plans.value.map(item => ({ value: item.id, label: item.name })));
 const historyFrom = ref('');
 const historyTo = ref('');
 const history = ref<PageResponse<Reflection> | null>(null);
 const current = ref<Reflection | null>(null);
 const page = ref(0);
-const size = ref(10);
-const error = ref('');
+const compactSize = ref(5), legacySize = ref(10);
+const size = computed({
+  get: () => desktop.value ? compactSize.value : legacySize.value,
+  set: value => { if (desktop.value) compactSize.value = value; else legacySize.value = value; }
+});
+const pageOptions = [5, 10, 20, 50].map(count => ({ value: String(count), label: `${count} 条` }));
+const energyOptions = [{ value: '', label: '未评分' }, ...[1, 2, 3, 4, 5].map(value => ({ value: String(value), label: `${value} / 5` }))];
+const plansError = ref(''), dayError = ref(''), historyError = ref(''), saveError = ref(''), exportError = ref('');
+const plansLoading = ref(false), dayLoading = ref(false), historyLoading = ref(false), dayReady = ref(false);
+const error = computed(() => plansError.value || dayError.value || saveError.value || historyError.value || exportError.value);
 const message = ref('');
-const busy = ref(false);
-const draft = reactive({ completedSummary: '', unfinishedSummary: '', blockers: '', firstTaskTomorrow: '', energy: null as number | null, note: '' });
+const exportMessage = ref('');
+const busy = ref(false), exporting = ref(false);
+const blank = () => ({ completedSummary: '', unfinishedSummary: '', blockers: '', firstTaskTomorrow: '', energy: null as number | null, note: '' });
+const draft = reactive(blank()), baseline = ref(JSON.stringify(draft));
+const dirty = computed(() => baseline.value !== JSON.stringify(draft));
+const historyRangeValid = computed(() => validPlanDate(historyFrom.value) && validPlanDate(historyTo.value, historyFrom.value, shiftDate(historyFrom.value, 366)));
+let dayRequest = 0, historyRequest = 0, active = true;
+const owner = currentQueueOwner(), scope = serverScope();
+const inContext = () => active && owner === currentQueueOwner() && scope === serverScope();
 
 function resetDraft(reflection: Reflection | null) {
   current.value = reflection;
-  Object.assign(draft, reflection ? { completedSummary: reflection.completedSummary, unfinishedSummary: reflection.unfinishedSummary, blockers: reflection.blockers, firstTaskTomorrow: reflection.firstTaskTomorrow, energy: reflection.energy, note: reflection.note } : { completedSummary: '', unfinishedSummary: '', blockers: '', firstTaskTomorrow: '', energy: null, note: '' });
+  Object.assign(draft, reflection ? { completedSummary: reflection.completedSummary, unfinishedSummary: reflection.unfinishedSummary, blockers: reflection.blockers, firstTaskTomorrow: reflection.firstTaskTomorrow, energy: reflection.energy, note: reflection.note } : blank());
+  baseline.value = JSON.stringify(draft);
 }
-function historyStart(plan: Plan) { const end = new Date(`${plan.endDate}T00:00:00`); end.setDate(end.getDate() - 366); const candidate = end.toLocaleDateString('sv-SE'); return candidate > plan.startDate ? candidate : plan.startDate; }
+function mayLeaveDay() {
+  return !busy.value && (!desktop.value || !dirty.value || confirm('这天的复盘有未保存的修改。确定放弃吗？'));
+}
+function selectPlan(id: string) {
+  const plan = plans.value.find(item => item.id === id);
+  if (!plan || id === planId.value || !mayLeaveDay()) return;
+  planId.value = id; reviewDate.value = plan.startDate;
+  historyFrom.value = [plan.startDate, shiftDate(plan.endDate, -366)].sort()[1]; historyTo.value = plan.endDate; page.value = 0;
+}
+function selectHistory(item: Reflection) { selectDate(item.date); }
+function selectDate(date: string) {
+  if (date !== reviewDate.value && activePlan.value && (desktop.value ? validPlanDate(date, activePlan.value.startDate, activePlan.value.endDate) : !date || validPlanDate(date)) && mayLeaveDay()) reviewDate.value = date;
+}
+function setFilter(field: 'from' | 'to', value: string) {
+  if (field === 'from') historyFrom.value = value; else historyTo.value = value;
+  page.value = 0;
+}
+function setSize(value: number) { size.value = value; page.value = 0; }
+function setPage(value: number) {
+  if (!historyLoading.value && !historyError.value && history.value && value >= 0 && value < history.value.totalPages) page.value = value;
+}
 async function loadPlans() {
-  plans.value = (await api.get<Plan[]>('/plans')).data;
-  if (!planId.value && plans.value[0]) { planId.value = plans.value[0].id; reviewDate.value = plans.value[0].startDate; historyFrom.value = historyStart(plans.value[0]); historyTo.value = plans.value[0].endDate; }
+  plansLoading.value = true; plansError.value = '';
+  try {
+    const result = (await api.get<Plan[]>('/plans')).data;
+    if (!inContext()) return;
+    plans.value = result;
+    if (!planId.value && result[0]) selectPlan(result[0].id);
+  } catch (exception) { if (inContext()) plansError.value = apiMessage(exception); }
+  finally { if (inContext()) plansLoading.value = false; }
 }
 async function loadDay() {
-  if (!planId.value || !reviewDate.value) return;
+  const request = ++dayRequest, id = planId.value, date = reviewDate.value;
+  const accepts = () => request === dayRequest && inContext() && id === planId.value && date === reviewDate.value;
+  resetDraft(null); dayReady.value = false; dayError.value = ''; saveError.value = ''; message.value = '';
+  dayLoading.value = !!id && !!date;
+  if (!dayLoading.value) return;
   try {
-    const response = await api.get<PageResponse<Reflection>>(`/plans/${planId.value}/reflections/page`, { params: { from: reviewDate.value, to: reviewDate.value, page: 0, size: 1 } });
-    resetDraft(response.data.content[0] ?? null);
-  } catch (exception) { error.value = apiMessage(exception); }
+    const response = await api.get<PageResponse<Reflection>>(`/plans/${id}/reflections/page`, { params: { from: date, to: date, page: 0, size: 1 } });
+    if (accepts()) { resetDraft(response.data.content[0] ?? null); dayReady.value = true; }
+  } catch (exception) { if (accepts()) dayError.value = apiMessage(exception); }
+  finally { if (accepts()) dayLoading.value = false; }
 }
 async function loadHistory() {
-  if (!planId.value || !historyFrom.value || !historyTo.value) return;
-  try { history.value = (await api.get<PageResponse<Reflection>>(`/plans/${planId.value}/reflections/page`, { params: { from: historyFrom.value, to: historyTo.value, page: page.value, size: size.value } })).data; }
-  catch (exception) { error.value = apiMessage(exception); }
+  const request = ++historyRequest, id = planId.value, from = historyFrom.value, to = historyTo.value, index = page.value, batch = size.value;
+  const accepts = () => request === historyRequest && inContext() && id === planId.value && from === historyFrom.value && to === historyTo.value && index === page.value && batch === size.value;
+  historyError.value = ''; history.value = null;
+  historyLoading.value = !!id && historyRangeValid.value;
+  if (!historyLoading.value) return;
+  try {
+    const value = (await api.get<PageResponse<Reflection>>(`/plans/${id}/reflections/page`, { params: { from, to, page: index, size: batch } })).data;
+    if (accepts()) {
+      if (index && index >= value.totalPages) page.value = Math.max(0, value.totalPages - 1);
+      else history.value = value;
+    }
+  } catch (exception) { if (accepts()) historyError.value = apiMessage(exception); }
+  finally { if (accepts()) historyLoading.value = false; }
 }
 async function save() {
-  if (!planId.value) return;
-  busy.value = true; error.value = ''; message.value = '';
+  if (!planId.value || !dayReady.value || busy.value || !inContext()) return;
+  const id = planId.value, date = reviewDate.value, version = current.value?.version;
+  busy.value = true; saveError.value = ''; message.value = '';
   try {
-    const response = await api.put<Reflection>(`/plans/${planId.value}/reflections/${reviewDate.value}`, { ...draft, version: current.value?.version });
-    resetDraft(response.data); message.value = '当日复盘已保存。'; await loadHistory();
-  } catch (exception) { error.value = apiMessage(exception); }
+    const response = await api.put<Reflection>(`/plans/${id}/reflections/${date}`, { ...draft, version });
+    if (!inContext() || id !== planId.value || date !== reviewDate.value) return;
+    resetDraft(response.data); message.value = '当日复盘已保存。'; void loadHistory();
+  } catch (exception) { if (inContext()) saveError.value = apiMessage(exception); }
   finally { busy.value = false; }
 }
 async function download(format: 'CSV' | 'MARKDOWN') {
-  if (!planId.value) return;
+  if (!planId.value || !historyRangeValid.value || exporting.value || !inContext()) return;
+  const id = planId.value, from = historyFrom.value, to = historyTo.value;
+  const accepts = () => inContext() && id === planId.value && from === historyFrom.value && to === historyTo.value;
+  exporting.value = true; exportError.value = ''; exportMessage.value = '';
   try {
-    const response = await api.get(`/plans/${planId.value}/reflections/export`, { params: { from: historyFrom.value, to: historyTo.value, format }, responseType: 'blob' });
-    await downloadFile(response.data as Blob, `plan-reflections-${historyFrom.value}-${historyTo.value}.${format === 'CSV' ? 'csv' : 'md'}`);
-  } catch (exception) { error.value = apiMessage(exception); }
+    const response = await api.get(`/plans/${id}/reflections/export`, { params: { from, to, format }, responseType: 'blob' });
+    if (!accepts()) return;
+    const saved = await downloadFile(response.data as Blob, `plan-reflections-${from}-${to}.${format === 'CSV' ? 'csv' : 'md'}`);
+    if (accepts()) exportMessage.value = saved ? '已导出复盘。' : '已取消保存文件。';
+  } catch (exception) {
+    const detail = await downloadErrorMessage(exception);
+    if (accepts()) exportError.value = detail ?? apiMessage(exception);
+  } finally { exporting.value = false; }
 }
-function selectHistory(item: Reflection) { reviewDate.value = item.date; }
-function changePlan() { const plan = plans.value.find(item => item.id === planId.value); if (!plan) return; reviewDate.value = plan.startDate; historyFrom.value = historyStart(plan); historyTo.value = plan.endDate; page.value = 0; }
-watch(planId, changePlan);
-watch(reviewDate, loadDay);
+function rereadDay() { if (mayLeaveDay()) void loadDay(); }
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (desktop.value && inContext() && (dirty.value || busy.value)) { event.preventDefault(); event.returnValue = ''; }
+}
+watch([planId, reviewDate], loadDay);
+watch([planId, historyFrom, historyTo], () => { exportError.value = ''; exportMessage.value = ''; });
+watch(desktop, () => { page.value = 0; }, { flush: 'sync' });
 watch([planId, historyFrom, historyTo, page, size], loadHistory);
-onMounted(async () => { try { await loadPlans(); await loadDay(); await loadHistory(); } catch (exception) { error.value = apiMessage(exception); } });
+onBeforeRouteLeave(() => !inContext() || mayLeaveDay());
+onMounted(() => { void loadPlans(); window.addEventListener('beforeunload', beforeUnload); });
+onUnmounted(() => { active = false; window.removeEventListener('beforeunload', beforeUnload); });
 </script>
 
 <template>
-  <div class="page review-page">
+  <div v-if="desktop" class="page review-page pc-review">
+    <header class="page-head"><div><h1>每日复盘</h1><p>记录今天的进展，给明天留一件可以开始的事。</p></div></header>
+    <p v-if="plansLoading" class="pc-review-card pc-review-muted" role="status">正在读取计划…</p>
+    <div v-else-if="plansError" class="pc-review-card pc-review-state"><p class="error-text" role="alert">{{ plansError }}</p><button class="btn" type="button" @click="loadPlans">重新读取计划</button></div>
+    <p v-else-if="!activePlan" class="pc-review-card pc-review-muted">创建周期计划后，可以开始记录每日复盘。</p>
+    <template v-else>
+      <section class="pc-review-card pc-review-controls" aria-label="选择复盘">
+        <ScheduleSelect :model-value="planId" label="计划" :options="planOptions" :disabled="busy" @update:model-value="selectPlan"/>
+        <ScheduleDatePicker :model-value="reviewDate" label="复盘日期" :min="activePlan.startDate" :max="activePlan.endDate" :disabled="busy" required @update:model-value="selectDate"/>
+      </section>
+      <div class="pc-review-layout">
+        <section class="pc-review-card" aria-labelledby="pc-review-day">
+          <header class="pc-review-heading"><h2 id="pc-review-day">记录当天</h2><time :datetime="reviewDate">{{ reviewDate }}</time></header>
+          <p v-if="dayLoading" class="pc-review-muted" role="status">正在读取当天复盘…</p>
+          <div v-else-if="dayError" class="pc-review-state"><p class="error-text" role="alert">{{ dayError }}</p><button class="btn" type="button" @click="rereadDay">重新读取当天</button></div>
+          <form v-else-if="dayReady" class="pc-review-form" @submit.prevent="save">
+            <p v-if="!current" class="pc-review-muted">这一天还没有复盘。</p>
+            <div class="pc-review-two">
+              <PlanGrowText v-model="draft.completedSummary" label="完成了什么" :maxlength="2000" :disabled="busy"/>
+              <PlanGrowText v-model="draft.unfinishedSummary" label="哪些未完成" :maxlength="2000" :disabled="busy"/>
+            </div>
+            <PlanGrowText v-model="draft.blockers" label="阻塞因素" :maxlength="2000" :disabled="busy"/>
+            <div class="pc-review-tomorrow">
+              <label>明日第一件事<input v-model="draft.firstTaskTomorrow" maxlength="1000" :disabled="busy"/></label>
+              <ScheduleSelect :model-value="String(draft.energy ?? '')" label="精力评分" :options="energyOptions" :disabled="busy" @update:model-value="draft.energy=$event?Number($event):null"/>
+            </div>
+            <PlanGrowText v-model="draft.note" label="补充备注" :maxlength="2000" :disabled="busy"/>
+            <div v-if="saveError" class="pc-review-state">
+              <p class="error-text" role="alert">{{ saveError }}</p>
+              <button class="btn" type="button" @click="rereadDay">重新读取当天</button>
+            </div>
+            <footer class="pc-review-save">
+              <span v-if="dirty" class="pc-review-muted">有未保存的修改</span><span v-else-if="message" class="success-text" role="status">{{ message }}</span>
+              <button class="btn primary" type="submit" :disabled="busy">{{ busy ? '正在保存…' : '保存复盘' }}</button>
+            </footer>
+          </form>
+        </section>
+        <section class="pc-review-card" aria-labelledby="pc-review-history">
+          <header class="pc-review-heading"><h2 id="pc-review-history">复盘记录</h2><span v-if="history">{{ history.totalElements }} 条</span></header>
+          <div class="pc-review-two" aria-label="历史日期范围" role="group">
+            <ScheduleDatePicker :model-value="historyFrom" label="历史开始日期" :min="shiftDate(historyTo,-366)" :max="historyTo" required @update:model-value="setFilter('from',$event)"/>
+            <ScheduleDatePicker :model-value="historyTo" label="历史结束日期" :min="historyFrom" :max="shiftDate(historyFrom,366)" required @update:model-value="setFilter('to',$event)"/>
+          </div>
+          <p v-if="historyLoading" class="pc-review-muted" role="status">正在读取复盘记录…</p>
+          <div v-else-if="historyError" class="pc-review-state"><p class="error-text" role="alert">{{ historyError }}</p><button class="btn" type="button" @click="loadHistory">重新读取记录</button></div>
+          <p v-else-if="!historyRangeValid" class="pc-review-muted">请选择有效的历史日期范围（最多 367 天）。</p>
+          <p v-else-if="history && !history.content.length" class="pc-review-muted">所选范围没有已保存的复盘。</p>
+          <ul v-else-if="history" class="pc-review-rows">
+            <li v-for="item in history.content" :key="item.id">
+              <button type="button" class="pc-review-row" :aria-current="item.date===reviewDate?'date':undefined" :disabled="busy" @click="selectHistory(item)">
+                <time :datetime="item.date">{{ item.date }}</time><span class="pc-review-energy">{{ item.energy === null ? '未评分' : `精力 ${item.energy} / 5` }}</span>
+                <span class="pc-review-excerpt">{{ item.completedSummary || '未填写完成记录' }}</span>
+              </button>
+            </li>
+          </ul>
+          <div v-if="historyRangeValid" class="pc-review-pager" role="group" aria-label="复盘记录分页">
+            <ScheduleSelect :model-value="String(size)" label="每页" :options="pageOptions" @update:model-value="setSize(Number($event))"/>
+            <div class="button-row">
+              <span v-if="history && history.totalPages">第 {{ history.page + 1 }} / {{ history.totalPages }} 页</span>
+              <button class="btn" type="button" :disabled="historyLoading || !history || history.page===0" @click="setPage(page-1)">上一页</button>
+              <button class="btn" type="button" :disabled="historyLoading || !history || history.page+1>=history.totalPages" @click="setPage(page+1)">下一页</button>
+            </div>
+          </div>
+          <footer class="pc-review-export">
+            <div class="button-row" role="group" aria-label="导出所选日期范围">
+              <button class="btn" type="button" :disabled="exporting || !historyRangeValid" @click="download('CSV')">导出 CSV</button>
+              <button class="btn" type="button" :disabled="exporting || !historyRangeValid" @click="download('MARKDOWN')">导出 Markdown</button>
+            </div>
+            <p v-if="exporting" class="pc-review-muted" role="status">正在准备导出…</p>
+            <p v-else-if="exportMessage" class="pc-review-muted" role="status">{{ exportMessage }}</p>
+            <p v-if="exportError" class="error-text" role="alert">{{ exportError }}</p>
+          </footer>
+        </section>
+      </div>
+    </template>
+  </div>
+  <div v-else class="page review-page">
     <header class="page-head"><div><p class="eyebrow">REVIEW / DAILY EVIDENCE</p><h1>每日复盘</h1><p>把完成结果、未完成原因和明日第一件事留下来，形成可回看的行动证据。</p></div></header>
     <p v-if="error" class="error-text">{{ error }}</p><p v-if="message" class="success-text">{{ message }}</p>
-    <p v-if="!plans.length" class="empty">创建计划后，可以开始记录每日复盘。</p>
-    <template v-else>
-      <section class="review-controls"><label>计划<select v-model="planId"><option v-for="plan in plans" :key="plan.id" :value="plan.id">{{ plan.name }}</option></select></label><label>复盘日期<input v-model="reviewDate" type="date" /></label></section>
+    <p v-if="!plans.length && !plansLoading && !plansError" class="empty">创建计划后，可以开始记录每日复盘。</p>
+    <template v-if="activePlan">
+      <section class="review-controls"><label>计划<select :value="planId" :disabled="busy" @change="selectPlan(($event.target as HTMLSelectElement).value)"><option v-for="plan in plans" :key="plan.id" :value="plan.id">{{ plan.name }}</option></select></label><label>复盘日期<input :value="reviewDate" :disabled="busy" type="date" @change="selectDate(($event.target as HTMLInputElement).value)" /></label></section>
       <div class="review-layout">
-        <form class="review-form" @submit.prevent="save"><p class="eyebrow">{{ reviewDate }}</p><h2>记录当天</h2><label>完成了什么<textarea v-model="draft.completedSummary" rows="3" placeholder="记录已完成的任务或关键结果。" /></label><label>哪些未完成<textarea v-model="draft.unfinishedSummary" rows="3" placeholder="记录未完成事项及其状态。" /></label><label>阻塞因素<textarea v-model="draft.blockers" rows="3" placeholder="记录需要解决的阻塞或风险。" /></label><label>明日第一件事<input v-model="draft.firstTaskTomorrow" placeholder="填写一个明确、可开始的动作。" /></label><label>精力评分<select v-model="draft.energy"><option :value="null">未评分</option><option :value="1">1 / 5</option><option :value="2">2 / 5</option><option :value="3">3 / 5</option><option :value="4">4 / 5</option><option :value="5">5 / 5</option></select></label><label>补充备注<textarea v-model="draft.note" rows="3" /></label><button class="btn primary" :disabled="busy">{{ busy ? '正在保存…' : '保存复盘' }}</button></form>
-        <section class="review-history"><header><p class="eyebrow">HISTORY / PAGINATED</p><h2>复盘记录</h2><div class="button-row"><button class="btn" @click="download('CSV')">导出 CSV</button><button class="btn" @click="download('MARKDOWN')">导出 Markdown</button></div></header><div class="history-filter"><label>开始<input v-model="historyFrom" type="date" :max="historyTo" /></label><label>结束<input v-model="historyTo" type="date" :min="historyFrom" /></label><label>每页<select v-model.number="size"><option :value="10">10 项</option><option :value="20">20 项</option><option :value="50">50 项</option></select></label></div><button v-for="item in history?.content" :key="item.id" class="review-history-row" type="button" :class="{ active: item.date === reviewDate }" @click="selectHistory(item)"><strong>{{ item.date }}</strong><span>{{ item.completedSummary || '未填写完成记录' }}</span><small>精力 {{ item.energy ?? '—' }}/5</small></button><p v-if="!history?.content.length" class="empty">所选范围没有已保存的复盘。</p><footer class="pagination-bar"><span>第 {{ (history?.page ?? 0) + 1 }} / {{ Math.max(history?.totalPages ?? 0, 1) }} 页</span><div class="button-row"><button class="btn" :disabled="!history || history.page === 0" @click="page--">上一页</button><button class="btn" :disabled="!history || history.page >= history.totalPages - 1" @click="page++">下一页</button></div></footer></section>
+        <form class="review-form" @submit.prevent="save"><p class="eyebrow">{{ reviewDate }}</p><h2>记录当天</h2><label>完成了什么<textarea v-model="draft.completedSummary" rows="3" :disabled="busy||!dayReady" placeholder="记录已完成的任务或关键结果。" /></label><label>哪些未完成<textarea v-model="draft.unfinishedSummary" rows="3" :disabled="busy||!dayReady" placeholder="记录未完成事项及其状态。" /></label><label>阻塞因素<textarea v-model="draft.blockers" rows="3" :disabled="busy||!dayReady" placeholder="记录需要解决的阻塞或风险。" /></label><label>明日第一件事<input v-model="draft.firstTaskTomorrow" :disabled="busy||!dayReady" placeholder="填写一个明确、可开始的动作。" /></label><label>精力评分<select v-model="draft.energy" :disabled="busy||!dayReady"><option :value="null">未评分</option><option :value="1">1 / 5</option><option :value="2">2 / 5</option><option :value="3">3 / 5</option><option :value="4">4 / 5</option><option :value="5">5 / 5</option></select></label><label>补充备注<textarea v-model="draft.note" rows="3" :disabled="busy||!dayReady" /></label><button v-if="dayError" class="btn" type="button" @click="rereadDay">重新读取当天</button><button class="btn primary" :disabled="busy||!dayReady">{{ busy ? '正在保存…' : '保存复盘' }}</button></form>
+        <section class="review-history"><header><p class="eyebrow">HISTORY / PAGINATED</p><h2>复盘记录</h2><div class="button-row"><button class="btn" :disabled="exporting||!historyRangeValid" @click="download('CSV')">导出 CSV</button><button class="btn" :disabled="exporting||!historyRangeValid" @click="download('MARKDOWN')">导出 Markdown</button></div></header><div class="history-filter"><label>开始<input :value="historyFrom" type="date" :max="historyTo" @change="setFilter('from',($event.target as HTMLInputElement).value)" /></label><label>结束<input :value="historyTo" type="date" :min="historyFrom" @change="setFilter('to',($event.target as HTMLInputElement).value)" /></label><label>每页<select :value="size" @change="setSize(Number(($event.target as HTMLSelectElement).value))"><option :value="10">10 项</option><option :value="20">20 项</option><option :value="50">50 项</option></select></label></div><button v-for="item in history?.content" :key="item.id" class="review-history-row" type="button" :class="{ active: item.date === reviewDate }" :disabled="busy" @click="selectHistory(item)"><strong>{{ item.date }}</strong><span>{{ item.completedSummary || '未填写完成记录' }}</span><small>精力 {{ item.energy ?? '—' }}/5</small></button><p v-if="history && !history.content.length" class="empty">所选范围没有已保存的复盘。</p><p v-else-if="!historyRangeValid" class="empty">请选择有效的历史日期范围（最多 367 天）。</p><button v-if="historyError" class="btn" type="button" @click="loadHistory">重新读取记录</button><footer class="pagination-bar"><span>第 {{ (history?.page ?? 0) + 1 }} / {{ Math.max(history?.totalPages ?? 0, 1) }} 页</span><div class="button-row"><button class="btn" :disabled="!history || history.page === 0" @click="setPage(page-1)">上一页</button><button class="btn" :disabled="!history || history.page >= history.totalPages - 1" @click="setPage(page+1)">下一页</button></div></footer></section>
       </div>
     </template>
   </div>
 </template>
+
+<style scoped>
+.pc-review .page-head{border:0;padding-block:12px 14px}
+.pc-review :is(h1,h2){margin:0}
+.pc-review h2{font-size:1.125rem}
+.pc-review-card{min-width:0;padding:14px 16px;margin:0;background:var(--paper);border:1px solid var(--line);border-radius:9px}
+.pc-review-controls,.pc-review-layout,.pc-review-two,.pc-review-tomorrow{display:grid;gap:12px;min-width:0}
+.pc-review-controls{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);margin-bottom:12px;padding-block:9px;max-width:none}
+.pc-review-controls :deep(.schedule-select),.pc-review-controls :deep(.schedule-date-control),.pc-review-pager :deep(.schedule-select){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px}
+.pc-review-controls :deep(.calendar-label),.pc-review-controls :deep(.select-label),.pc-review-pager :deep(.select-label){margin:0;white-space:nowrap}
+.pc-review :deep(.calendar-trigger),.pc-review :deep(.select-trigger),.pc-review .btn,.pc-review-tomorrow input{min-height:36px;padding-block:6px}
+.pc-review :is(input,button):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pc-review-layout{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}
+.pc-review-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pc-review-tomorrow{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:end}
+.pc-review-tomorrow label{display:grid;gap:6px;color:var(--muted);font-size:.8rem;font-weight:650}
+.pc-review-tomorrow input{width:100%;min-width:0;border:1px solid var(--line-strong);border-radius:7px}
+.pc-review-heading,.pc-review-pager,.pc-review-pager .button-row,.pc-review-save,.pc-review-export .button-row,.pc-review-state{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.pc-review-heading{padding-bottom:10px}
+.pc-review-heading :is(time,span),.pc-review-muted,.pc-review-pager span,.pc-review-energy{color:var(--muted);font-size:.875rem}
+.pc-review-heading time,.pc-review-rows time,.pc-review-pager span{font-variant-numeric:tabular-nums}
+.pc-review-form{display:grid;gap:12px}
+.pc-review-muted,.pc-review-state .error-text,.pc-review-save .success-text{margin:0}
+.pc-review-card>p:not(:first-child),.pc-review-card>.pc-review-state{margin-top:12px}
+.pc-review-save,.pc-review-export{border-top:1px solid var(--line);padding-top:10px}
+.pc-review-save .primary{margin-inline-start:auto}
+.pc-review-pager{padding-block:8px}
+.pc-review-pager :deep(.schedule-select){min-width:104px}
+.pc-review-export .button-row{justify-content:flex-start}
+.pc-review-export{margin-top:4px}
+.pc-review-export p{margin:8px 0 0}
+.pc-review-rows{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--line)}
+.pc-review-rows li{border-bottom:1px solid var(--line)}
+.pc-review-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:3px 10px;width:100%;padding:8px 10px;border:0;border-inline-start:3px solid transparent;background:var(--paper);text-align:left;color:var(--ink);cursor:pointer}
+.pc-review-row[aria-current=date]{border-inline-start-color:var(--blue);font-weight:650}
+.pc-review-row:is(:hover,[aria-current=date]){background:var(--blue-soft)}
+.pc-review-row:focus-visible{position:relative;z-index:1}
+.pc-review-energy{white-space:nowrap;text-align:right}
+.pc-review-excerpt{grid-column:1/-1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem}
+@media(max-width:1010px){.pc-review-layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){
+  .pc-review-controls,.pc-review-two,.pc-review-tomorrow{grid-template-columns:minmax(0,1fr)}
+  .pc-review-card{padding:12px}
+}
+</style>
