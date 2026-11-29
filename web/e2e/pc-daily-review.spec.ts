@@ -81,8 +81,12 @@ test('daily review opens from More, aligns the editor and history, and isolates 
  await expect(finished(page)).toHaveValue('阅读记录 1');
  const ledger=history(page);
  await expect(ledger.getByRole('listitem')).toHaveCount(5);
+ await expect(ledger.locator('header').getByRole('group',{name:'复盘记录分页'}).getByText('第 1 / 3 页')).toBeVisible();
  expect((await ledger.boundingBox())!.x).toBeGreaterThan((await editor(page).boundingBox())!.x);
  expect((await ledger.boundingBox())!.y).toBe((await editor(page).boundingBox())!.y);
+ const bottom=await editor(page).getByRole('button',{name:'保存复盘'}).boundingBox();
+ const exportBox=await ledger.getByText('导出',{exact:true}).boundingBox();
+ expect(Math.abs((bottom!.y+bottom!.height)-(exportBox!.y+exportBox!.height))).toBeLessThanOrEqual(2);
  await ledger.getByRole('button',{name:/2026-11-14/}).click();
  await expect(finished(page)).toHaveValue('阅读记录 14');
  await expect(ledger.locator('.pc-review-row[aria-current=date]')).toContainText('2026-11-14');
@@ -101,7 +105,7 @@ test('daily review opens from More, aligns the editor and history, and isolates 
  await expect(ledger.getByRole('button',{name:'下一页'})).toBeDisabled();
  await page.setViewportSize({width:830,height:495});
  await expect.poll(async()=>Math.round((await ledger.boundingBox())!.x)).toBe(Math.round((await editor(page).boundingBox())!.x));
- await expect(ledger.getByRole('button',{name:'导出 CSV'})).toBeEnabled();
+ await expect(ledger.getByText('导出',{exact:true})).toHaveAttribute('aria-disabled','false');
  await page.setViewportSize({width:390,height:680});await page.evaluate(()=>scrollTo(0,0));
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:info.outputPath('daily-review-narrow.png')});
@@ -135,7 +139,11 @@ test('daily review protects unsaved input and versions during racing reads and s
  await page.getByRole('textbox',{name:'哪些未完成'}).fill('待办仍在');
  await page.getByRole('textbox',{name:'阻塞因素'}).fill('合成阻塞');
  await page.getByRole('textbox',{name:'明日第一件事'}).fill('整理要点');
- await pick(page,'精力评分','5 / 5');
+ const rating=editor(page).getByRole('group',{name:'精力评分'});
+ const three=rating.getByRole('radio',{name:'3 星'}),five=rating.getByRole('radio',{name:'5 星'});
+ await expect(three).toBeChecked();await expect(rating.locator('.lit')).toHaveCount(3);
+ await three.focus();await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
+ await expect(five).toBeChecked();await expect(rating.locator('.lit')).toHaveCount(5);
  await page.getByRole('textbox',{name:'补充备注'}).fill('合成备注');
  const request={completedSummary:text,unfinishedSummary:'待办仍在',blockers:'合成阻塞',firstTaskTomorrow:'整理要点',energy:5,note:'合成备注',version:4};
  f.errors({save:true});await page.getByRole('button',{name:'保存复盘'}).click();
@@ -158,6 +166,13 @@ test('daily review protects unsaved input and versions during racing reads and s
  expect(JSON.parse(f.writes[1].body!)).toEqual(request);
  await f.open();
  await expect(finished(page)).toHaveValue(text);
+ await expect(five).toBeChecked();
+ await rating.getByRole('button',{name:'清除评分'}).click();
+ await expect(rating.getByText('未评分')).toBeVisible();await expect(rating.locator('.lit')).toHaveCount(0);
+ await page.getByRole('button',{name:'保存复盘'}).click();
+ await expect(editor(page).getByText('当日复盘已保存。')).toBeVisible();
+ expect(JSON.parse(f.writes[2].body!)).toMatchObject({energy:null,version:5});
+ await f.open();await expect(rating.getByRole('radio',{checked:true})).toHaveCount(0);
 });
 
 test('daily review distinguishes plans, day and history failures and exports the selected range',async({page})=>{
@@ -177,14 +192,17 @@ test('daily review distinguishes plans, day and history failures and exports the
  await expect(editor(page).getByText('这一天还没有复盘。')).toBeVisible();
  await expect(finished(page)).toHaveValue('');
  await chooseDate(page,'历史开始日期',5);
- await page.getByRole('button',{name:'导出 CSV'}).click();
+ const trigger=history(page).getByText('导出',{exact:true}),csv=history(page).getByRole('button',{name:'导出 CSV'});
+ await trigger.focus();await page.keyboard.press('Enter');await page.keyboard.press('Tab');await expect(csv).toBeFocused();
+ await page.keyboard.press('Escape');await expect(csv).toBeHidden();await expect(trigger).toBeFocused();
+ await page.keyboard.press('Enter');await page.keyboard.press('Tab');await page.keyboard.press('Enter');
  await expect(history(page).getByRole('status')).toHaveText('已导出复盘。');
  expect(f.files[0]).toEqual({fileName:'plan-reflections-2026-11-05-2026-11-30.csv',body:'\ufeff日期,完成\n2026-11-01,合成记录'});
- f.fileSaves(false);await page.getByRole('button',{name:'导出 Markdown'}).click();
+ f.fileSaves(false);await trigger.click();await page.getByRole('button',{name:'导出 Markdown'}).click();
  await expect(history(page).getByRole('status')).toHaveText('已取消保存文件。');
  expect(f.files[1]).toEqual({fileName:'plan-reflections-2026-11-05-2026-11-30.md',body:'\ufeff# 合成复盘'});
  expect(f.exports.map(r=>new URLSearchParams(r.query??'').get('format'))).toEqual(['CSV','MARKDOWN']);
- f.errors({export:true});await page.getByRole('button',{name:'导出 CSV'}).click();
+ f.errors({export:true});await trigger.click();await csv.click();
  await expect(history(page).getByRole('alert')).toHaveText('导出暂不可用');
 });
 

@@ -27,7 +27,17 @@ const size = computed({
   set: value => { if (desktop.value) compactSize.value = value; else legacySize.value = value; }
 });
 const pageOptions = [5, 10, 20, 50].map(count => ({ value: String(count), label: `${count} 条` }));
-const energyOptions = [{ value: '', label: '未评分' }, ...[1, 2, 3, 4, 5].map(value => ({ value: String(value), label: `${value} / 5` }))];
+const exportOptions = ref<HTMLDetailsElement>();
+function closeExport(restoreFocus: boolean) {
+  const details = exportOptions.value;
+  if (!details?.open) return;
+  details.open = false;
+  if (restoreFocus) details.querySelector('summary')?.focus();
+}
+function chooseExport(format: 'CSV' | 'MARKDOWN') { closeExport(true); void download(format); }
+function exportFocusOut(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && !exportOptions.value?.contains(event.relatedTarget)) closeExport(false);
+}
 const plansError = ref(''), dayError = ref(''), historyError = ref(''), saveError = ref(''), exportError = ref('');
 const plansLoading = ref(false), dayLoading = ref(false), historyLoading = ref(false), dayReady = ref(false);
 const error = computed(() => plansError.value || dayError.value || saveError.value || historyError.value || exportError.value);
@@ -136,7 +146,7 @@ function beforeUnload(event: BeforeUnloadEvent) {
   if (desktop.value && inContext() && (dirty.value || busy.value)) { event.preventDefault(); event.returnValue = ''; }
 }
 watch([planId, reviewDate], loadDay);
-watch([planId, historyFrom, historyTo], () => { exportError.value = ''; exportMessage.value = ''; });
+watch([planId, historyFrom, historyTo], () => { exportError.value = ''; exportMessage.value = ''; closeExport(false); });
 watch(desktop, () => { page.value = 0; }, { flush: 'sync' });
 watch([planId, historyFrom, historyTo, page, size], loadHistory);
 onBeforeRouteLeave(() => !inContext() || mayLeaveDay());
@@ -169,7 +179,16 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
             <PlanGrowText v-model="draft.blockers" label="阻塞因素" :maxlength="2000" :disabled="busy"/>
             <div class="pc-review-tomorrow">
               <label>明日第一件事<input v-model="draft.firstTaskTomorrow" maxlength="1000" :disabled="busy"/></label>
-              <ScheduleSelect :model-value="String(draft.energy ?? '')" label="精力评分" :options="energyOptions" :disabled="busy" @update:model-value="draft.energy=$event?Number($event):null"/>
+              <fieldset class="pc-review-rating" :disabled="busy">
+                <legend>精力评分</legend>
+                <div class="pc-review-stars">
+                  <label v-for="value in 5" :key="value" :class="{lit:value <= (draft.energy ?? 0)}">
+                    <input v-model="draft.energy" type="radio" name="pc-review-energy" :value="value" :aria-label="`${value} 星`"/>
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2 1.2-6.8-5-4.9 6.9-1z"/></svg>
+                  </label>
+                </div>
+                <div class="pc-review-rating-status"><span>{{ draft.energy === null ? '未评分' : `${draft.energy} / 5` }}</span><button type="button" :aria-disabled="draft.energy===null" @click="draft.energy=null">清除评分</button></div>
+              </fieldset>
             </div>
             <PlanGrowText v-model="draft.note" label="补充备注" :maxlength="2000" :disabled="busy"/>
             <div v-if="saveError" class="pc-review-state">
@@ -183,7 +202,17 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
           </form>
         </section>
         <section class="pc-review-card" aria-labelledby="pc-review-history">
-          <header class="pc-review-heading"><h2 id="pc-review-history">复盘记录</h2><span v-if="history">{{ history.totalElements }} 条</span></header>
+          <header class="pc-review-heading pc-review-history-head">
+            <div><h2 id="pc-review-history">复盘记录</h2><span v-if="history">{{ history.totalElements }} 条</span></div>
+            <div v-if="historyRangeValid" class="pc-review-pager" role="group" aria-label="复盘记录分页">
+              <ScheduleSelect :model-value="String(size)" label="每页" :options="pageOptions" @update:model-value="setSize(Number($event))"/>
+              <div class="button-row">
+                <span v-if="history && history.totalPages">第 {{ history.page + 1 }} / {{ history.totalPages }} 页</span>
+                <button class="btn" type="button" :disabled="historyLoading || !history || history.page===0" @click="setPage(page-1)">上一页</button>
+                <button class="btn" type="button" :disabled="historyLoading || !history || history.page+1>=history.totalPages" @click="setPage(page+1)">下一页</button>
+              </div>
+            </div>
+          </header>
           <div class="pc-review-two" aria-label="历史日期范围" role="group">
             <ScheduleDatePicker :model-value="historyFrom" label="历史开始日期" :min="shiftDate(historyTo,-366)" :max="historyTo" required @update:model-value="setFilter('from',$event)"/>
             <ScheduleDatePicker :model-value="historyTo" label="历史结束日期" :min="historyFrom" :max="shiftDate(historyFrom,366)" required @update:model-value="setFilter('to',$event)"/>
@@ -200,22 +229,20 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
               </button>
             </li>
           </ul>
-          <div v-if="historyRangeValid" class="pc-review-pager" role="group" aria-label="复盘记录分页">
-            <ScheduleSelect :model-value="String(size)" label="每页" :options="pageOptions" @update:model-value="setSize(Number($event))"/>
-            <div class="button-row">
-              <span v-if="history && history.totalPages">第 {{ history.page + 1 }} / {{ history.totalPages }} 页</span>
-              <button class="btn" type="button" :disabled="historyLoading || !history || history.page===0" @click="setPage(page-1)">上一页</button>
-              <button class="btn" type="button" :disabled="historyLoading || !history || history.page+1>=history.totalPages" @click="setPage(page+1)">下一页</button>
-            </div>
-          </div>
           <footer class="pc-review-export">
-            <div class="button-row" role="group" aria-label="导出所选日期范围">
-              <button class="btn" type="button" :disabled="exporting || !historyRangeValid" @click="download('CSV')">导出 CSV</button>
-              <button class="btn" type="button" :disabled="exporting || !historyRangeValid" @click="download('MARKDOWN')">导出 Markdown</button>
-            </div>
             <p v-if="exporting" class="pc-review-muted" role="status">正在准备导出…</p>
             <p v-else-if="exportMessage" class="pc-review-muted" role="status">{{ exportMessage }}</p>
             <p v-if="exportError" class="error-text" role="alert">{{ exportError }}</p>
+            <details ref="exportOptions" class="pc-review-export-picker" @keydown.esc.stop="closeExport(true)"
+              @focusout="exportFocusOut">
+              <summary class="btn" :aria-disabled="exporting || !historyRangeValid" @click="(exporting || !historyRangeValid) && $event.preventDefault()">
+                导出<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+              </summary>
+              <div class="pc-review-export-options" role="group" aria-label="导出所选日期范围">
+                <button class="btn" type="button" :disabled="exporting || !historyRangeValid" @click="chooseExport('CSV')">导出 CSV</button>
+                <button class="btn" type="button" :disabled="exporting || !historyRangeValid" @click="chooseExport('MARKDOWN')">导出 Markdown</button>
+              </div>
+            </details>
           </footer>
         </section>
       </div>
@@ -246,28 +273,49 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
 .pc-review-controls :deep(.calendar-label),.pc-review-controls :deep(.select-label),.pc-review-pager :deep(.select-label){margin:0;white-space:nowrap}
 .pc-review :deep(.calendar-trigger),.pc-review :deep(.select-trigger),.pc-review .btn,.pc-review-tomorrow input{min-height:36px;padding-block:6px}
 .pc-review :is(input,button):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-.pc-review-layout{grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}
+.pc-review-layout{grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);align-items:stretch}
+.pc-review-layout>.pc-review-card{display:flex;flex-direction:column}
 .pc-review-two{grid-template-columns:repeat(2,minmax(0,1fr))}
-.pc-review-tomorrow{grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:end}
-.pc-review-tomorrow label{display:grid;gap:6px;color:var(--muted);font-size:.8rem;font-weight:650}
-.pc-review-tomorrow input{width:100%;min-width:0;border:1px solid var(--line-strong);border-radius:7px}
-.pc-review-heading,.pc-review-pager,.pc-review-pager .button-row,.pc-review-save,.pc-review-export .button-row,.pc-review-state{display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.pc-review-tomorrow{grid-template-columns:minmax(0,1fr) auto;align-items:start}
+.pc-review-tomorrow>label{display:grid;gap:6px;color:var(--muted);font-size:.8rem;font-weight:650}
+.pc-review-tomorrow>label>input{width:100%;min-width:0;border:1px solid var(--line-strong);border-radius:7px}
+.pc-review-rating{min-width:0;border:0;padding:0;margin:0}.pc-review-rating legend{padding:0;color:var(--muted);font-size:.8rem;font-weight:650}
+.pc-review-stars{display:flex;gap:2px;margin-top:4px;width:fit-content}
+.pc-review-stars label{display:grid;place-items:center;position:relative;width:29px;height:34px;color:#707b8d;border-radius:5px;cursor:pointer}
+.pc-review-stars label.lit{color:var(--blue)}
+.pc-review-stars label:has(input:focus-visible){outline:2px solid var(--blue);outline-offset:1px}
+.pc-review-stars label:has(input:disabled){cursor:default;opacity:.6}
+.pc-review-stars input{position:absolute;width:100%;height:100%;inset:0;margin:0;opacity:0;cursor:inherit}
+.pc-review-stars svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.5;pointer-events:none}
+.pc-review-stars .lit svg{fill:currentColor}
+@media(forced-colors:active){.pc-review-stars .lit{color:Highlight;forced-color-adjust:none}.pc-review-stars label:has(input:focus-visible){outline-color:CanvasText}}
+.pc-review-rating-status{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.75rem;color:var(--muted)}
+.pc-review-rating-status button{border:0;background:none;color:var(--blue);padding:2px 4px;cursor:pointer}
+.pc-review-rating-status button[aria-disabled=true]{color:var(--muted);cursor:default}
+.pc-review-heading,.pc-review-pager,.pc-review-pager .button-row,.pc-review-save,.pc-review-export,.pc-review-state{display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .pc-review-heading{padding-bottom:10px}
+.pc-review-history-head>div:first-child{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
 .pc-review-heading :is(time,span),.pc-review-muted,.pc-review-pager span,.pc-review-energy{color:var(--muted);font-size:.875rem}
 .pc-review-heading time,.pc-review-rows time,.pc-review-pager span{font-variant-numeric:tabular-nums}
-.pc-review-form{display:grid;gap:12px}
+.pc-review-form{display:flex;flex-direction:column;gap:12px;flex:1}
 .pc-review-muted,.pc-review-state .error-text,.pc-review-save .success-text{margin:0}
 .pc-review-card>p:not(:first-child),.pc-review-card>.pc-review-state{margin-top:12px}
-.pc-review-save,.pc-review-export{border-top:1px solid var(--line);padding-top:10px}
+.pc-review-save,.pc-review-export{border-top:1px solid var(--line);padding-top:10px;margin-top:auto}
 .pc-review-save .primary{margin-inline-start:auto}
-.pc-review-pager{padding-block:8px}
-.pc-review-pager :deep(.schedule-select){min-width:104px}
-.pc-review-export .button-row{justify-content:flex-start}
-.pc-review-export{margin-top:4px}
-.pc-review-export p{margin:8px 0 0}
-.pc-review-rows{list-style:none;margin:12px 0 0;padding:0;border-top:1px solid var(--line)}
+.pc-review-pager :deep(.schedule-select){min-width:92px}
+.pc-review-pager .btn{padding-inline:8px}
+.pc-review-export-picker{margin-inline-start:auto;position:relative}
+.pc-review-export-picker summary{display:flex;align-items:center;gap:6px;cursor:pointer;list-style:none}
+.pc-review-export-picker summary::-webkit-details-marker{display:none}
+.pc-review-export-picker summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pc-review-export-picker summary[aria-disabled=true]{opacity:.6;cursor:default}
+.pc-review-export-options{position:absolute;z-index:2;inset-inline-end:0;bottom:calc(100% + 6px);display:grid;gap:4px;padding:5px;white-space:nowrap;background:var(--paper);border:1px solid var(--line-strong);border-radius:8px}
+.pc-review-export p{margin:0}
+.pc-review-layout>.pc-review-card:last-child{gap:10px}
+.pc-review-history-head{padding-bottom:0}
+.pc-review-rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .pc-review-rows li{border-bottom:1px solid var(--line)}
-.pc-review-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:3px 10px;width:100%;padding:8px 10px;border:0;border-inline-start:3px solid transparent;background:var(--paper);text-align:left;color:var(--ink);cursor:pointer}
+.pc-review-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 10px;width:100%;padding:6px 10px;border:0;border-inline-start:3px solid transparent;background:var(--paper);text-align:left;color:var(--ink);cursor:pointer}
 .pc-review-row[aria-current=date]{border-inline-start-color:var(--blue);font-weight:650}
 .pc-review-row:is(:hover,[aria-current=date]){background:var(--blue-soft)}
 .pc-review-row:focus-visible{position:relative;z-index:1}
