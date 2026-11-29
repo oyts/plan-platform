@@ -12,15 +12,19 @@ const planId = ref('');
 const from = ref('');
 const to = ref('');
 const page = ref(0);
-const size = ref(14);
+const desktop=computed(isSimplePlanDesktop);
+const compactSize=ref(7),legacySize=ref(14);
+const size=computed({
+  get:()=>desktop.value?compactSize.value:legacySize.value,
+  set:(value:number)=>{if(desktop.value)compactSize.value=value;else legacySize.value=value;},
+});
 const summary = ref<Stats | null>(null);
 const ledger = ref<PageResponse<DailyStat> | null>(null);
 const plansError=ref(''),summaryError=ref(''),ledgerError=ref('');
 const plansLoading=ref(true),summaryLoading=ref(false),ledgerLoading=ref(false);
 const error=computed(()=>plansError.value||summaryError.value||ledgerError.value);
 const loading=computed(()=>plansLoading.value||summaryLoading.value||ledgerLoading.value);
-const desktop=computed(isSimplePlanDesktop);
-const sizes=[{value:'7',label:'7 天'},{value:'14',label:'14 天'},{value:'28',label:'28 天'}];
+const sizes=[{value:'5',label:'5 天'},{value:'7',label:'7 天'},{value:'14',label:'14 天'}];
 const planOptions=computed(()=>plans.value.map(({id,name})=>({value:id,label:name})));
 const owner=currentQueueOwner(),scope=serverScope();
 let mounted=true,plansRun=0,summaryRun=0,ledgerRun=0;
@@ -102,7 +106,7 @@ onUnmounted(()=>{mounted=false;});
                 <div><span>实际投入</span><strong>{{duration(summary.actualSeconds)}}</strong><div class="pc-stats-bar" aria-hidden="true"><i :style="{width:comparable(summary.actualSeconds)+'%'}"/></div></div>
                 <div><span>计划时长</span><strong>{{duration(summary.plannedMinutes*60)}}</strong><div class="pc-stats-bar pc-stats-planned" aria-hidden="true"><i :style="{width:comparable(summary.plannedMinutes*60)+'%'}"/></div></div>
               </div>
-              <div class="pc-completion"><span>完成率</span><strong>{{completion}}%</strong><span>已完成 {{summary.completedCount}} / {{summary.taskCount}} 项</span></div>
+              <div class="pc-completion"><span>完成率</span><strong>{{completion}}%</strong><span class="pc-completion-count">已完成 {{summary.completedCount}} / {{summary.taskCount}} 项</span></div>
             </div>
           </template>
         </section>
@@ -110,13 +114,24 @@ onUnmounted(()=>{mounted=false;});
           <header class="pc-stats-title"><h2 id="pc-stats-tags">标签投入</h2><span>{{summary.tags.length}} 个</span></header>
           <ul v-if="summary.tags.length" class="pc-tag-stats">
             <li v-for="tag in summary.tags" :key="tag.tagId">
-              <PlanTagPill :name="tag.tagName" :color="tag.color"/><span>完成 {{tag.completedCount}} / {{tag.taskCount}}</span><span>计划 {{tag.plannedMinutes}} 分</span><strong>实际 {{duration(tag.actualSeconds)}}</strong>
+              <PlanTagPill :name="tag.tagName" :color="tag.color"/><span>完成 {{tag.completedCount}} / {{tag.taskCount}}</span>
+              <span class="pc-tag-times">计划 {{tag.plannedMinutes}} 分 <span aria-hidden="true">·</span> <strong>实际 {{Math.floor(tag.actualSeconds/60)}} 分</strong></span>
             </li>
           </ul>
           <p v-else class="pc-stats-muted">所选日期没有标签投入。</p>
         </section>
         <section class="pc-stats-card" aria-labelledby="pc-stats-ledger">
-          <header class="pc-stats-title"><h2 id="pc-stats-ledger">逐日明细</h2><span v-if="ledger">{{ledger.totalElements}} 天</span></header>
+          <header class="pc-stats-title pc-ledger-head">
+            <div class="pc-ledger-title"><h2 id="pc-stats-ledger">逐日明细</h2><span v-if="ledger">{{ledger.totalElements}} 天</span></div>
+            <div class="pc-ledger-pager" role="group" aria-label="逐日分页">
+              <ScheduleSelect :model-value="String(size)" label="每页天数" :options="sizes" @update:model-value="size=Number($event)"/>
+              <div class="button-row">
+                <span v-if="ledger&&ledger.totalPages>0" aria-live="polite">第 {{ledger.page+1}} / {{ledger.totalPages}} 页</span>
+                <button class="btn" type="button" :disabled="!ledger||ledger.page===0" @click="setPage(page-1)">上一页</button>
+                <button class="btn" type="button" :disabled="!ledger||ledger.page+1>=ledger.totalPages" @click="setPage(page+1)">下一页</button>
+              </div>
+            </div>
+          </header>
           <p v-if="ledgerLoading" role="status">正在读取逐日明细…</p>
           <div v-else-if="ledgerError"><p role="alert" class="error-text">{{ledgerError}}</p><button class="btn" type="button" @click="loadLedger">重新读取逐日明细</button></div>
           <template v-else-if="ledger">
@@ -132,10 +147,6 @@ onUnmounted(()=>{mounted=false;});
             </table>
             <p v-else class="pc-stats-muted">所选日期没有逐日明细。</p>
           </template>
-          <footer class="pc-stats-footer">
-            <ScheduleSelect :model-value="String(size)" label="每页天数" :options="sizes" @update:model-value="size=Number($event)"/>
-            <div v-if="ledger&&ledger.totalPages>0" class="button-row"><span>第 {{ledger.page+1}} / {{ledger.totalPages}} 页</span><button class="btn" type="button" :disabled="ledger.page===0" @click="setPage(ledger.page-1)">上一页</button><button class="btn" type="button" :disabled="ledger.page+1>=ledger.totalPages" @click="setPage(ledger.page+1)">下一页</button></div>
-          </footer>
         </section>
       </template>
     </template>
@@ -174,36 +185,49 @@ onUnmounted(()=>{mounted=false;});
 <style scoped>
 .pc-stats .page-head{border:0;padding-block:12px 14px}.pc-stats :is(h1,h2){margin:0}.pc-stats h2{font-size:1.125rem}
 .pc-stats-card{min-width:0;margin:0 0 12px;padding:13px 16px;background:var(--paper);border:1px solid var(--line);border-radius:9px}
-.pc-stats-filters{display:grid;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr));align-items:end;gap:9px}
-.pc-stats-title,.pc-stats-footer{display:flex;justify-content:space-between;align-items:end;gap:8px;flex-wrap:wrap}
+.pc-stats-filters{display:grid;grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr));align-items:center;gap:10px;padding-block:8px}
+.pc-stats-filters :deep(.schedule-select),.pc-stats-filters :deep(.schedule-date-control),.pc-ledger-pager :deep(.schedule-select){
+ display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px
+}
+.pc-stats-filters :deep(.select-label),.pc-stats-filters :deep(.calendar-label),.pc-ledger-pager :deep(.select-label){margin:0;white-space:nowrap}
+.pc-stats-filters :deep(.select-trigger),.pc-stats-filters :deep(.calendar-trigger),.pc-ledger-pager :deep(.select-trigger),.pc-ledger-pager .btn{min-height:36px;padding-block:5px}
+.pc-stats-title{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .pc-stats-title span,.pc-stats-muted{color:var(--muted)}.pc-stats-muted{margin:8px 0 0}
-.pc-stats-overview{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;margin-top:8px;font-variant-numeric:tabular-nums}
-.pc-duration-comparison{display:grid;gap:8px}
+.pc-stats-card:has(.pc-stats-overview){padding-block:10px}
+.pc-stats-overview{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1fr);gap:14px;margin-top:6px;font-variant-numeric:tabular-nums}
+.pc-duration-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:6px 13px}
 .pc-duration-comparison>div{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:4px 8px}
 .pc-duration-comparison strong,.pc-completion strong{color:var(--blue);white-space:nowrap}
 .pc-duration-comparison strong{font-size:1.175rem}
 .pc-stats-bar{grid-column:1/-1;height:5px;background:var(--blue-soft);border-radius:2px}
 .pc-stats-bar i{display:block;height:100%;background:var(--blue);border-radius:inherit}
 .pc-stats-planned i{background:var(--line-strong)}
-.pc-completion{min-width:0;padding-inline-start:12px;border-inline-start:1px solid var(--line);display:grid;gap:3px;align-content:center}
+.pc-completion{min-width:0;padding-inline-start:12px;border-inline-start:1px solid var(--line);display:flex;gap:2px 8px;flex-wrap:wrap;align-items:baseline;align-content:center}
 .pc-completion strong{font-size:1.4rem}
-.pc-completion span:last-child{color:var(--muted);font-size:.85rem}
+.pc-completion-count{flex:0 0 100%;color:var(--muted);font-size:.85rem}
 .pc-tag-stats{padding:0;margin:8px 0 0;list-style:none}
-.pc-tag-stats li{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(3,minmax(0,1fr));align-items:center;gap:5px 10px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.pc-tag-stats li>strong{font-size:.875rem}.pc-tag-stats li>span:not(:first-child){color:var(--muted);font-size:.875rem}
+.pc-tag-stats li{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,.8fr) minmax(0,1.4fr);align-items:center;gap:5px 10px;padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.pc-tag-stats li>span:not(:first-child){color:var(--muted);font-size:.875rem}.pc-tag-times strong{color:var(--ink)}
 .pc-daily-stats{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums}
 .pc-daily-stats :is(td,th){padding:7px 6px;text-align:left;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .pc-daily-stats thead th{color:var(--muted);font-size:.8125rem}.pc-daily-stats td:last-child{font-size:.8125rem;color:var(--muted)}
 .pc-daily-stats time,.pc-daily-states span{white-space:nowrap}.pc-cell-label{display:none}
-.pc-stats-footer{margin-top:9px}.pc-stats-footer .button-row{flex-wrap:wrap}.pc-stats-footer .schedule-select{min-width:92px}
+.pc-ledger-title,.pc-ledger-pager,.pc-ledger-pager .button-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px}
+.pc-ledger-pager .schedule-select{min-width:124px}
+.pc-ledger-pager>.button-row{font-size:.875rem}
 @media(max-width:760px){
  .pc-stats-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
  .pc-stats-filters>*:first-child{grid-column:1/-1}
  .pc-tag-stats li{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pc-tag-times{grid-column:1/-1}
+ .pc-duration-comparison{grid-template-columns:minmax(0,1fr)}
  .pc-daily-stats thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  .pc-daily-stats tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:6px 0;border-top:1px solid var(--line)}
  .pc-daily-stats :is(td,th){border:0;padding:3px 4px}.pc-daily-stats tbody th,.pc-daily-states{grid-column:1/-1}
  .pc-cell-label{display:block;font-size:.7rem;color:var(--muted)}
+}
+@media(max-width:470px){
+ .pc-stats-filters :deep(.schedule-select),.pc-stats-filters :deep(.schedule-date-control){grid-template-columns:minmax(0,1fr);gap:3px}
 }
 @media(max-width:390px){.pc-stats-overview{grid-template-columns:minmax(0,1fr)}.pc-completion{padding:8px 0 0;border-inline-start:0;border-top:1px solid var(--line)}}
 </style>
