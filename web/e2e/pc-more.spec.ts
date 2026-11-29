@@ -21,16 +21,14 @@ async function fixture(page:Page,{role='USER',required=false,theme='simple'}={})
  await expect(trigger).toBeVisible();
  return {trigger,menu,open:async()=>{await trigger.click();await expect(menu).toBeVisible();}};
 }
-const summary=(page:Page,name:string)=>page.locator('.pc-more-menu summary').filter({hasText:name});
-test('PC more tiers preserve every entitled link and close with keyboard, backdrop and route navigation',async({page},info)=>{
+test('PC more restores the standard menu and keeps keyboard, backdrop and route navigation',async({page},info)=>{
  const f=await fixture(page);await f.open();
- const areas=f.menu.locator('.pc-more-menu h3:visible');
- await expect(areas).toHaveText(['当前工作区','常用工具']);
+ await expect(f.menu.locator('h3')).toHaveText(['当前工作区','规划与回顾','数据与连接','帮助与账号']);
+ await expect(f.menu.locator('.pc-more-menu, .pc-more-details, summary')).toHaveCount(0);
  const current=f.menu.getByRole('navigation',{name:'当前工作区'});
  expect(await current.getByRole('link').evaluateAll(links=>links.map(l=>l.getAttribute('href')))).toEqual(['#/stats','#/reviews','#/records']);
- await expect(f.menu.getByRole('link',{name:'设置',exact:true})).toHaveCount(0);
+ await expect(f.menu.getByRole('link',{name:'设置',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('more-desktop.png')});
- await summary(page,'更多工具').click();await summary(page,'主导航与客户端快捷入口').click();
  const actual=await f.menu.getByRole('link').evaluateAll(links=>links.map(l=>l.getAttribute('href')?.replace(/^#/,'')).sort());
  expect(actual).toEqual(navigationGroups('plan',false,true).flatMap(g=>g.items.map(i=>i.path)).sort());
  await expect(f.menu.getByRole('link',{name:'管理中心'})).toHaveCount(0);
@@ -39,17 +37,21 @@ test('PC more tiers preserve every entitled link and close with keyboard, backdr
  await page.setViewportSize({width:820,height:420});await f.open();
  const scrolling=await f.menu.evaluate(el=>[el.scrollWidth,el.clientWidth,(el.querySelector('.sheet-content') as HTMLElement).scrollHeight,(el.querySelector('.sheet-content') as HTMLElement).clientHeight]);
  expect(scrolling[0]).toBeLessThanOrEqual(scrolling[1]);expect(scrolling[2]).toBeGreaterThan(scrolling[3]);
- await expect(f.menu.locator('.pc-more-details').first()).toHaveCSS('overflow-y','visible');
+ await f.menu.getByRole('link',{name:'设置',exact:true}).scrollIntoViewIfNeeded();
+ await expect(f.menu.getByRole('link',{name:'设置',exact:true})).toBeInViewport();
  await page.screenshot({path:info.outputPath('more-short.png')});
  await f.menu.getByRole('link',{name:'统计',exact:true}).click();await expect(page).toHaveURL(/#\/stats/);await expect(f.menu).toBeHidden();
  for(const [path,name] of [['/routes','记录'],['/todos',null]] as const){
    await page.evaluate(path=>{location.hash=path;},path);await expect(page).toHaveURL(new RegExp(path+'$'));
    await f.open();
    if(name)await expect(f.menu.getByRole('navigation',{name:'当前工作区'}).getByRole('link',{name})).toHaveAttribute('href','#/route-records');
-   else await expect(f.menu.getByText('今日待办已在主导航。')).toBeVisible();
+   else await expect(f.menu.getByRole('navigation',{name:'当前工作区'})).toHaveCount(0);
    await expect(f.menu.getByRole('link',{name:'统计',exact:true})).toHaveCount(0);
    await f.menu.getByRole('button',{name:'关闭面板'}).click();await expect(f.trigger).toBeFocused();
  }
+ await page.reload();await f.open();
+ await expect(f.menu.getByRole('link',{name:'统计',exact:true})).toHaveCount(0);
+ await expect(f.menu.getByRole('link',{name:'设置',exact:true})).toBeVisible();
 });
 
 test('PC more preserves admin entry but never exposes a blocked link during a required update',async({page})=>{
@@ -58,9 +60,9 @@ test('PC more preserves admin entry but never exposes a blocked link during a re
  await expect(menu.getByRole('link',{name:'统计',exact:true})).toHaveCount(0);
  await expect(menu.getByText('更新客户端后可用').first()).toBeVisible();
  await expect(menu.getByRole('link',{name:'数据中心',exact:true})).toHaveAttribute('href','#/exports');
- await summary(page,'更多工具').click();await expect(menu.getByRole('navigation',{name:'管理员'}).getByText('管理中心')).toBeVisible();
+ await expect(menu.getByRole('navigation',{name:'管理员'}).getByText('管理中心')).toBeVisible();
  await expect(menu.getByRole('link',{name:'管理中心',exact:true})).toHaveCount(0);
- await summary(page,'主导航与客户端快捷入口').click();await expect(menu.getByRole('link',{name:'客户端',exact:true})).toHaveAttribute('href','#/desktop');
+ await expect(menu.getByRole('link',{name:'客户端',exact:true})).toHaveAttribute('href','#/desktop');
  const stars=await page.context().newPage(),other=await fixture(stars,{role:'ADMIN',theme:'stars'});await other.open();
  await expect(other.menu.locator('.pc-more-menu')).toHaveCount(0);
  await expect(other.menu.getByRole('link',{name:'管理中心',exact:true})).toHaveAttribute('href','#/admin');
