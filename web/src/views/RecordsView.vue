@@ -15,7 +15,7 @@ const props = defineProps<{ routeOnly?: boolean }>();
 const desktop = computed(() => !props.routeOnly && isSimplePlanDesktop());
 const pane = ref<'ledger' | 'trash'>('ledger');
 const to = ref(localDate()), from = ref(shiftDate(to.value, -29));
-const page = ref(0), compactSize = ref(10), legacySize = ref(20);
+const page = ref(0), compactSize = ref(6), legacySize = ref(20);
 const size = computed({ get: () => desktop.value ? compactSize.value : legacySize.value, set: value => { if (desktop.value) compactSize.value = value; else legacySize.value = value; } });
 const ledger = ref<PageResponse<TimeEntry> | null>(null), trash = ref<TrashItem[]>([]);
 const plans = ref<Plan[]>([]), tags = ref<Tag[]>([]), tasks = ref<Task[]>([]);
@@ -33,7 +33,7 @@ const tagOptions = computed(() => [{ value: '', label: '全部标签' }, ...tags
 const taskOptions = computed(() => [{ value: '', label: '全部任务' }, ...tasks.value.map(item => ({ value: item.id, label: `${item.date} · ${item.title}` }))]);
 const sourceNames: Record<string, string> = { TIMER: '计时器', MANUAL: '手动补录', LEGACY: '旧版迁移' };
 const sourceOptions = [{ value: '', label: '全部来源' }, ...Object.entries(sourceNames).map(([value, label]) => ({ value, label }))];
-const sizeOptions = [10, 20, 50, 100].map(value => ({ value: String(value), label: `${value} 条` }));
+const sizeOptions = [6, 10, 20, 50, 100].map(value => ({ value: String(value), label: `${value} 条` }));
 const trashTypes: Record<TrashItem['type'], string> = { TASK: '任务', MILESTONE: '里程碑', TEMPLATE: '模板', PLAN: '周期计划', TAG: '标签', MAINLINE: '目标路线', MAINLINE_ITEM: '路线步骤' };
 const typeOptions = [{ value: '', label: '全部类型' }, ...(['TASK', 'PLAN', 'MILESTONE', 'TEMPLATE', 'TAG'] as const).map(type => ({ value: type, label: trashTypes[type] }))];
 const trashType = ref(''), trashPage = ref(0), trashSize = 10;
@@ -194,15 +194,22 @@ onUnmounted(() => { mounted = false; });
 
       <header class="pc-records-head">
         <div class="pc-records-title"><h2 id="pc-records-ledger-title">计时流水</h2><span v-if="ledger">{{ ledger.totalElements }} 条</span></div>
-        <div class="pc-records-pager" role="group" aria-label="计时流水分页">
-          <ScheduleSelect :model-value="String(size)" :options="sizeOptions" label="每页" @update:model-value="setSize(Number($event))"/>
-          <span v-if="ledger && ledger.totalPages">第 {{ ledger.page+1 }} / {{ ledger.totalPages }} 页</span>
-          <div class="button-row">
-            <button class="btn" type="button" :disabled="ledgerLoading || !ledger || ledger.page===0" @click="movePage(-1)">上一页</button>
-            <button class="btn" type="button" :disabled="ledgerLoading || !ledger || ledger.page+1>=ledger.totalPages" @click="movePage(1)">下一页</button>
+        <div class="pc-records-tools">
+          <div class="pc-records-pager" role="group" aria-label="计时流水分页">
+            <ScheduleSelect :model-value="String(size)" :options="sizeOptions" label="每页" @update:model-value="setSize(Number($event))"/>
+            <span v-if="ledger && ledger.totalPages">第 {{ ledger.page+1 }} / {{ ledger.totalPages }} 页</span>
+            <div class="button-row">
+              <button class="btn" type="button" :disabled="ledgerLoading || !ledger || ledger.page===0" @click="movePage(-1)">上一页</button>
+              <button class="btn" type="button" :disabled="ledgerLoading || !ledger || ledger.page+1>=ledger.totalPages" @click="movePage(1)">下一页</button>
+            </div>
           </div>
+          <button class="btn pc-records-export" type="button" :disabled="exporting || !dateValid" aria-describedby="pc-records-export-range"
+            :title="`导出 ${from} 至 ${to} 符合当前筛选的全部记录。`" @click="download">导出 CSV</button>
         </div>
       </header>
+      <p id="pc-records-export-range" class="pc-records-sr-only">导出 {{ from }} 至 {{ to }} 符合当前筛选的全部记录。</p>
+      <p v-if="exporting || exportMessage" class="pc-records-muted pc-records-export-feedback" role="status">{{ exporting ? '正在准备导出…' : exportMessage }}</p>
+      <p v-if="exportError" class="error-text pc-records-export-feedback" role="alert">{{ exportError }}</p>
       <p v-if="ledgerLoading" class="pc-records-muted pc-records-note" role="status">正在读取计时流水…</p>
       <div v-else-if="ledgerError" class="pc-records-state pc-records-note"><p class="error-text" role="alert">{{ ledgerError }}</p><button class="btn" type="button" @click="loadLedger">重新读取流水</button></div>
       <p v-else-if="!dateValid" class="pc-records-muted pc-records-note">请选择有效的日期范围（最多 367 天）。</p>
@@ -217,13 +224,6 @@ onUnmounted(() => { mounted = false; });
           <td role="cell" class="pc-records-duration"><span class="pc-records-cell-label" aria-hidden="true">实际时长</span>{{ duration(entry.seconds) }}</td>
         </tr></tbody>
       </table>
-      <footer class="pc-records-export">
-        <div><p class="pc-records-muted">导出 {{ from }} 至 {{ to }} 符合当前筛选的全部记录。</p>
-          <p v-if="exporting || exportMessage" class="pc-records-muted" role="status">{{ exporting ? '正在准备导出…' : exportMessage }}</p>
-          <p v-if="exportError" class="error-text" role="alert">{{ exportError }}</p>
-        </div>
-        <button class="btn" type="button" :disabled="exporting || !dateValid" @click="download">导出 CSV</button>
-      </footer>
     </section>
 
     <section v-show="pane==='trash'" id="pc-records-trash" class="pc-records-card" aria-labelledby="pc-records-trash-title">
@@ -244,7 +244,7 @@ onUnmounted(() => { mounted = false; });
             <div class="pc-trash-title"><span class="pc-trash-type">{{ typeLabel(item.type) }}</span><strong>{{ item.title }}</strong></div>
             <div class="pc-trash-meta"><span v-if="item.detail">{{ item.detail }}</span><span>删除于 <time :datetime="item.deletedAt">{{ dateTime(item.deletedAt) }}</time></span></div>
           </div>
-          <div class="button-row">
+          <div class="button-row pc-trash-actions" role="group" :aria-label="`处理 ${item.title}`">
             <button class="btn primary" type="button" :disabled="busy" @click="restore(item)">恢复</button>
             <button class="btn danger" type="button" :disabled="busy" @click="askPurge(item)">永久删除</button>
           </div>
@@ -271,14 +271,17 @@ onUnmounted(() => { mounted = false; });
 .pc-records-switch .btn[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:700}
 .pc-records :is(button,[tabindex]):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .pc-records-card{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:9px;background:var(--paper)}
-.pc-records-filters{padding-bottom:12px;border-bottom:1px solid var(--line)}
-.pc-records-primary,.pc-records-options{display:grid;gap:8px 12px;align-items:start}
-.pc-records-primary{grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,1.25fr) minmax(0,.85fr)}
-.pc-records-options{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px}
+.pc-records-filters{padding-bottom:8px;border-bottom:1px solid var(--line)}
+.pc-records-primary,.pc-records-options{display:grid;gap:7px 11px;align-items:start}
+.pc-records-primary{grid-template-columns:repeat(2,minmax(0,1.12fr)) minmax(0,1.25fr) minmax(0,.85fr)}
+.pc-records-options{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:7px}
+.pc-records-filters :deep(.schedule-select),.pc-records-filters :deep(.schedule-date-control){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px}
+.pc-records-filters :deep(.calendar-label),.pc-records-filters :deep(.select-label){margin:0;white-space:nowrap}
 .pc-records-options :is(p,.pc-records-state){grid-column:1/-1}
 .pc-records-filters>p,.pc-records-filters>.pc-records-state{margin-top:8px}
-.pc-records-head,.pc-records-title,.pc-records-pager,.pc-records-pager .button-row,.pc-records-export,.pc-records-state{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
-.pc-records-head,.pc-records-export{justify-content:space-between}
+.pc-records-head,.pc-records-title,.pc-records-tools,.pc-records-pager,.pc-records-pager .button-row,.pc-records-state{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.pc-records-head{justify-content:space-between}
+.pc-records-tools{column-gap:14px;min-width:0}
 .pc-records-head{padding-block:10px 8px}
 .pc-records-title span,.pc-records-pager span,.pc-records-muted,.pc-trash-meta{font-size:.875rem;color:var(--muted)}
 .pc-records-pager :deep(.schedule-select),.pc-records-head>:deep(.schedule-select){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px;min-width:104px}
@@ -290,14 +293,16 @@ onUnmounted(() => { mounted = false; });
 .pc-records-table :is(th:last-child,.pc-records-duration){text-align:right}
 .pc-records-date,.pc-records-duration,.pc-records-pager,.pc-trash-meta time{font-variant-numeric:tabular-nums}
 .pc-records-duration{white-space:nowrap;font-weight:650}.pc-records-cell-label{display:none}
-.pc-records-export,.pc-trash-pager{padding-top:10px;border-top:1px solid var(--line)}
-.pc-records-export>div{min-width:0;overflow-wrap:anywhere}
+.pc-trash-pager{padding-top:10px;border-top:1px solid var(--line)}
+.pc-records-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.pc-records .pc-records-export-feedback{margin:0 0 8px;overflow-wrap:anywhere}
 .pc-records .pc-records-note{padding-block:10px}
 .pc-trash-list{padding:0;margin:0;list-style:none}.pc-trash-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 14px;padding:9px 0;border-top:1px solid var(--line);align-items:center}
 .pc-trash-item{display:grid;gap:3px;min-width:0;overflow-wrap:anywhere}
 .pc-trash-title,.pc-trash-meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
 .pc-trash-type{border:1px solid var(--line);background:var(--blue-soft);color:var(--blue);border-radius:5px;padding:2px 6px;font-size:.75rem;white-space:nowrap}
 .pc-trash-meta{font-size:.8rem}.pc-trash-meta time{white-space:nowrap}
+.pc-trash-actions{column-gap:28px;row-gap:8px}
 .pc-trash-pager{justify-content:flex-end}
 @media(max-width:1050px){.pc-records-primary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){
@@ -309,6 +314,8 @@ onUnmounted(() => { mounted = false; });
 }
 @media(max-width:550px){
  .pc-records-card{padding:10px 12px}
+ .pc-records-filters :deep(.schedule-select),.pc-records-filters :deep(.schedule-date-control){grid-template-columns:minmax(0,1fr);gap:3px}
+ .pc-records-tools{justify-content:space-between;flex-basis:100%}
  .pc-records-table tbody tr{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:7px}
  .pc-records-tag{grid-column:1/-1}
  .pc-trash-list li{grid-template-columns:minmax(0,1fr)}

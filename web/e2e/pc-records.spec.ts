@@ -98,15 +98,26 @@ async function selectPane(page:Page,name:'计时流水'|'回收站',keyboard=fal
 test('records opens from More and keeps time precision, filters, paging and whole-range CSV',async({page},info)=>{
  const f=await fixture(page);await f.open();
  const panel=ledger(page),table=panel.getByRole('table',{name:'计时流水明细'}),pager=panel.locator('header').getByRole('group',{name:'计时流水分页'});
- await expect(table.locator('tbody tr')).toHaveCount(10);
+ await expect(table.locator('tbody tr')).toHaveCount(6);
  await expect(table.getByText('01:00:05')).toBeVisible();
  await expect(table.getByText('计时器').first()).toBeVisible();await expect(table.getByText('手动补录').first()).toBeVisible();await expect(table.getByText('旧版迁移').first()).toBeVisible();
  await expect(table.locator('.plan-tag-pill')).toHaveText('阅读合成标签');
  await expect(table.locator('tbody tr').first().locator('.pc-records-duration')).toHaveCSS('text-align','right');
  await expect(panel.getByRole('combobox',{name:'任务',exact:true})).toHaveCount(0);
- await expect(pager.getByText('第 1 / 3 页')).toBeVisible();
+ await expect(pager.getByText('第 1 / 4 页')).toBeVisible();
+ const exportButton=panel.locator('header').getByRole('button',{name:'导出 CSV'});
+ await expect(exportButton).toBeInViewport();
+ const filters=panel.getByRole('group',{name:'计时筛选'});
+ expect((await filters.boundingBox())!.height).toBeLessThanOrEqual(53);
+ const ys=await filters.locator('.calendar-trigger,.select-trigger').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().y)));
+ expect(new Set(ys).size).toBe(1);
  await page.screenshot({path:info.outputPath('records-wide.png')});
- await pager.getByRole('button',{name:'下一页'}).click();await expect(pager.getByText('第 2 / 3 页')).toBeVisible();
+ await page.setViewportSize({width:385,height:680});await expect(exportButton).toBeInViewport();
+ await page.setViewportSize({width:1280,height:840});
+ await pager.getByRole('button',{name:'下一页'}).click();await expect(pager.getByText('第 2 / 4 页')).toBeVisible();
+ await pick(pager,'每页','10 条');await expect(pager.getByText('第 1 / 3 页')).toBeVisible();
+ await pick(pager,'每页','6 条');await expect(pager.getByText('第 1 / 4 页')).toBeVisible();
+ await pager.getByRole('button',{name:'下一页'}).click();await expect(pager.getByText('第 2 / 4 页')).toBeVisible();
  await pick(panel,'计划','合成阅读');await expect(pager.getByText('第 1 / 2 页')).toBeVisible();
  await pick(panel,'标签','阅读标签');await pick(panel,'任务','2026-11-29 · 阅读演练');await pick(panel,'来源','计时器');
  await panel.getByRole('button',{name:/^开始日期 /}).click();
@@ -114,7 +125,7 @@ test('records opens from More and keeps time precision, filters, paging and whol
  await calendar.getByRole('button',{name:'下个月'}).click();
  await calendar.locator('[data-day="2026-11-29"]').click();
  await expect(table.locator('tbody tr')).toHaveCount(2);
- expect(Object.fromEntries(f.ledgerReads.at(-1)!)).toEqual({from:day,to:day,page:'0',size:'10',planId:'a',tagId:'a-tag',taskId:'a-task',source:'TIMER'});
+ expect(Object.fromEntries(f.ledgerReads.at(-1)!)).toEqual({from:day,to:day,page:'0',size:'6',planId:'a',tagId:'a-tag',taskId:'a-task',source:'TIMER'});
  await panel.getByRole('button',{name:'导出 CSV'}).click();
  await expect(panel.getByRole('status')).toHaveText('已导出计时流水。');
  expect(Object.fromEntries(f.exports[0])).toEqual({from:day,to:day,planId:'a',tagId:'a-tag',taskId:'a-task',source:'TIMER'});
@@ -162,6 +173,12 @@ test('recycle bin filters, clamps the last page, and restores or purges only exp
  const panel=bin(page);
  await expect(panel.getByRole('listitem')).toHaveCount(10);
  await expect(panel.getByText('暂存路线')).toHaveCount(0);
+ const gap=async()=>{
+   const row=panel.getByRole('listitem').first(),recover=await row.getByRole('button',{name:'恢复',exact:true}).boundingBox(),
+     destructive=await row.getByRole('button',{name:'永久删除',exact:true}).boundingBox();
+   return destructive!.x-(recover!.x+recover!.width);
+ };
+ expect(await gap()).toBeGreaterThanOrEqual(26);
  await page.screenshot({path:info.outputPath('recycle-wide.png')});
  await pick(panel,'类型','标签');await expect(panel.getByText('该类型没有已删除的项目。')).toBeVisible();
  await expect(panel.getByText('0 / 12 条')).toBeVisible();
@@ -190,6 +207,7 @@ test('recycle bin filters, clamps the last page, and restores or purges only exp
  await page.setViewportSize({width:385,height:680});await pick(panel,'类型','任务');
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await expect(panel.getByRole('listitem').first().getByRole('button',{name:'恢复'})).toBeVisible();
+ expect(await gap()).toBeGreaterThanOrEqual(26);
  await page.screenshot({path:info.outputPath('recycle-narrow.png')});
 });
 
