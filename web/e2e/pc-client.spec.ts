@@ -1,0 +1,118 @@
+import {test,expect,type Page} from '@playwright/test';
+
+const original='https://isolated-plan.example.test';
+const user={id:'01000000-0000-4000-8000-000000000001',role:'USER',email:'client@example.test',displayName:'客户端合成验收'};
+const btn=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
+const updatePanel=(page:Page)=>page.getByRole('region',{name:'客户端更新',exact:true});
+const connection=(page:Page)=>page.getByRole('region',{name:'服务器连接',exact:true});
+const optional={version:'0.1.31',notes:'合成版本说明：保留现有数据。',mandatory:false};
+async function fixture(page:Page,{updates=true,mandatory=false,theme='simple',url=original}:{updates?:boolean;mandatory?:boolean;theme?:'simple'|'stars';url?:string}={}){
+ const state={url,signedIn:true,target:mandatory?{...optional,mandatory:true}:null as typeof optional|null,checkError:'',downloadError:'',probeError:'',
+   checks:0,downloads:0,installs:0,probes:[] as string[],saved:[] as string[],hold:null as Promise<void>|null};
+ const respond=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ await page.exposeBinding('pcClientApi',async(_,command:string,args:{serverUrl?:string;request?:{path:string}})=>{
+   if(command==='desktop_info')return {serverUrl:state.url,version:'0.1.30',updatesEnabled:updates,updateChannel:updates?'https://updates.example.test/windows/latest.json':''};
+   if(command==='desktop_check_update'){state.checks++;if(state.hold)await state.hold;if(state.checkError)throw Error(state.checkError);return state.target;}
+   if(command==='desktop_download_update'){state.downloads++;if(state.hold)await state.hold;if(state.downloadError)throw Error(state.downloadError);return;}
+   if(command==='desktop_install_update'){state.installs++;return;}
+   if(command==='desktop_probe'){state.probes.push(args.serverUrl!);if(state.probeError)throw Error(state.probeError);return '连接成功，已识别 Spring Boot 多用户服务。';}
+   if(command==='desktop_save_server'){state.saved.push(args.serverUrl!);state.url=args.serverUrl!;state.signedIn=false;return {serverUrl:state.url};}
+   if(command==='reminder_status')return {enabled:false};
+   if(command==='desktop_request'){
+     switch(args.request?.path){
+       case '/api/auth/config':return respond({apiVersion:1,serverVersion:'0.1.30',invitationEnabled:true,registrationEnabled:false});
+       case '/api/auth/refresh':return state.signedIn?respond({accessToken:'synthetic-client-token',user}):respond({},401);
+       case '/api/auth/me':return state.signedIn?respond(user):respond({},401);
+       case '/api/daily/reminders':return respond({enabled:false});
+       default:return respond([]);
+     }
+   }
+   return null;
+ });
+ await page.addInitScript(({id,url,theme})=>{
+   localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(url)}:${encodeURIComponent(id)}`,JSON.stringify({version:1,chosen:true,theme,showIp:false}));
+   const win=window as unknown as {pcClientApi:(cmd:string,args:unknown)=>unknown};
+   Object.assign(win,{isTauri:true,__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>win.pcClientApi(cmd,args)}});
+ },{id:user.id,url,theme});
+ await page.goto('/#/desktop');
+ await expect(page.getByRole('heading',{name:'桌面客户端'})).toBeVisible();
+ await expect(page.getByRole('button',{name:/客户端合成验收.*退出/})).toBeVisible();
+ return state;
+}
+
+test('PC client prioritizes version and gives a truthful offline-source and saved address state',async({page},info)=>{
+ const address='https://'+'long-isolated-segment.'.repeat(5)+'example.test';
+ const f=await fixture(page,{updates:false,url:address});
+ const panel=updatePanel(page),server=connection(page);
+ await expect(panel.getByText('0.1.30',{exact:true})).toBeVisible();
+ await expect(panel.getByText('尚未配置发布源',{exact:true})).toBeVisible();
+ await expect(panel.getByRole('button',{name:'检查新版本'})).toHaveCount(0);
+ await expect(panel.getByRole('checkbox')).toHaveCount(0);
+ await expect(panel.getByRole('link',{name:'查看本机版本说明与历史'})).toHaveAttribute('href','#/help#release-history');
+ await expect(server.getByText(address,{exact:true})).toBeVisible();
+ await expect(server.getByText(/连接成功|已连接/)).toHaveCount(0);expect(f.checks).toBe(0);
+ expect((await panel.boundingBox())!.y).toBeLessThan((await server.boundingBox())!.y);
+ await page.screenshot({path:info.outputPath('client-no-source-wide.png')});
+ await page.setViewportSize({width:420,height:720});
+ const details=server.locator('summary');
+ await details.focus();await page.keyboard.press('Enter');await expect(server.getByText(/Windows 凭据管理器/)).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('client-connection-narrow.png')});
+});
+
+test('PC checks, reports optional update failures, verifies a retry and never installs on cancel',async({page},info)=>{
+ const f=await fixture(page),panel=updatePanel(page);
+ await expect(panel.getByText('当前已是最新版本。',{exact:true})).toBeVisible();
+ await expect(panel.getByRole('checkbox',{name:'自动下载更新（安装前仍需确认）'})).not.toBeChecked();
+ let resume!:()=>void;
+ f.hold=new Promise<void>(resolve=>{resume=resolve;});f.checkError='更新清单暂不可用，请稍后重试。';
+ await panel.getByRole('button',{name:'检查新版本'}).click();
+ try{await expect(panel.getByRole('button',{name:'正在检查…'})).toBeDisabled();}finally{resume();f.hold=null;}
+ await expect(panel.getByRole('alert')).toContainText('更新清单暂不可用');
+ f.checkError='';f.target={...optional};await panel.getByRole('button',{name:'检查新版本'}).click();
+ const download=panel.getByRole('button',{name:'下载更新',exact:true});
+ await expect(panel.getByRole('heading',{name:'可更新至 0.1.31'})).toBeVisible();expect(f.downloads).toBe(0);
+ f.downloadError='更新包签名校验失败';await download.click();
+ await expect(panel.getByRole('alert')).toContainText('更新包签名校验失败');
+ const install=panel.getByRole('button',{name:'安装并重新打开'});await expect(install).toHaveCount(0);
+ f.downloadError='';f.hold=new Promise<void>(resolve=>{resume=resolve;});await download.click();
+ try{await expect(panel.getByText('正在下载与校验',{exact:true})).toBeVisible();}finally{resume();f.hold=null;}
+ await expect(install).toBeEnabled();page.once('dialog',dialog=>dialog.dismiss());await install.click();
+ expect(f.installs).toBe(0);expect(f.downloads).toBe(2);
+ await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:info.outputPath('client-update-ready.png')});
+});
+
+test('PC mandatory policy retains the business gate and exposes history without an exit',async({page})=>{
+ await fixture(page,{mandatory:true});
+ const panel=updatePanel(page);
+ await expect(panel.getByRole('heading',{name:'必须更新至 0.1.31'})).toBeVisible();
+ await expect(panel.getByRole('button',{name:'忽略此版本'})).toHaveCount(0);
+ await panel.getByText('查看本机版本说明与历史',{exact:true}).click();
+ await expect(panel.getByRole('region',{name:'版本说明与历史'})).toBeVisible();
+ await page.evaluate(()=>{location.hash='/plans';});await expect(page).toHaveURL(/#\/desktop$/);
+ await expect(panel.getByText('低于最低支持版本',{exact:false})).toBeVisible();
+});
+
+test('PC server checks the draft independently and only saves a successfully probed address',async({page})=>{
+ const f=await fixture(page,{updates:false}),server=connection(page);
+ const input=server.getByRole('textbox',{name:'服务器根地址'});
+ const draft='https://second.example.test',newDraft='https://third.example.test';
+ await expect(input).toHaveValue(original);
+ f.probeError='证书校验失败';await input.fill(draft);await btn(page,'测试连接').click();
+ await expect(server.getByRole('alert')).toContainText('证书校验失败');await expect(input).toBeEnabled();
+ await btn(page,'保存并重新连接').click();
+ await expect(server.getByRole('alert')).toContainText('证书校验失败');expect(f.saved).toHaveLength(0);
+ f.probeError='';await btn(page,'测试连接').click();await expect(server.getByRole('status')).toContainText('连接成功');
+ await expect(server.getByText(original,{exact:true})).toBeVisible();
+ await input.fill(newDraft);await expect(server.getByRole('status')).toHaveCount(0);
+ await btn(page,'保存并重新连接').click();await expect(page).toHaveURL(/#\/login$/);
+ expect(f.saved).toEqual([newDraft]);expect(f.probes).toEqual([draft,draft,draft,newDraft]);
+});
+
+test('star theme retains its original panels, update opt-in and server form',async({page})=>{
+ await fixture(page,{theme:'stars'});
+ await expect(page.locator('.desktop-grid')).toBeVisible();
+ await expect(page.locator('.pc-client-page')).toHaveCount(0);
+ await expect(updatePanel(page).getByRole('checkbox',{name:'自动下载更新（安装前仍需确认）'})).not.toBeChecked();
+ await expect(page.locator('.desktop-grid input[type=url]')).toHaveValue(original);
+});
