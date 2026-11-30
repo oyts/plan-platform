@@ -29,8 +29,50 @@ async function setup(page:Page,week=false){
  return state;
 }
 test('separate arranged and actual facts, unknown time, and no route debt',async({page},info)=>{await setup(page);await page.goto('/reflection?kind=DAY&date=2026-10-20');await expect(page.getByRole('heading',{name:'日周复盘',exact:true})).toBeVisible();await expect(page.getByText('不设每日配额，不计作未完成或逾期')).toBeVisible();await expect(page.getByText('无法归属具体日期',{exact:false})).toBeVisible();await expect(page.getByLabel('精力自述（可选）')).toHaveValue('UNSPECIFIED');await expect(page.getByLabel('我已完成这次复盘，不再提醒本期复盘')).not.toBeChecked();await page.screenshot({path:info.outputPath('reflection-facts.png'),fullPage:true});});
-test('private notes reopen offline without replaying AI or cloud writes',async({page})=>{const f=await setup(page);await page.goto('/reflection?date=2026-10-20');await page.getByLabel('收获',{exact:true}).fill('合成本机复盘');await page.getByRole('button',{name:'保存本机草稿',exact:true}).click();await expect(page.getByRole('status')).toContainText('已存本机');f.offline=true;await page.reload();await expect(page.getByLabel('收获',{exact:true})).toHaveValue('合成本机复盘');await expect(page.getByRole('button',{name:'保存云端复盘',exact:true})).toBeDisabled();expect(f.puts).toBe(0);expect(f.jobs).toBe(0);});
+test('private notes reopen offline without replaying AI or cloud writes',async({page})=>{const f=await setup(page);await page.goto('/reflection?date=2026-10-20');await page.getByLabel('收获',{exact:true}).fill('合成本机复盘');await page.getByRole('button',{name:'保存本机草稿',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'已存本机'})).toBeVisible();f.offline=true;await page.reload();await expect(page.getByLabel('收获',{exact:true})).toHaveValue('合成本机复盘');await expect(page.getByRole('button',{name:'保存云端复盘',exact:true})).toBeDisabled();expect(f.puts).toBe(0);expect(f.jobs).toBe(0);});
 test('409 keeps input, compares cloud, and requires a second explicit save',async({page})=>{const f=await setup(page);await page.goto('/reflection?date=2026-10-20');await page.getByLabel('收获',{exact:true}).fill('本机编辑');f.conflict=true;await page.getByRole('button',{name:'保存云端复盘',exact:true}).click();await expect(page.getByRole('alert')).toContainText('其他设备');expect(f.puts).toBe(0);f.notes={...f.notes,wins:'云端编辑',version:1};f.conflict=false;await page.getByRole('button',{name:'读取最新云端版本',exact:true}).click();await expect(page.getByLabel('收获',{exact:true})).toHaveValue('本机编辑');await expect(page.getByText('云端收获：云端编辑')).toBeVisible();page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'已比较，采用最新版本号'}).click();expect(f.puts).toBe(0);await page.getByRole('button',{name:'保存云端复盘',exact:true}).click();expect(f.puts).toBe(1);});
 test('preview and consent are separate from paid submission, with no daily adjustment entry',async({page})=>{const f=await setup(page);await page.goto('/reflection?date=2026-10-20');await page.getByRole('button',{name:'预览将发送的内容'}).click();await expect(page.getByRole('heading',{name:'只发送以下内容'})).toBeVisible();await expect(page.getByRole('button',{name:'建立分析会话，尚不调用AI'})).toBeDisabled();expect(f.jobs).toBe(0);await page.getByRole('checkbox',{name:'我已核对本次范围，同意发送给DeepSeek处理；不包含账号凭据'}).check();await page.getByRole('button',{name:'建立分析会话，尚不调用AI'}).click();await expect(page.getByLabel('与AI讨论')).not.toHaveValue('');expect(f.jobs).toBe(0);await page.getByRole('button',{name:'发送分析请求'}).click();await expect(page.getByText('合成分析：先识别阻塞',{exact:false})).toBeVisible();expect(f.jobs).toBe(1);expect(f.business).toBe(0);await expect(page.getByRole('heading',{name:'从建议到调整'})).toHaveCount(0);});
 test('weekly trend can be declined, and only selected planning enters preview',async({page})=>{const f=await setup(page,true);f.notes={...f.notes,reviewed:true};await page.goto('/reflection?kind=WEEK&date=2026-10-12');await page.getByRole('button',{name:'保持现状，不调整'}).click();await expect(page.getByText('主动提示冷却14天，手动分析仍可用。')).toBeVisible();await page.getByText('选择一份相关规划（可选）',{exact:true}).click();await page.getByRole('button',{name:'读取本人对象',exact:true}).click();await page.getByLabel('本人相关规划').selectOption(id);await page.getByRole('checkbox',{name:'在本次分析中附带这份规划的必要结构与说明'}).check();await page.getByRole('button',{name:'预览将发送的内容'}).click();await expect(page.locator('.analysis-preview pre')).toContainText('合成选中周期计划');expect(f.includeTarget).toBe(true);await expect(page.getByRole('link',{name:'预览所选对象的AI调整'})).toHaveAttribute('href',`/ai?mode=PLAN&target=${id}`);});
 test('completion guide is nonblocking and 320px review controls do not overflow',async({page},info)=>{const f=await setup(page);f.guide=true;await page.setViewportSize({width:320,height:740});await page.goto('/reflection?date=2026-10-20');await expect(page.getByRole('complementary',{name:'日复盘引导'})).toBeVisible();await page.getByRole('button',{name:'暂时不用',exact:true}).click();await expect(page.getByRole('complementary',{name:'日复盘引导'})).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath('reflection-320.png'),fullPage:true});});
+
+test('PC reflection switches day and week, protects editing and folds item details',async({page},info)=>{
+ const f=await setup(page);
+ await page.clock.setFixedTime(new Date('2026-10-20T12:00:00+08:00'));
+ await page.addInitScript(()=>{
+   const w=window as typeof window&{isTauri:boolean;__TAURI_INTERNALS__:unknown};
+   w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(cmd:string,args:{request:{path:string;method:string;query:string|null;body:string|null;headers:Record<string,string>}})=>{
+     if(cmd==='desktop_info')return {version:'0.1.30',serverUrl:'http://127.0.0.1:43276',updatesEnabled:false};
+     if(cmd==='reminder_status')return {enabled:false};
+     if(cmd!=='desktop_request')return null;
+     const {path,query,method,body,headers}=args.request;
+     const response=await fetch(query?`${path}?${query}`:path,{method,body,headers});
+     return {status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()};
+   }};
+ });
+ await page.goto('/#/');
+ await expect(page.getByRole('button',{name:/复盘合成用户.*退出/})).toBeVisible();
+ await page.locator('.desktop-navigation').getByRole('button',{name:'更多',exact:true}).click();
+ await page.getByRole('dialog',{name:'更多功能'}).getByRole('link',{name:'日周复盘',exact:true}).click();
+ const tabs=page.getByRole('group',{name:'日周切换'}),daily=tabs.getByRole('button',{name:'日复盘',exact:true}),weekly=tabs.getByRole('button',{name:'周复盘',exact:true});
+ const edit=page.getByRole('textbox',{name:'收获',exact:true});
+ await expect(daily).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('.pc-reflection-period')).toContainText('2026-10-20');
+ await expect(edit).toBeEnabled();
+ await edit.fill('合成待保存');
+ page.once('dialog',d=>d.dismiss());await weekly.click();
+ await expect(daily).toHaveAttribute('aria-pressed','true');await expect(edit).toHaveValue('合成待保存');
+ page.once('dialog',d=>d.accept());await weekly.focus();await page.keyboard.press('Enter');
+ await expect(weekly).toHaveAttribute('aria-pressed','true');
+ await expect(page.locator('.pc-reflection-period')).toContainText('2026-10-19（周一）至 2026-10-25（周日）');
+ await expect(edit).toHaveValue('');
+ await expect(page.getByRole('heading',{name:'事项摘要'})).toBeVisible();
+ expect((await page.locator('.pc-reflection-editor').boundingBox())!.x).toBeLessThan((await page.locator('.pc-reflection-facts').boundingBox())!.x);
+ const item=page.getByRole('link',{name:/合成事项/});await expect(item).toBeHidden();
+ await page.getByText('查看事项明细',{exact:true}).click();await expect(item).toBeVisible();
+ await page.getByRole('combobox',{name:'事项类型'}).selectOption('TODO');await expect(item).toBeVisible();
+ await page.screenshot({path:info.outputPath('day-week-wide.png')});
+ await page.setViewportSize({width:385,height:680});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:info.outputPath('day-week-narrow.png')});
+ expect(f.puts).toBe(0);expect(f.jobs).toBe(0);
+});

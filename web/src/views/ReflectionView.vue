@@ -5,7 +5,10 @@ import {api,apiMessage,currentQueueOwner,serverScope} from '@/api/client';
 import {requiresConnection} from '@/connectionState';
 import {cacheResponse} from '@/offlineCache';
 import {readPrivateDraft,writePrivateDraft,deletePrivateDraft} from '@/privateDrafts';
-import {localDate} from '@/todos';
+import {localDate,shiftDate} from '@/todos';
+import {isSimplePlanDesktop} from '@/pcPlanFields';
+import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
+import PlanGrowText from '@/components/PlanGrowText.vue';
 import {recordedTime} from '@/dailyExperience';
 import {aiPending,aiState} from '@/aiPlanning';
 import type {AiSummary} from '@/aiPlanning';
@@ -16,6 +19,8 @@ import {emptyReflection,reflectionStart,reflectionDraft,reflectionDefaults,refle
 const route=useRoute(),owner=currentQueueOwner()??'',scope=serverScope();let active=true,sequence=0;const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const kind=ref<ReviewKind>(route.query.kind==='WEEK'?'WEEK':'DAY'),selected=ref(typeof route.query.date==='string'?route.query.date:localDate()),start=ref('');
 const selectedKind=ref<ReviewKind>(kind.value);
+const desk=computed(isSimplePlanDesktop);
+const scopeDate=computed(()=>kind.value==='WEEK'?`${start.value}（周一）至 ${shiftDate(start.value,6)}（周日）`:start.value);
 try{start.value=reflectionStart(kind.value,selected.value);}catch{selected.value=localDate();start.value=reflectionStart(kind.value,selected.value);}
 const draft=reactive(emptyReflection()),baseVersion=ref<number|null>(null),baseline=ref(''),localClean=ref(''),current=ref<ReflectionNotes|null>(null);
 const facts=ref<ReflectionFacts|null>(null),items=ref<PageResponse<ReflectionItem>|null>(null),itemMode=ref<'PLAN'|'TODO'|'ROUTE'>('PLAN'),bucket=ref('ARRANGED'),page=ref(0);
@@ -41,6 +46,7 @@ async function load(){const request=++sequence;loading.value=true;error.value=''
  }catch(e){if(inContext())error.value=apiMessage(e);}finally{if(request===sequence)loading.value=false;}}
 function resetAnalysisInput(){operation.value=null;requestVersion.value=null;message.value='';analysisLocalClean.value='';}
 function mayLeave(){return !saving.value&&!busy.value&&((!dirty.value||JSON.stringify(draft)===localClean.value)&&(!message.value||message.value===analysisLocalClean.value)||confirm('还有未保存到本机或云端的复盘或讨论文字，确定离开？'));}
+function switchKind(next:ReviewKind){if(next===kind.value||loading.value||saving.value||busy.value)return;selectedKind.value=next;void choose();}
 async function choose(){if(!mayLeave()){selectedKind.value=kind.value;selected.value=start.value;return;}try{const next=reflectionStart(selectedKind.value,selected.value);kind.value=selectedKind.value;start.value=next;page.value=0;current.value=null;facts.value=null;items.value=null;trend.value=null;session.value=null;resetAnalysisInput();Object.assign(draft,emptyReflection());baseline.value=JSON.stringify(draft);await load();}catch(e){error.value=apiMessage(e);}}
 async function loadItems(){try{const result=await api.get<PageResponse<ReflectionItem>>('/reflection/items',{params:{kind:kind.value,start:start.value,mode:itemMode.value,bucket:itemMode.value==='ROUTE'?'ACTUAL':bucket.value,page:page.value,size:20}});if(inContext())items.value=result.data;}catch(e){error.value=apiMessage(e);}}
 async function save(local=false){if(!inContext()||saving.value||localError.value||!local&&(needsCompare.value||requiresConnection()))return;saving.value=true;error.value='';try{
@@ -72,7 +78,7 @@ onMounted(()=>{baseline.value=JSON.stringify(draft);void load();if(!requiresConn
 onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEventListener('beforeunload',beforeUnload);});
 </script>
 <template>
-<div class="page reflection-page">
+<div class="page reflection-page" :class="{'pc-reflection':desk}">
  <header class="page-head">
 <div>
 <h1>日周复盘</h1>
@@ -80,7 +86,18 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </div>
 <router-link class="btn" to="/reviews">原周期计划日复盘</router-link>
 </header>
- <section class="review-select">
+ <section v-if="desk" class="pc-reflection-select" aria-label="复盘范围">
+  <div class="pc-reflection-tools">
+    <div class="button-row" role="group" aria-label="日周切换">
+      <button v-for="entry in (['DAY','WEEK'] as const)" :key="entry" type="button" class="btn" :aria-pressed="kind===entry" :disabled="loading||saving||busy" @click="switchKind(entry)">{{entry==='DAY'?'日复盘':'周复盘'}}</button>
+    </div>
+    <ScheduleDatePicker v-model="selected" label="选择日期" :disabled="loading||saving||busy" required/>
+    <button class="btn" type="button" :disabled="loading||saving||busy" @click="choose">查看所选日期</button>
+    <router-link class="btn" to="/weekly-review">原周复盘入口</router-link>
+  </div>
+  <p class="pc-reflection-period"><strong>{{kind==='DAY'?'当前日期':'本周范围'}}</strong> {{scopeDate}}</p>
+ </section>
+ <section v-else class="review-select">
 <label>复盘范围<select v-model="selectedKind">
 <option value="DAY">日复盘</option>
 <option value="WEEK">周复盘</option>
@@ -95,8 +112,9 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <p v-if="notice" class="success-text" role="status">{{notice}}</p>
 <p v-if="loading" role="status">正在读取已同步复盘…</p>
  <p v-if="requiresConnection()" class="helper-text">当前为离线快照。本机草稿可保存重开；保存云端与AI分析需要联网，不自动加入任务队列。</p>
- <section v-if="facts" class="section">
-<h2>{{facts.start}}<template v-if="kind==='WEEK'"> 至 {{facts.end}}</template>
+ <div class="pc-reflection-workspace">
+ <section v-if="facts" class="section pc-reflection-facts">
+<h2><template v-if="desk">事项摘要</template><template v-else>{{facts.start}}<template v-if="kind==='WEEK'"> 至 {{facts.end}}</template></template>
 </h2>
 <div class="reflection-metrics">
 <article>
@@ -122,6 +140,8 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <p class="helper-text">北京时间统计，仅含已同步数据；当前记录可因后续修改变化，并非历史冻结快照。安排日期与完成日期口径不同，不能直接相除。保留的归档任务计入事实，删除的事项不列入完成清单。</p>
 <p v-if="facts.plan.completedWithoutTime||facts.todo.completedWithoutTime" class="helper-text">旧记录中周期任务 {{facts.plan.completedWithoutTime}} 项、待办 {{facts.todo.completedWithoutTime}} 项没有完成时间，无法归属具体日期；这里是全部旧记录的未知数量，不计入本期实际完成。</p>
 <p class="helper-text">汇总于 {{new Date(facts.calculatedAt).toLocaleString('zh-CN')}}。</p>
+ <component :is="desk?'details':'div'" :key="desk?`${kind}:${start}`:'legacy'" class="pc-reflection-items">
+ <summary v-if="desk">查看事项明细</summary>
  <div class="item-filters">
 <label>事项类型<select v-model="itemMode" @change="page=0;loadItems()">
 <option value="PLAN">周期计划</option>
@@ -146,17 +166,23 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <button class="btn" :disabled="page===0" @click="page--;loadItems()">上一页事项</button>
 <button class="btn" :disabled="page>=items.totalPages-1" @click="page++;loadItems()">下一页事项</button>
 </div>
+ </component>
  </section>
- <section class="section">
+ <section class="section pc-reflection-editor">
 <h2>自己的记录</h2>
 <form class="reflection-editor" @submit.prevent="save()">
 <fieldset :disabled="loading||saving" class="review-fields">
-<label>收获<textarea v-model="draft.wins" maxlength="4000" rows="4"/>
+<template v-if="desk">
+<PlanGrowText v-model="draft.wins" label="收获" :maxlength="4000" :disabled="loading||saving"/>
+<PlanGrowText v-model="draft.blockers" label="阻塞与感受" :maxlength="4000" :disabled="loading||saving"/>
+<PlanGrowText v-model="draft.nextFocus" label="下一步" :maxlength="4000" :disabled="loading||saving"/>
+</template>
+<template v-else><label>收获<textarea v-model="draft.wins" maxlength="4000" rows="4"/>
 </label>
 <label>阻塞与感受<textarea v-model="draft.blockers" maxlength="4000" rows="4"/>
 </label>
 <label>下一步<textarea v-model="draft.nextFocus" maxlength="4000" rows="4"/>
-</label>
+</label></template>
 <div class="self-report">
 <label>精力自述（可选）<select v-model="draft.energy">
 <option v-for="(label,value) in energyLabels" :key="value" :value="value">{{label}}</option>
@@ -188,6 +214,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </fieldset>
 </form>
 </section>
+ </div>
  <section v-if="kind==='WEEK'&&trend" class="section">
 <h2>节奏回顾</h2>
 <p>{{trend.reason}}</p>
@@ -297,4 +324,29 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <style scoped>
 .review-fields{border:0;padding:0;margin:0;min-width:0}
 .review-select,.item-filters,.self-report{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:24px 0}.review-select{grid-template-columns:1fr 1fr auto auto;align-items:end}.reflection-page label{display:grid;gap:8px;margin:12px 0}.reflection-page .check{display:flex;align-items:flex-start;gap:10px;line-height:1.8}.check input{width:18px;min-height:18px;flex:0 0 18px;margin-top:5px}.reflection-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-left:1px solid var(--line);border-top:1px solid var(--line);margin:24px 0}.reflection-metrics article{padding:24px;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}.reflection-metrics strong{font-size:48px;color:#002fa7;font-weight:500}.reflection-page p,.reflection-page small{line-height:1.8}.reflection-item{display:flex;justify-content:space-between;gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}.reflection-item small{color:var(--muted)}.reflection-editor,.reflection-preferences{max-width:860px}.reflection-page textarea{width:100%;min-width:0}.button-row{flex-wrap:wrap}.review-conflict,.analysis-preview{padding:20px;background:#f7f7f8;border:1px solid var(--line);margin:20px 0}.analysis-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}.analysis-conversation{max-width:860px;max-height:720px;overflow:auto;margin-top:24px}.analysis-conversation article{border-top:1px solid var(--line);padding:20px 0}.review-prose{white-space:pre-wrap;overflow-wrap:anywhere}.reflection-page details>summary{cursor:pointer;color:#002fa7}.reflection-page input,.reflection-page select{min-width:0;max-width:100%}@media(max-width:800px){.review-select{grid-template-columns:repeat(2,minmax(0,1fr))}.reflection-metrics{grid-template-columns:minmax(0,1fr)}.reflection-metrics article{padding:20px}.reflection-item{flex-direction:column;gap:8px}.self-report,.item-filters{grid-template-columns:minmax(0,1fr)}.reflection-page .button-row .btn{flex:1;min-width:140px}.analysis-conversation{max-height:70dvh}}
+.pc-reflection .page-head{border:0;padding-block:12px 14px}
+.pc-reflection .page-head .btn,.pc-reflection-tools a{text-decoration:none;text-align:center}
+.pc-reflection-workspace{display:contents}
+.pc-reflection .pc-reflection-workspace{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-areas:"editor facts";gap:12px;align-items:start}
+.pc-reflection-editor{grid-area:editor}.pc-reflection-facts{grid-area:facts}
+.pc-reflection .pc-reflection-workspace>.section,.pc-reflection-select{min-width:0;margin:0 0 12px;padding:12px 15px;border:1px solid var(--line);border-radius:9px;background:var(--paper)}
+.pc-reflection-tools,.pc-reflection-tools>.button-row{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.pc-reflection-tools :deep(.schedule-date-control){min-width:170px}
+.pc-reflection-tools :deep(.calendar-label){margin:0}
+.pc-reflection-tools :deep(.calendar-trigger),.pc-reflection-tools .btn{min-height:36px}
+.pc-reflection-tools .btn[aria-pressed=true]{color:var(--blue);background:var(--blue-soft);border-color:var(--blue);font-weight:700}
+.pc-reflection-period{margin:7px 0 0;color:var(--muted);font-size:.875rem}
+.pc-reflection-period strong{margin-inline-end:8px;color:var(--ink)}
+.pc-reflection .reflection-metrics{grid-template-columns:minmax(0,1fr);margin:9px 0;border:0}
+.pc-reflection .reflection-metrics article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:7px 0;border:0;border-top:1px solid var(--line)}
+.pc-reflection .reflection-metrics :is(h3,p){margin:0}
+.pc-reflection .reflection-metrics :is(p,small){grid-column:1/-1;color:var(--muted)}
+.pc-reflection .reflection-metrics strong{font-size:1.25rem;font-weight:700}
+.pc-reflection .pc-reflection-items{border-top:1px solid var(--line);padding-top:8px}
+.pc-reflection-items summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.pc-reflection :deep(.grow-field){margin-bottom:9px}
+.pc-reflection :deep(.grow-field label){margin:0}
+.pc-reflection .self-report,.pc-reflection .item-filters{margin:7px 0;gap:8px}
+@media(max-width:1040px){.pc-reflection .pc-reflection-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"editor" "facts"}}
+@media(max-width:530px){.pc-reflection-tools>.button-row{flex:0 0 100%}.pc-reflection-tools>.button-row .btn{flex:1;min-width:0}.pc-reflection .self-report{grid-template-columns:minmax(0,1fr)}}
 </style>
