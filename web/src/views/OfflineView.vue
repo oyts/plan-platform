@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,onMounted,onUnmounted,ref} from 'vue';
+import {computed,nextTick,onMounted,onUnmounted,ref} from 'vue';
 import {api,apiMessage,currentQueueOwner,serverScope} from '@/api/client';
 import {cacheInventory,readResponse,type CacheEntry} from '@/offlineCache';
 import {scheduleCarryoverParams,schedulePages,scheduleWeek,validScheduleDate,MAX_SCHEDULE_PAGES,SCHEDULE_PAGE_SIZE} from '@/scheduleWindow';
@@ -25,6 +25,21 @@ const inventoryRows=computed(()=>entries.value.slice(inventoryPage.value*pageSiz
 const cacheBytes=computed(()=>entries.value.reduce((sum,item)=>sum+item.bytes,0));
 const formatTime=(value:number)=>new Date(value).toLocaleString('zh-CN',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const labels=(path:string)=>path==='/plans'?'计划列表':path==='/mainlines'?'已加载路线':path==='/todos'?'已加载待办':path.startsWith('/weekly/')?'周复盘／统计':path.includes('/tasks/page')?'日程分页':path==='/tasks/carryover'?'延期任务':path.endsWith('/milestones')?'里程碑':path.includes('/tags')?'计划标签':path.startsWith('/daily/')?'今日与提醒':'其他已加载业务快照';
+const cacheNames:Record<string,string>={'/plans':'周期计划列表','/dashboard/today':'今日控制台','/tasks/carryover':'延期任务','/templates':'任务模板','/mainlines':'目标路线','/todos':'今日待办','/daily/summary':'今日与提醒摘要','/daily/items':'今日与提醒事项','/daily/routes':'今日与提醒路线','/daily/reminders':'站内提醒设置','/weekly/summary':'周统计摘要','/weekly/reviews':'周复盘历史','/reflection/facts':'跨工作区复盘统计','/reflection/items':'跨工作区复盘事项','/reflection/preferences':'复盘引导与提醒偏好'};
+const planCacheNames:Record<string,string>={tags:'计划标签',tasks:'计划任务','tasks/page':'日程分页',milestones:'计划里程碑',stats:'计划统计','stats/daily':'计划逐日统计',recurrences:'重复批次'};
+const planNames=computed(()=>new Map(plans.value.map(item=>[item.id,item.name])));
+function describe(entry:CacheEntry){
+  const {url,params}=entry,match=url.match(/^\/plans\/([^/]+)\/(.+)$/);
+  const review=url.match(/^\/(weekly\/reviews|reflection\/days)\/(\d{4}-\d{2}-\d{2})$/);
+  const name=match?planCacheNames[match[2]]:review?(review[1]==='weekly/reviews'?'周复盘':'跨工作区日复盘'):cacheNames[url];
+  const id=match?.[1]??(typeof params?.planId==='string'?params.planId:null);
+  let date=review?.[2]??params?.date??params?.start;
+  if(url==='/dashboard/today')try{date=JSON.parse(entry.key)[4];}catch{/* No reliable date. */}
+  const range=validScheduleDate(params?.from)&&validScheduleDate(params?.to)?`${params.from} 至 ${params.to}`:validScheduleDate(date)?date:'';
+  const page=params?.page;
+  return {name:name??'其他已加载业务快照',plan:id?(planNames.value.get(id)??'计划名称未缓存'):'',detail:[range,typeof page==='number'&&Number.isSafeInteger(page)&&page>=0?`第 ${page+1} 页`:''].filter(Boolean).join(' · ')};
+}
+const describedRows=computed(()=>inventoryRows.value.map(entry=>({...entry,...describe(entry)})));
 let readingInventory=false;
 async function inspect(){
   if(readingInventory||!context())return;readingInventory=true;inventoryStatus.value='loading';inventoryError.value='';
@@ -55,7 +70,14 @@ async function preload(){if(!context()||busy.value||requiresConnection()||!plan.
   }}finally{if(context()){busy.value=false;progress.value='';await inspect();}}
 }
 function changePlan(value:string){plan.value=value;clearPreloadFeedback();}
-function changeDate(value:string){start.value=value;clearPreloadFeedback();}
+function changeDate(value:string){if(!busy.value&&value!==start.value){start.value=value;clearPreloadFeedback();}}
+async function moveDay(event:KeyboardEvent,index:number){
+ const direction=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
+ if(!direction||busy.value)return;
+ const list=(event.currentTarget as HTMLElement).closest('ol');
+ event.preventDefault();const target=Math.max(0,Math.min(days.value.length-1,index+direction));
+ changeDate(days.value[target].date);await nextTick();list?.querySelectorAll('button')[target]?.focus();
+}
 function clearPreloadFeedback(){error.value='';notice.value='';interrupted.value='';}
 onMounted(async()=>{if(calendarWeek.value){await loadPlans();await inspect();}else{await inspect();await loadPlans();}});
 </script>
@@ -86,7 +108,9 @@ onMounted(async()=>{if(calendarWeek.value){await loadPlans();await inspect();}el
     <template v-if="chosenPlan&&week&&!plansError">
       <p class="pc-offline-week-title"><strong>{{chosenPlan.name}}</strong> · {{week.from}} 至 {{week.to}}</p>
       <ol class="pc-offline-days" aria-label="本周七天">
-        <li v-for="day in days" :key="day.date" :aria-current="day.date===start?'date':undefined"><span>{{day.label}}</span><time :datetime="day.date">{{day.date.slice(5)}}</time></li>
+        <li v-for="(day,index) in days" :key="day.date" :aria-current="day.date===start?'date':undefined">
+          <button type="button" :disabled="busy" :aria-label="day.label+' '+day.date" :aria-pressed="day.date===start" :tabindex="day.date===start?0:-1" @click="changeDate(day.date)" @keydown="moveDay($event,index)"><span>{{day.label}}</span><time :datetime="day.date">{{day.date.slice(5)}}</time></button>
+        </li>
       </ol>
     </template>
     <p v-if="busy" role="status">{{progress}}</p>
@@ -107,25 +131,23 @@ onMounted(async()=>{if(calendarWeek.value){await loadPlans();await inspect();}el
     </dl>
   </section>
   <section class="pc-offline-card" aria-labelledby="offline-inventory-title">
-    <h2 id="offline-inventory-title">缓存明细</h2>
-    <p v-if="inventoryStatus==='loading'">正在读取，稍后显示本机快照。</p>
-    <p v-else-if="inventoryStatus==='error'">读取失败，可在页首重试。</p>
-    <p v-else-if="!entries.length">联网打开需要的页面，或先预加载一周日程。</p>
-    <ul v-else class="pc-offline-inventory">
-      <li v-for="entry in inventoryRows" :key="entry.key">
-        <div><strong>{{labels(entry.url)}}</strong>
-          <p v-if="entry.params?.from">{{entry.params.from}} 至 {{entry.params.to}}<span v-if="entry.params.page!==undefined"> · 第 {{Number(entry.params.page)+1}} 页</span></p>
-          <p v-else-if="entry.params?.start">起始日期：{{entry.params.start}}</p>
-          <p v-else-if="entry.params?.date">日期：{{entry.params.date}}</p>
-        </div>
-        <small>保存于 {{formatTime(entry.savedAt)}}<br/>到期 {{formatTime(entry.expiresAt)}}</small>
-      </li>
-    </ul>
+    <header class="pc-offline-inventory-head"><h2 id="offline-inventory-title">缓存明细</h2>
     <div v-if="inventoryStatus==='ready'&&pages>1" class="pc-offline-actions pc-offline-pagination" aria-label="缓存明细分页">
       <span aria-live="polite">第 {{inventoryPage+1}} / {{pages}} 页</span>
       <button class="btn" type="button" :disabled="inventoryPage===0" @click="inventoryPage--">上一页快照</button>
       <button class="btn" type="button" :disabled="inventoryPage>=pages-1" @click="inventoryPage++">下一页快照</button>
-    </div>
+    </div></header>
+    <p v-if="inventoryStatus==='loading'">正在读取，稍后显示本机快照。</p>
+    <p v-else-if="inventoryStatus==='error'">读取失败，可在页首重试。</p>
+    <p v-else-if="!entries.length">联网打开需要的页面，或先预加载一周日程。</p>
+    <ul v-else class="pc-offline-inventory">
+      <li v-for="entry in describedRows" :key="entry.key">
+        <div><strong>{{entry.name}}</strong><span v-if="entry.plan" class="pc-offline-plan"> · {{entry.plan}}</span>
+          <p v-if="entry.detail">{{entry.detail}}</p>
+        </div>
+        <small>保存于 {{formatTime(entry.savedAt)}}<br/>到期 {{formatTime(entry.expiresAt)}}</small>
+      </li>
+    </ul>
     <details class="offline-constraints"><summary>缓存容量与有效期</summary><p>只列当前账号与服务器，最多 100 份查询、总计约 10 MiB。超过 1 MiB 的单份响应不会缓存。</p><p>快照最多保留 7 天。离线身份从最近一次成功验证起有效 24 小时，读取不会续期。退出登录清除业务快照，独立的待同步队列仍保留。</p></details>
   </section>
 </div>
@@ -140,7 +162,7 @@ onMounted(async()=>{if(calendarWeek.value){await loadPlans();await inspect();}el
 .pc-offline-card{min-width:0;margin:0 0 12px;padding:12px 14px;border:1px solid var(--line);background:var(--paper);border-radius:8px}
 .pc-offline-card h2,.pc-offline-card p{margin:0}
 .pc-offline-card h2+p{margin-top:4px;color:var(--muted)}
-.pc-offline-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:center;gap:8px 14px}
+.pc-offline-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) auto;align-items:center;gap:6px 12px;padding-block:8px}
 .pc-offline-overview h2{margin-bottom:3px}
 .offline-connection{color:var(--blue)}
 .offline-connection.disconnected{color:var(--ink)}
@@ -149,8 +171,14 @@ onMounted(async()=>{if(calendarWeek.value){await loadPlans();await inspect();}el
 .pc-offline-actions{display:flex;align-items:center;gap:7px 10px;flex-wrap:wrap;margin-top:8px}
 .pc-offline-week-title{overflow-wrap:anywhere}
 .pc-offline-days{list-style:none;padding:0;margin:6px 0 10px;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
-.pc-offline-days li{display:grid;gap:2px;padding:4px 7px;border:1px solid var(--line);color:var(--muted);font-size:.82rem}
-.pc-offline-days li[aria-current=date]{border-color:var(--blue);color:var(--blue);background:var(--blue-soft);font-weight:700}
+.pc-offline-days button{width:100%;display:grid;gap:2px;padding:4px 7px;text-align:left;border:1px solid var(--line);background:var(--paper);color:var(--muted);font-size:.82rem;cursor:pointer}
+.pc-offline-days button:is(:hover,[aria-pressed=true]){border-color:var(--blue);color:var(--blue);background:var(--blue-soft)}
+.pc-offline-days button[aria-pressed=true]{font-weight:700}
+.pc-offline-days button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pc-offline-days button:disabled{cursor:not-allowed}
+.pc-offline-inventory-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px 12px}
+.pc-offline-inventory-head .pc-offline-pagination{margin:0}
+.pc-offline-plan{color:var(--muted)}
 .pc-offline-days time,.pc-offline-pagination{font-variant-numeric:tabular-nums}
 .pc-offline-rules,.pc-offline-inventory{margin:7px 0 0;padding:0}
 .pc-offline-rules>div,.pc-offline-inventory li{display:grid;gap:4px 12px;padding:7px 0;border-top:1px solid var(--line);min-width:0}

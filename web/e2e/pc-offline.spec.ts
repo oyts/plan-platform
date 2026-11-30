@@ -59,10 +59,14 @@ test('PC previews one ISO week, reads multiple pages, verifies cache and keeps t
  await expect(week.getByRole('listitem').first()).toContainText(/周一.*11-16/);
  await expect(week.getByRole('listitem').last()).toContainText(/周日.*11-22/);
  await expect(week.locator('[aria-current=date]')).toContainText('11-20');
+ await week.getByRole('button',{name:'周四 2026-11-19'}).click();await page.keyboard.press('ArrowRight');
+ await expect(week.getByRole('button',{name:'周五 2026-11-20'})).toBeFocused();
+ await expect(page.getByRole('button',{name:'周内日期 2026-11-20'})).toBeVisible();
  await expect(page.getByRole('link',{name:'同步中心'})).toHaveAttribute('href','#/sync');
  await expect(page.getByRole('link',{name:'打开此日程窗口'})).toHaveAttribute('href',`#/schedule?plan=${planB}&date=2026-11-20`);
  await btn(page,'预加载这 7 天').click();
  try{await expect(page.getByRole('status').filter({hasText:'正在读取第 2 页日程任务…'})).toBeVisible();
+   await expect(week.getByRole('button',{name:'周五 2026-11-20'})).toBeDisabled();
    await expect(page.getByText(/已核对 2026/)).toHaveCount(0);
  }finally{release();}
  await expect(page.getByRole('status').filter({hasText:'已核对 2026-11-16 至 2026-11-22'})).toContainText('6 次读取');
@@ -72,7 +76,11 @@ test('PC previews one ISO week, reads multiple pages, verifies cache and keeps t
  expect(f.gets.some(q=>q.path==='/api/tasks/carryover'&&q.query.includes('includePlaced=true'))).toBe(true);
  const inventory=page.getByRole('region',{name:'缓存明细'});
  await expect(inventory.getByText('日程分页',{exact:true})).toHaveCount(2);
+ await expect(inventory.getByText('· 合成周期乙',{exact:true})).toHaveCount(4);
  await expect(inventory.getByText('2026-11-16 至 2026-11-22 · 第 2 页')).toBeVisible();expect(f.writes).toBe(0);
+ await week.getByRole('button',{name:'周六 2026-11-21'}).click();
+ await expect(page.getByRole('link',{name:'打开此日程窗口'})).toHaveAttribute('href',`#/schedule?plan=${planB}&date=2026-11-21`);
+ await expect(page.getByText(/已核对 2026/)).toHaveCount(0);
  await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:info.outputPath('offline-wide.png')});
 });
 test('PC over-cap, missing read-back and disconnection never announce a complete preload',async({page})=>{
@@ -94,24 +102,30 @@ test('PC inventory distinguishes failed, empty and paginated snapshots by scope 
  await btn(page,'刷新缓存清单').click();await expect(overview.getByRole('alert')).toHaveText('合成缓存读取失败');
  await expect(overview.getByText(/份快照|没有可用快照/)).toHaveCount(0);
  async function seed(populate:boolean){
-   await page.evaluate(async({populate,scope,id})=>{
+   await page.evaluate(async({populate,scope,id,planA})=>{
      const saved=(window as unknown as {offlineOriginalOpen:typeof indexedDB.open}).offlineOriginalOpen;indexedDB.open=saved;
      const db=await new Promise<IDBDatabase>((resolve,reject)=>{const req=indexedDB.open('plan-platform-cache',1);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
      await new Promise<void>((resolve,reject)=>{
        const tx=db.transaction('responses','readwrite'),store=tx.objectStore('responses');store.clear();
        const owner=scope+'|'+id;
        function put(i:number,ownerId=owner,savedAt=Date.now()-i){
-         const url='/tasks/carryover',params=[['from',`2026-11-${String(i+1).padStart(2,'0')}`],['to','2026-11-30']];
+         const url=i===0?'/reflection/days/2026-11-20':i===1?`/plans/${planA}/stats/daily`:'/tasks/carryover';
+         const params=i===0?null:[['from',`2026-11-${String(i+1).padStart(2,'0')}`],['to','2026-11-30']];
          store.put({key:JSON.stringify([scope,ownerId,url,params,'']),scope,owner:ownerId,savedAt,data:[]});
        }
        if(populate){for(let i=0;i<9;i++)put(i);put(9,'另一个账号');put(10,owner,Date.now()-8*86400000);}
        tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);
      });
-   },{populate,scope,id});
+   },{populate,scope,id,planA});
  }
  await seed(false);await btn(page,'重试读取缓存').click();await expect(overview.getByText('当前没有可用快照。')).toBeVisible();
  await seed(true);await btn(page,'刷新缓存清单').click();await expect(overview.getByText('9 份快照')).toBeVisible();
  const inventory=page.getByRole('region',{name:'缓存明细'});
+ await expect(inventory.getByText('跨工作区日复盘',{exact:true})).toBeVisible();
+ await expect(inventory.getByText('2026-11-20',{exact:true})).toBeVisible();
+ await expect(inventory.getByText('计划逐日统计',{exact:true})).toBeVisible();
+ await expect(inventory.getByText('· 合成周期甲',{exact:true})).toBeVisible();
+ await expect(inventory.locator('header').getByRole('button',{name:'下一页快照'})).toBeVisible();
  await expect(inventory.getByRole('listitem')).toHaveCount(8);await btn(page,'下一页快照').click();
  await expect(inventory.getByRole('listitem')).toHaveCount(1);
  await expect(inventory.getByText('2026-11-09 至 2026-11-30')).toBeVisible();
