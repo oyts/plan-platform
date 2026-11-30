@@ -18,7 +18,7 @@ const task=(id:string,planId:string,title:string,date:string,p:Progress):Task=>(
  recurrenceId:null,templateId:null,version:0,progress:p,
 });
 type Request={path:string;query:string|null;method:string;body:string|null};
-async function fixture(page:Page,{theme='simple',route='',legacy=false,statusColors=false}:{theme?:string;route?:string;legacy?:boolean;statusColors?:boolean}={}){
+async function fixture(page:Page,{theme='simple',route='',legacy=false,statusColors=false,showMilestones=false}:{theme?:string;route?:string;legacy?:boolean;statusColors?:boolean;showMilestones?:boolean}={}){
  const alpha=task('a','alpha','文献条目核查',friday,progress('PAUSED',420));
  const bravo=task('b','bravo','周五基础训练',friday,progress('PENDING',0));
  const placed=task('carry','bravo','上周热身补做','2026-11-10',progress('DEFERRED',60,friday));
@@ -51,7 +51,8 @@ async function fixture(page:Page,{theme='simple',route='',legacy=false,statusCol
    let match=req.path.match(/^\/api\/plans\/([^/]+)\/(tasks\/page|tags|milestones)$/);
    if(match){
      reads.push({path:req.path,params});
-     if(match[2]==='tags'||match[2]==='milestones')return respond([]);
+     if(match[2]==='tags')return respond([]);
+     if(match[2]==='milestones')return respond(showMilestones&&match[1]==='alpha'?[{id:'m1',name:'料理节点 1：列出采购清单',date:friday},{id:'m2',name:'普通日的长里程碑用于确认换行'.repeat(4),date:'2026-11-19'}]:[]);
      const rows=records.filter(row=>row.planId===match![1]&&row.date>=params.get('from')!&&row.date<=params.get('to')!);
      return respond({content:rows,totalElements:rows.length,totalPages:rows.length?1:0,page:0,size:100});
    }
@@ -262,4 +263,15 @@ test('PC preloads and opens the matching ISO week with the single-plan cache key
  await page.getByRole('link',{name:'打开此日程窗口'}).click();
  await expect(page.getByRole('combobox',{name:'显示计划'})).toHaveText(planSet[0].name);
  expect(reads.filter(r=>r.path==='/api/tasks/carryover').every(x=>x.params.get('includePlaced')==='true')).toBe(true);
+});
+test('PC today milestone stays legible on the soft-blue rail',async({page},info)=>{
+ await fixture(page,{showMilestones:true});
+ const today=page.locator('.rail-day--today .rail-milestone');
+ await expect(today).toContainText('料理节点 1：列出采购清单');
+ const ordinary=page.locator('.rail-day:not(.rail-day--today) .rail-milestone');
+ await expect(ordinary).toHaveCount(1);
+ await expect(today).not.toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(today).toHaveCSS('background-color','rgb(255, 255, 255)');
+ expect(await ordinary.evaluate(el=>el.scrollWidth<=el.clientWidth+2)).toBe(true);
+ await today.screenshot({path:info.outputPath('today-milestone.png')});
 });

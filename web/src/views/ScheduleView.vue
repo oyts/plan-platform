@@ -339,6 +339,7 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
 .schedule-focus .rail-day>header :is(small,em) { overflow-wrap:anywhere; line-height:1.4; }
 .schedule-focus .rail-day--today>header { background:#edf2fc; color:#002fa7; }
 .schedule-focus .rail-day--today>header :is(span,small) { color:#002fa7; }
+.schedule-focus .rail-day--today>header .rail-milestone { color:var(--blue); background:var(--paper); border-color:var(--blue); max-inline-size:100%; }
 .schedule-focus .rail-day>header b { color:inherit; }
 .schedule-focus .rail-tasks { grid-template-columns:repeat(auto-fit,minmax(min(100%,174px),1fr)); align-content:stretch; }
 .schedule-focus .rail-task { --task-status-surface:#fff; align-content:start; gap:4px 7px; padding:10px 11px; grid-template-columns:max-content 4px minmax(0,1fr); overflow-wrap:anywhere; border-bottom:0; }
