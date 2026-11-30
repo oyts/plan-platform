@@ -61,11 +61,16 @@ test('PC Help separates its three versions and checks the server only on request
  await expect(reflection).toHaveAttribute('href','#/reflection');
  for(const width of [1280,430]){
    await page.setViewportSize({width,height:740});
-   const gaps=await guideLinks.evaluateAll(links=>links.map(link=>{
+   const rows=await guideLinks.evaluateAll(links=>links.map(link=>{
      const description=link.previousElementSibling!;
-     return link.getBoundingClientRect().top-description.getBoundingClientRect().bottom;
+     const b=link.getBoundingClientRect(),p=description.getBoundingClientRect();
+     return {gap:b.top-p.bottom,bottom:b.bottom,descriptionHeight:p.height};
    }));
-   expect(gaps.every(gap=>Math.abs(gap-8)<=1)).toBe(true);
+   if(width===1280){
+     expect(rows.every(row=>row.gap>=7)).toBe(true);
+     expect(rows.some((row,index)=>index%2===0&&row.descriptionHeight!==rows[index+1].descriptionHeight)).toBe(true);
+     for(let i=0;i<rows.length;i+=2)expect(Math.abs(rows[i].bottom-rows[i+1].bottom)).toBeLessThanOrEqual(1);
+   }else expect(rows.every(row=>Math.abs(row.gap-8)<=1)).toBe(true);
    await guideLinks.first().locator('..').screenshot({path:info.outputPath(`help-guide-spacing-${width}.png`)});
  }
  await reflection.focus();await expect(reflection).toBeFocused();
