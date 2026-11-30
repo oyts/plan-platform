@@ -1,0 +1,93 @@
+import {expect,test,type Page} from '@playwright/test';
+
+async function open(page:Page,{path='/learn',theme='simple',id='10000000-0000-4000-8000-000000000001'}={}){
+  const url='https://learn.example.test';
+  const user={id,role:'USER',email:'learn@example.test',displayName:'教学合成用户'};
+  const writes:string[]=[];
+  const response=(body:unknown)=>({status:200,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  await page.exposeBinding('learnBridge',(_,cmd:string,args:{request?:{path:string;method:string}})=>{
+    if(cmd==='desktop_info')return {version:'0.1.30',serverUrl:url,updatesEnabled:false};
+    if(cmd==='reminder_status')return {enabled:false};
+    if(cmd!=='desktop_request')return null;
+    const {path,method}=args.request!;
+    if(/\/api\/(plans|tasks|mainlines|todos|sync)(\/|\?|$)/.test(path)&&!['GET','HEAD'].includes(method))writes.push(path);
+    switch(path){
+      case '/api/auth/config':return response({apiVersion:1,serverVersion:'0.1.30',invitationEnabled:true,registrationEnabled:false});
+      case '/api/auth/refresh':return response({accessToken:'synthetic-learning-session',user});
+      case '/api/auth/me':return response(user);
+      case '/api/daily/reminders':return response({enabled:false});
+      default:return response([]);
+    }
+  });
+  await page.addInitScript(({id,url,theme})=>{
+    localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(url)}:${encodeURIComponent(id)}`,JSON.stringify({version:1,chosen:true,theme,showIp:false}));
+    localStorage.setItem('plan-platform:release-highlights-seen',JSON.stringify([JSON.stringify(['native','0.1.30',''])]));
+    const win=window as unknown as {learnBridge:(cmd:string,args:unknown)=>unknown};
+    Object.assign(win,{isTauri:true,__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>win.learnBridge(cmd,args)}});
+  },{id,url,theme});
+  await page.goto('/#/help');
+  await enter(page,path);
+  return writes;
+}
+async function enter(page:Page,path:string){
+  await expect(page.getByRole('button',{name:/教学合成用户.*退出/})).toBeVisible();
+  await page.evaluate(target=>{location.hash=target;},path);
+  await expect(page.getByRole('heading',{name:'使用教学',exact:true})).toBeVisible();
+}
+const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
+const link=(page:Page,name:string)=>page.getByRole('link',{name,exact:true});
+
+test('PC places the three modes ahead of advanced lessons and their real links open practice',async({page},info)=>{
+  await open(page);
+  const core=page.getByRole('region',{name:'三种规划模式'}),advanced=page.getByRole('region',{name:'进阶练习'});
+  await expect(core.getByRole('heading',{level:3})).toHaveText(['周期计划','目标路线','今日待办']);
+  await expect(advanced.getByRole('heading',{level:3})).toHaveText(['离线与同步','AI 规划','整套模板']);
+  await expect(core.getByText(/约 3 分钟/)).toHaveCount(2);
+  await expect(page.getByRole('navigation',{name:'教学课程'})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath('learn-home-wide.png')});
+  for(const [course,label] of [['目标路线','练习目标名称'],['今日待办','练习待办标题']]){
+    await link(page,course+'：开始练习').press('Enter');
+    await expect(page.getByLabel(label)).toBeVisible();
+    await link(page,'全部课程').click();
+  }
+  await link(page,'离线与同步：开始练习').click();
+  await expect(page.getByRole('heading',{name:'准备离线'})).toBeVisible();
+});
+
+test('PC plan deep link validates, saves, reopens and focuses steps without writing business data',async({page},info)=>{
+  const writes=await open(page,{path:'/learn/plan'});
+  const name=page.getByLabel('练习计划名称',{exact:true});
+  const end=page.getByLabel('练习结束日期',{exact:true});
+  const next=button(page,'下一步');
+  await expect(next).toBeDisabled();await expect(button(page,'上一步')).toBeDisabled();
+  await name.fill('隔离阅读练习');
+  await page.getByLabel('练习开始日期').fill('2026-12-01');await end.fill('2027-01-01');
+  await expect(next).toBeDisabled();await expect(next).toHaveAccessibleDescription(/最多 31 天/);
+  await button(page,'保存练习').click();await expect(page.getByText('练习已保存在当前设备。')).toBeVisible();
+  await link(page,'全部课程').click();await expect(link(page,'周期计划：继续练习')).toBeVisible();
+  await link(page,'周期计划：继续练习').click();await expect(name).toHaveValue('隔离阅读练习');
+  await end.fill('2026-12-07');await next.press('Enter');
+  await expect(page.getByRole('heading',{name:'选择休息日',exact:true})).toBeFocused();
+  await page.goto('/#/help');await page.reload();await enter(page,'/learn/plan');
+  await expect(page.getByRole('heading',{name:'选择休息日',exact:true})).toBeVisible();
+  await button(page,'上一步').click();await expect(name).toHaveValue('隔离阅读练习');
+  await page.setViewportSize({width:420,height:680});
+  const form=page.locator('.lesson-practice'),steps=page.locator('.lesson-instructions');
+  expect((await form.boundingBox())!.y).toBeLessThan((await steps.boundingBox())!.y);
+  await next.scrollIntoViewIfNeeded();await expect(next).toBeInViewport();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await form.screenshot({path:info.outputPath('learn-plan-narrow.png')});
+  const other=await page.context().newPage();
+  await open(other,{path:'/learn/plan',id:'10000000-0000-4000-8000-000000000002'});
+  await expect(other.getByLabel('练习计划名称')).toHaveValue('');
+  await other.close();
+  expect(writes).toEqual([]);
+});
+
+test('older theme retains the original navigation and practice layout',async({page})=>{
+  await open(page,{theme:'stars',path:'/learn/todo'});
+  await expect(page.getByRole('navigation',{name:'教学课程'})).toBeVisible();
+  await expect(page.locator('.pc-learning-page')).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'动手试一试'})).toBeVisible();
+  await expect(page.getByLabel('练习待办标题')).toBeVisible();
+});
