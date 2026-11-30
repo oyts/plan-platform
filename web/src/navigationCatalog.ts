@@ -2,7 +2,7 @@ import { planNavigation, routeNavigation, todoNavigation, type WorkspaceMode } f
 export interface NavigationItem {path:string;label:string;description:string}
 export interface NavigationGroup {title:string;items:NavigationItem[]}
 export function primaryNavigation(mode:WorkspaceMode){return mode==='plan'?planNavigation:mode==='route'?routeNavigation:todoNavigation;}
-export function navigationGroups(mode:WorkspaceMode,admin:boolean,native:boolean):NavigationGroup[]{
+export function navigationGroups(mode:WorkspaceMode,admin:boolean,native:boolean,simpleDesktop=false):NavigationGroup[]{
   return [
     {title:'当前工作区',items:mode==='plan'?[
       {path:'/stats',label:'统计',description:'计划与实际用时'},
@@ -13,8 +13,8 @@ export function navigationGroups(mode:WorkspaceMode,admin:boolean,native:boolean
       {path:'/ai',label:'AI 规划',description:'对话、草稿与确认生成'},
       {path:'/overview',label:'今日与提醒',description:'今日、逾期与即将到期'},
       {path:'/reminders',label:'系统提醒',description:'本设备授权、提前与收尾通知'},
-      {path:'/weekly-review',label:'周复盘',description:'本周推进与下周重点'},
-      {path:'/reflection',label:'日周复盘',description:'三模式事实、自述与AI分析'},
+      ...(simpleDesktop?[]:[{path:'/weekly-review',label:'周复盘',description:'本周推进与下周重点'}]),
+      {path:'/reflection',label:simpleDesktop?'跨工作区复盘':'日周复盘',description:'三模式事实、自述与AI分析'},
       {path:'/organize',label:'编排与历史',description:'整套复制、未来调整与分页查询'},
       {path:'/templates',label:'个人模板库',description:'收藏与复用整套计划或路线'},
     ]},

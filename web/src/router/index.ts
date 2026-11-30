@@ -1,6 +1,10 @@
 import { createRouter, createWebHistory, createWebHashHistory } from 'vue-router';
-import { hasSession } from '@/api/client';
-import { isNativeClient as isDesktop } from '@/desktop';
+import { hasSession, currentQueueOwner, serverScope } from '@/api/client';
+import { isNativeClient as isDesktop, isDesktop as isWindows } from '@/desktop';
+import { readUiPreference, uiPreferenceStatus, uiPreferences } from '@/uiPreferences';
+import { weeklyReviewSelection } from '@/weeklyDraft';
+import { mondayOf } from '@/dailyExperience';
+import { useAuthStore } from '@/stores/auth';
 import { requiredClientUpdate, updateRouteAllowed } from '@/clientUpdates';
 import { observeWorkspacePath, workspaceEntry } from '@/workspace';
 import HomeEntryView from '@/views/HomeEntryView.vue';
@@ -53,5 +57,14 @@ const router = createRouter({ history: isDesktop() ? createWebHashHistory() : cr
   { path: '/learn/:lesson?', component: () => import('@/views/LearningView.vue') },
 ] });
 router.beforeEach((to) => { if (requiredClientUpdate() && !updateRouteAllowed(to.path)) return '/desktop'; if ((isDesktop() && to.path === '/' || !to.meta.public) && !hasSession()) return '/login'; if (to.meta.public && hasSession() && !to.meta.allowAuthenticated) return requiredClientUpdate() ? '/desktop' : workspaceEntry(); });
+router.beforeEach(to=>{
+  if(to.path!=='/weekly-review'||!isWindows())return;
+  const owner=useAuthStore().user?.id;if(!currentQueueOwner()||!owner)return;
+  let theme=uiPreferences.theme;
+  if(uiPreferenceStatus.persistent)try{theme=readUiPreference(localStorage,serverScope(),owner).theme;}catch{/* Use the active in-memory preference. */}
+  if(theme!=='simple')return;
+  const date=weeklyReviewSelection(to.query.date,'');
+  return {path:'/reflection',query:{kind:'WEEK',...(date?{date:mondayOf(date)}:{})},replace:true};
+});
 router.beforeResolve(async (to) => { if (hasSession() && (!to.meta.public || to.path === '/')) await observeWorkspacePath(to.fullPath); });
 export default router;

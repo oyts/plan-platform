@@ -91,7 +91,7 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
 </script>
 <template><div class="page daily-overview" :class="{'pc-overview':desk}">
   <header class="page-head"><div><h1>今日与提醒</h1><p>{{desk?'看今天要做什么，也能提前看看接下来的安排。':'先看今天，再决定哪些事项需要改期。三种模式仍独立管理，不自动移动或修改任务。'}}</p></div>
-    <div v-if="desk" class="overview-heading-actions"><button class="btn" type="button" aria-controls="reminder-settings" :aria-expanded="remindersOpen" @click="remindersOpen=!remindersOpen">站内提醒设置</button><router-link class="btn" to="/routes">继续路线</router-link><router-link class="btn" to="/weekly-review">本周复盘</router-link></div>
+    <div v-if="desk" class="overview-heading-actions"><button class="btn" type="button" aria-controls="reminder-settings" :aria-expanded="remindersOpen" @click="remindersOpen=!remindersOpen">站内提醒设置</button><router-link class="btn" to="/routes">继续路线</router-link><router-link class="btn" :to="{path:'/reflection',query:{kind:'WEEK'}}">本周复盘</router-link></div>
     <router-link v-else class="btn" to="/weekly-review">本周复盘</router-link>
   </header>
   <div id="overview-inline-reminders"></div>

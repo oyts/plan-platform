@@ -3,17 +3,29 @@ const id='20000000-0000-4000-8000-000000000001',sessionId='30000000-0000-4000-80
 const notes=()=>({wins:'',blockers:'',nextFocus:'',energy:'UNSPECIFIED',burden:'UNSPECIFIED',reviewed:false,openToIncrease:false,version:null as number|null,updatedAt:null as string|null});
 async function setup(page:Page,week=false){
  const state={notes:notes(),offline:false,conflict:false,puts:0,jobs:0,analyses:0,business:0,guide:false,guideClaimed:false,includeTarget:false,trend:true,
- longItems:false,prefs:{completionGuide:true,dailyEnabled:false,dailyTime:'22:30',weeklyEnabled:false,weekDay:7,weeklyTime:'22:30',trendEnabled:true,version:null}};
+ longItems:false,weeklyDates:[] as string[],weekBatches:[] as number[],failWeekBatch:false,failPreferencesRead:false,failPreferencesWrite:false,preferencesWrites:0,prefs:{completionGuide:true,dailyEnabled:false,dailyTime:'22:30',weeklyEnabled:false,weekDay:7,weeklyTime:'22:30',trendEnabled:true,version:null as number|null}};
  await page.route('**/api/**',async route=>{if(state.offline)return route.abort('failed');const request=route.request(),path=new URL(request.url()).pathname,params=new URL(request.url()).searchParams;
   if(path==='/api/auth/config')return route.fulfill({json:{apiVersion:1,serverVersion:'0.1.17',registrationEnabled:false,invitationEnabled:true}});
   if(path==='/api/auth/refresh')return route.fulfill({json:{accessToken:'synthetic-review-only',user:{id,displayName:'复盘合成用户',email:'reflection@example.test',role:'USER'}}});
   if(path==='/api/reflection/guides/claim'){const first=state.guide&&!state.guideClaimed;state.guideClaimed||=first;return route.fulfill({json:first?[{message:'今天安排的周期任务与待办已收尾，要花一分钟回顾吗？',path:'/reflection?kind=DAY&date=2026-10-20'}]:[]});}
   if(path==='/api/reflection/facts')return route.fulfill({json:{kind:params.get('kind')??'DAY',start:params.get('start'),end:params.get('kind')==='WEEK'?'2026-10-18':params.get('start'),calculatedAt:'2026-10-20T02:00:00Z',timezone:'Asia/Shanghai',plan:{arranged:3,arrangedCompleted:1,open:1,skipped:1,actuallyCompleted:2,completedWithoutTime:0},todo:{arranged:1,arrangedCompleted:0,open:1,skipped:0,actuallyCompleted:0,completedWithoutTime:1},routeCompleted:2,recordedPlanSeconds:1500,hasApplicableItems:true,allApplicableComplete:false}});
+  if(path==='/api/weekly/reviews'){
+   const p=Number(params.get('page')),size=Number(params.get('size'));state.weekBatches.push(p);
+   if(p===1&&state.failWeekBatch)return route.fulfill({status:503,json:{message:'合成历史暂不可读'}});
+   return route.fulfill({json:{page:p,size,totalElements:state.weeklyDates.length,totalPages:Math.ceil(state.weeklyDates.length/size),content:state.weeklyDates.slice(p*size,(p+1)*size).map(weekStart=>({...state.notes,weekStart,nextFocus:'合成周重点'}))}});
+  }
   if(path.startsWith('/api/reflection/days/')||path.startsWith('/api/weekly/reviews/')){
    if(request.method()==='PUT'){if(state.conflict)return route.fulfill({status:409,json:{message:'日复盘已在其他设备变化，当前输入已保留。请比较最新版本后再保存。'}});state.puts++;state.notes={...state.notes,...request.postDataJSON(),version:(state.notes.version??-1)+1,updatedAt:'2026-10-20T03:00:00Z'};}
-   return route.fulfill({json:{...state.notes,date:'2026-10-20',weekStart:'2026-10-12'}});
+   return route.fulfill({json:{...state.notes,date:'2026-10-20',weekStart:path.split('/').at(-1)}});
   }
-  if(path==='/api/reflection/preferences'){if(request.method()==='PUT')state.prefs={...state.prefs,...request.postDataJSON()};return route.fulfill({json:state.prefs});}
+  if(path==='/api/reflection/preferences'){
+   if(request.method()==='PUT'){
+    const body=request.postDataJSON();if(state.failPreferencesWrite||body.version!==state.prefs.version)return route.fulfill({status:409,json:{message:'复盘偏好已变化，请重新读取。'}});
+    state.preferencesWrites++;state.prefs={...state.prefs,...body,version:(state.prefs.version??-1)+1};
+   }else if(state.failPreferencesRead)return route.fulfill({status:503,json:{message:'合成复盘提醒读取失败'}});
+   return route.fulfill({json:state.prefs});
+  }
+  if(path==='/api/reminders/preferences')return route.fulfill({json:{zone:'Asia/Shanghai',advanceEnabled:false,advanceMinutes:15,startEnabled:false,todoEnabled:false,todoTime:'21:00',quietEnabled:false,quietFrom:'23:00',quietUntil:'07:00',hideDetails:true,primaryDeviceId:null,version:null}});
   if(path==='/api/reflection/items'){
    const pg=Number(params.get('page')??0),total=state.longItems?23:1;
    const content=Array.from({length:Math.min(20,total-pg*20)},(_,index)=>({kind:params.get('mode'),id:index===0&&pg===0?id:`${String(pg*20+index+1).padStart(8,'0')}-0000-4000-8000-000000000001`,parentId:id,title:index===0&&pg===0?'合成事项：按所选口径显示'+(state.longItems?'，这是一段用来验收窄窗中可以完整换行的较长任务名称。':''):`合成明细 ${pg*20+index+1}`,arrangedDate:'2026-10-20',status:'PENDING',completedAt:null}));
@@ -40,10 +52,10 @@ test('preview and consent are separate from paid submission, with no daily adjus
 test('weekly trend can be declined, and only selected planning enters preview',async({page})=>{const f=await setup(page,true);f.notes={...f.notes,reviewed:true};await page.goto('/reflection?kind=WEEK&date=2026-10-12');await page.getByRole('button',{name:'保持现状，不调整'}).click();await expect(page.getByText('主动提示冷却14天，手动分析仍可用。')).toBeVisible();await page.getByText('选择一份相关规划（可选）',{exact:true}).click();await page.getByRole('button',{name:'读取本人对象',exact:true}).click();await page.getByLabel('本人相关规划').selectOption(id);await page.getByRole('checkbox',{name:'在本次分析中附带这份规划的必要结构与说明'}).check();await page.getByRole('button',{name:'预览将发送的内容'}).click();await expect(page.locator('.analysis-preview pre')).toContainText('合成选中周期计划');expect(f.includeTarget).toBe(true);await expect(page.getByRole('link',{name:'预览所选对象的AI调整'})).toHaveAttribute('href',`/ai?mode=PLAN&target=${id}`);});
 test('completion guide is nonblocking and 320px review controls do not overflow',async({page},info)=>{const f=await setup(page);f.guide=true;await page.setViewportSize({width:320,height:740});await page.goto('/reflection?date=2026-10-20');await expect(page.getByRole('complementary',{name:'日复盘引导'})).toBeVisible();await page.getByRole('button',{name:'暂时不用',exact:true}).click();await expect(page.getByRole('complementary',{name:'日复盘引导'})).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath('reflection-320.png'),fullPage:true});});
 
-test('PC reflection switches day and week, protects editing and folds item details',async({page},info)=>{
- const f=await setup(page);f.longItems=true;
+async function setupDesktop(page:Page,theme:'simple'|'stars'='simple'){
  await page.clock.setFixedTime(new Date('2026-10-20T12:00:00+08:00'));
- await page.addInitScript(()=>{
+ await page.addInitScript(({theme,id})=>{
+   localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent('http://127.0.0.1:43276')}:${encodeURIComponent(id)}`,JSON.stringify({version:1,chosen:true,theme,showIp:false}));
    const w=window as typeof window&{isTauri:boolean;__TAURI_INTERNALS__:unknown};
    w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(cmd:string,args:{request:{path:string;method:string;query:string|null;body:string|null;headers:Record<string,string>}})=>{
      if(cmd==='desktop_info')return {version:'0.1.30',serverUrl:'http://127.0.0.1:43276',updatesEnabled:false};
@@ -53,11 +65,16 @@ test('PC reflection switches day and week, protects editing and folds item detai
      const response=await fetch(query?`${path}?${query}`:path,{method,body,headers});
      return {status:response.status,headers:Object.fromEntries(response.headers),body:await response.text()};
    }};
- });
+ },{theme,id});
+}
+test('PC reflection switches day and week, protects editing and folds item details',async({page},info)=>{
+ const f=await setup(page);f.longItems=true;await setupDesktop(page);
  await page.goto('/#/');
  await expect(page.getByRole('button',{name:/复盘合成用户.*退出/})).toBeVisible();
  await page.locator('.desktop-navigation').getByRole('button',{name:'更多',exact:true}).click();
- await page.getByRole('dialog',{name:'更多功能'}).getByRole('link',{name:'日周复盘',exact:true}).click();
+ const more=page.getByRole('dialog',{name:'更多功能'});
+ await expect(more.getByRole('link',{name:'周复盘',exact:true})).toHaveCount(0);
+ await more.getByRole('link',{name:'跨工作区复盘',exact:true}).click();
  const tabs=page.getByRole('group',{name:'日周切换'}),daily=tabs.getByRole('button',{name:'日复盘',exact:true}),weekly=tabs.getByRole('button',{name:'周复盘',exact:true});
  const edit=page.getByRole('textbox',{name:'收获',exact:true});
  await expect(daily).toHaveAttribute('aria-pressed','true');
@@ -65,10 +82,8 @@ test('PC reflection switches day and week, protects editing and folds item detai
  const date=await page.getByRole('button',{name:/选择日期 2026/}).boundingBox();
  const view=await page.getByRole('button',{name:'查看所选日期'}).boundingBox();
  expect(Math.abs(date!.y+date!.height-view!.y-view!.height)).toBeLessThanOrEqual(2);
- await page.getByText('其他复盘入口',{exact:true}).click();
- await expect(page.getByRole('link',{name:'原周期计划日复盘'})).toHaveAttribute('href','#/reviews');
- await expect(page.getByRole('link',{name:'原周复盘入口'})).toHaveAttribute('href','#/weekly-review');
- await page.getByText('其他复盘入口',{exact:true}).click();
+ await expect(page.getByRole('link',{name:'周期计划每日复盘'})).toHaveAttribute('href','#/reviews');
+ await expect(page.getByRole('link',{name:'原周复盘入口'})).toHaveCount(0);
  await expect(edit).toBeEnabled();
  await edit.fill('合成待保存');
  page.once('dialog',d=>d.dismiss());await weekly.click();
@@ -134,12 +149,85 @@ test('PC reflection switches day and week, protects editing and folds item detai
  await ai.getByRole('checkbox',{name:/我已核对本次范围/}).check();await establish.click();
  const send=ai.getByRole('button',{name:'发送分析请求'});await expect(send).toBeEnabled();expect(f.jobs).toBe(0);
  await send.click();await expect.poll(()=>f.jobs).toBe(1);
- await page.getByText('复盘引导与时间设置',{exact:true}).click();
- await pick('周复盘提醒日','星期一');
- await page.getByRole('textbox',{name:'日复盘时间（北京时间）'}).fill('21:15');
- await page.getByRole('button',{name:'保存复盘引导设置'}).click();
- await expect.poll(()=>f.prefs).toMatchObject({weekDay:1,dailyTime:'21:15'});
- await expect(page.getByRole('link',{name:'查看设备系统提醒'})).toHaveAttribute('href','#/reminders');
+ await page.getByText('复盘引导与节奏设置',{exact:true}).click();
+ await expect(page.getByRole('link',{name:'设置日周复盘提醒'})).toHaveAttribute('href','#/reminders#reflection-reminders');
  await item.focus();await page.keyboard.press('Enter');
  await expect(page).toHaveURL(/#\/todos\?date=2026-10-20&focus=/);
+});
+
+test('PC weekly legacy URL, month boundaries and two private drafts share a single cloud record',async({page},info)=>{
+ const f=await setup(page,true);await setupDesktop(page);
+ f.weeklyDates=['2026-10-26','2026-10-19','2026-10-05','2026-09-28','2026-09-21','2026-09-14','2026-09-07','2026-08-31','2026-08-17','2026-01-26','2026-01-19','2025-12-29'];
+ f.notes={...f.notes,energy:'HIGH',burden:'HEAVY',reviewed:true,openToIncrease:true,version:2};
+ await page.goto('/#/weekly-review?date=2026-10-21');
+ await expect(page).toHaveURL(/#\/reflection\?kind=WEEK&date=2026-10-19$/);
+ const history=page.getByRole('region',{name:'周复盘历史'});
+ await expect(history.getByRole('heading',{name:'2026 年 10 月'})).toBeVisible();
+ const previous=history.getByRole('button',{name:'上一月'});
+ for(const month of [9,8]){await previous.click();await expect(history.getByRole('heading',{name:`2026 年 ${month} 月`})).toBeVisible();}
+ f.failWeekBatch=true;await previous.click();await expect(history.getByRole('alert')).toHaveText('合成历史暂不可读');
+ await expect(history.getByRole('heading',{name:'2026 年 8 月'})).toBeVisible();
+ f.failWeekBatch=false;await history.getByRole('button',{name:'重新读取历史'}).click();
+ await expect(history.getByRole('heading',{name:'2026 年 1 月'})).toBeVisible();
+ await expect(history.locator('[aria-current=true]')).toHaveCount(0);
+ await expect(history.getByRole('button',{name:/这一周/})).toHaveCount(2);
+ await previous.click();await expect(history.getByRole('heading',{name:'2025 年 12 月'})).toBeVisible();
+ await history.getByRole('button',{name:'下一月'}).click();await expect(history.getByRole('heading',{name:'2026 年 1 月'})).toBeVisible();
+ await history.getByRole('button',{name:/2026-01-19 这一周/}).click();
+ const edit=page.getByRole('textbox',{name:'收获',exact:true});
+ await expect(edit).toBeEnabled();await expect(page).toHaveURL(/date=2026-01-19$/);
+ await edit.fill('统一页草稿');await page.getByRole('button',{name:'保存本机草稿'}).click();
+ await expect(page.getByText(/已存本机，关闭重开可恢复/)).toBeVisible();
+ await page.evaluate(async id=>{
+   const db=await new Promise<IDBDatabase>((resolve,reject)=>{const open=indexedDB.open('plan-platform-private-drafts',1);open.onsuccess=()=>resolve(open.result);open.onerror=()=>reject(open.error);});
+   await new Promise<void>((resolve,reject)=>{const tx=db.transaction('drafts','readwrite');
+   const scope='http://127.0.0.1:43276';
+   tx.objectStore('drafts').put({schemaVersion:1,weekStart:'2026-01-19',baseVersion:1,savedAt:'2026-01-19T00:00:00Z',content:{wins:'旧页草稿',blockers:'',nextFocus:''}},JSON.stringify([scope,scope+'|'+id,'weekly:2026-01-19']));
+   tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);});
+ },id);
+ await page.reload();await expect(edit).toHaveValue('统一页草稿');
+ const drafts=page.getByRole('group',{name:'周复盘本机草稿'});
+ await drafts.getByRole('button',{name:'旧周复盘草稿'}).click();await expect(edit).toHaveValue('旧页草稿');
+ await expect(page.getByRole('radio',{name:'精力较充足'})).toBeChecked();await expect(page.getByRole('radio',{name:'负担偏重'})).toBeChecked();
+ const save=page.getByRole('button',{name:'保存云端复盘'});await expect(save).toBeDisabled();expect(f.puts).toBe(0);
+ page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'已比较，采用最新版本号'}).click();
+ f.conflict=true;await save.click();await expect(page.getByRole('alert')).toContainText('当前输入已保留');await expect(edit).toHaveValue('旧页草稿');
+ f.conflict=false;await save.click();await expect.poll(()=>f.puts).toBe(1);
+ expect(f.notes).toMatchObject({wins:'旧页草稿',energy:'HIGH',burden:'HEAVY',reviewed:true,openToIncrease:true});
+ await drafts.getByRole('button',{name:'跨工作区复盘草稿'}).click();await expect(edit).toHaveValue('统一页草稿');
+ await expect(page.locator('.pc-reflection-ai').getByRole('heading',{name:'从建议到调整'})).toBeVisible();expect(f.jobs).toBe(0);
+ await page.screenshot({path:info.outputPath('unified-history.png')});
+});
+
+test('PC separate reflection and reminder forms preserve newer fields and fail without pretending to save',async({page},info)=>{
+ const f=await setup(page);await setupDesktop(page);
+ f.prefs={...f.prefs,dailyEnabled:true,dailyTime:'21:45',weeklyEnabled:true,weekDay:4,weeklyTime:'20:00',version:3};
+ await page.goto('/#/reflection');await page.getByText('复盘引导与节奏设置',{exact:true}).click();
+ const trend=page.getByRole('checkbox',{name:/符合两周记录/});await expect(trend).toBeChecked();await trend.uncheck();
+ f.prefs={...f.prefs,dailyTime:'21:30',version:4};
+ await page.getByRole('button',{name:'保存复盘引导设置'}).click();await expect.poll(()=>f.prefs).toMatchObject({dailyTime:'21:30',trendEnabled:false,version:5});
+ f.failPreferencesRead=true;await page.getByRole('link',{name:'设置日周复盘提醒'}).click();
+ const reminders=page.getByRole('region',{name:'复盘提醒',exact:true});
+ await expect(reminders.getByRole('alert')).toHaveText('合成复盘提醒读取失败');
+ await expect(reminders.getByRole('button',{name:'保存复盘提醒'})).toHaveCount(0);
+ f.failPreferencesRead=false;await reminders.getByRole('button',{name:'重试读取复盘提醒'}).click();
+ await expect(reminders.getByRole('checkbox',{name:'日复盘定时提醒'})).toBeChecked();
+ const time=reminders.getByRole('textbox',{name:'日复盘时间（北京时间）'});await expect(time).toHaveValue('21:30');await time.fill('19:15');
+ await reminders.getByRole('combobox',{name:'周复盘提醒日'}).click();await page.getByRole('option',{name:'星期一',exact:true}).click();
+ f.prefs={...f.prefs,completionGuide:false,version:6};f.failPreferencesWrite=true;
+ const save=reminders.getByRole('button',{name:'保存复盘提醒'});await save.click();await expect(reminders.getByRole('alert')).toContainText('复盘偏好已变化');await expect(time).toHaveValue('19:15');expect(f.preferencesWrites).toBe(1);
+ f.failPreferencesWrite=false;await save.click();await expect(reminders.getByRole('status')).toHaveText(/复盘提醒已保存/);
+ expect(f.prefs).toMatchObject({completionGuide:false,trendEnabled:false,weeklyTime:'20:00',dailyEnabled:true,dailyTime:'19:15',weekDay:1});
+ await page.setViewportSize({width:385,height:680});await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await reminders.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('reflection-reminders-narrow.png')});
+});
+
+test('PC star theme retains old weekly entry and old reflection settings',async({page})=>{
+ await setup(page,true);await setupDesktop(page,'stars');await page.goto('/#/weekly-review?date=2026-10-12');
+ await expect(page).toHaveURL(/#\/weekly-review\?date=2026-10-12$/);
+ await expect(page.locator('.weekly-review')).toBeVisible();
+ await page.goto('/#/reflection?kind=WEEK&date=2026-10-12');
+ await expect(page.getByRole('heading',{name:'日周复盘',exact:true})).toBeVisible();
+ await page.getByText('复盘引导与时间设置',{exact:true}).click();
+ await expect(page.getByLabel('日复盘定时提醒')).toBeVisible();
 });

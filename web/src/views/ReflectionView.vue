@@ -1,33 +1,46 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,reactive,ref,watch} from 'vue';
-import {onBeforeRouteLeave,onBeforeRouteUpdate,useRoute} from 'vue-router';
+import {onBeforeRouteLeave,onBeforeRouteUpdate,useRoute,useRouter} from 'vue-router';
 import {api,apiMessage,currentQueueOwner,serverScope} from '@/api/client';
 import {requiresConnection} from '@/connectionState';
 import {cacheResponse} from '@/offlineCache';
-import {readPrivateDraft,writePrivateDraft,deletePrivateDraft} from '@/privateDrafts';
+import {readPrivateDraft,writePrivateDraft,deletePrivateDraft,deletePrivateDraftIfUnchanged} from '@/privateDrafts';
 import {localDate,shiftDate} from '@/todos';
 import {isSimplePlanDesktop} from '@/pcPlanFields';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
-import PlanTimeInput from '@/components/PlanTimeInput.vue';
 import ReflectionRating from '@/components/ReflectionRating.vue';
 import {recordedTime} from '@/dailyExperience';
+import {parseWeeklyDraft} from '@/weeklyDraft';
+import {useWeeklyHistory} from '@/weeklyHistory';
+import {guidePreferenceFields,saveReflectionPreferenceFields} from '@/reflectionPreferences';
 import {aiPending,aiState} from '@/aiPlanning';
 import type {AiSummary} from '@/aiPlanning';
 import {aiFailureGuidance} from '@/aiExperience';
 import {listOperations} from '@/offlineQueue';
 import type {PageResponse} from '@/types';
 import {emptyReflection,reflectionStart,reflectionDraft,reflectionDefaults,reflectionItemPath,energyLabels,burdenLabels,type ReviewKind,type ReflectionNotes,type ReflectionFacts,type ReflectionItem,type ReflectionPreferences,type ReflectionDraft,type ReflectionPreview,type Trend,type AnalysisSession,type AnalysisSummary} from '@/reflection';
-const route=useRoute(),owner=currentQueueOwner()??'',scope=serverScope();let active=true,sequence=0;const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
+const route=useRoute(),router=useRouter(),owner=currentQueueOwner()??'',scope=serverScope();let active=true,sequence=0;const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const kind=ref<ReviewKind>(route.query.kind==='WEEK'?'WEEK':'DAY'),selected=ref(typeof route.query.date==='string'?route.query.date:localDate()),start=ref('');
 const selectedKind=ref<ReviewKind>(kind.value);
 const desk=computed(isSimplePlanDesktop);
 const scopeDate=computed(()=>kind.value==='WEEK'?`${start.value}（周一）至 ${shiftDate(start.value,6)}（周日）`:start.value);
 try{start.value=reflectionStart(kind.value,selected.value);}catch{selected.value=localDate();start.value=reflectionStart(kind.value,selected.value);}
 const draft=reactive(emptyReflection()),baseVersion=ref<number|null>(null),baseline=ref(''),localClean=ref(''),current=ref<ReflectionNotes|null>(null);
+const unifiedWeek=computed(()=>desk.value&&kind.value==='WEEK');
+const {month:weekMonth,label:weekMonthLabel,loading:weekHistoryLoading,error:weekHistoryError,refresh:refreshWeeks,reset:resetWeeks,retry:retryWeeks,move:moveWeekMonth}=useWeeklyHistory(()=>inContext()&&unifiedWeek.value);
+type DraftSource='reflection'|'weekly';
+type DraftChoice={source:DraftSource;purpose:string;raw:unknown;saved:ReflectionDraft;onlyText?:boolean};
+const draftChoices=ref<DraftChoice[]>([]),draftSource=ref<DraftSource|'cloud'|null>(null);
+const distinctDrafts=computed(()=>draftChoices.value.length===2&&(
+ draftChoices.value.some(choice=>choice.onlyText)&&!current.value ||
+ new Set(draftChoices.value.map(choice=>JSON.stringify([choice.saved.baseVersion,choice.saved.content]))).size>1));
+const textOnlyOffline=computed(()=>!current.value&&draftChoices.value.some(choice=>choice.source===draftSource.value&&choice.onlyText));
+const mustSelectDraft=computed(()=>draftSource.value==='cloud'&&draftChoices.value.length>0);
 const facts=ref<ReflectionFacts|null>(null),items=ref<PageResponse<ReflectionItem>|null>(null),itemMode=ref<'PLAN'|'TODO'|'ROUTE'>('PLAN'),bucket=ref('ARRANGED'),page=ref(0);
 const prefs=reactive(reflectionDefaults()),trend=ref<Trend|null>(null),preview=ref<ReflectionPreview|null>(null),includeNotes=ref(true),consent=ref(false),session=ref<AnalysisSession|null>(null),analyses=ref<AnalysisSummary[]>([]),message=ref(''),operation=ref<string|null>(null);
+const prefsBaseline=ref<ReflectionPreferences|null>(null),prefsError=ref('');
 const targets=ref<PageResponse<{id:string;name:string}>|null>(null),targetPage=ref(0),adjustMode=ref<'PLAN'|'ROUTE'|'TODO'>('PLAN'),target=ref(''),includeTarget=ref(false);
 const loading=ref(false),saving=ref(false),busy=ref(false),error=ref(''),notice=ref(''),localError=ref('');
 const requestVersion=ref<number|null>(null),analysisLocalClean=ref('');
@@ -36,7 +49,6 @@ const energyOptions=(['LOW','STEADY','HIGH'] as const).map(value=>({value,label:
 const burdenOptions=(['LIGHT','MANAGEABLE','HEAVY'] as const).map(value=>({value,label:burdenLabels[value]}));
 const modes=[{value:'PLAN',label:'周期计划'},{value:'TODO',label:'今日待办'},{value:'ROUTE',label:'目标路线'}];
 const buckets=[{value:'ARRANGED',label:'本期安排，显示当前状态'},{value:'OPEN',label:'本期安排且当前未完成'},{value:'ACTUAL',label:'本期实际完成'}];
-const weekdays=['一','二','三','四','五','六','日'].map((d,i)=>({value:String(i+1),label:'星期'+d}));
 const targetOptions=computed(()=>[{value:'',label:'不选择'},...(targets.value?.content??[]).map(t=>({value:t.id,label:t.name}))]);
 const analysisOptions=computed(()=>analyses.value.map(s=>({value:s.id,label:`${s.kind==='DAY'?'日':'周'}复盘 · ${s.start}`})));
 function changeItemMode(value:string){itemMode.value=value as typeof itemMode.value;page.value=0;void loadItems();}
@@ -45,29 +57,97 @@ function changeAdjustMode(value:string){adjustMode.value=value as typeof adjustM
 const dirty=computed(()=>JSON.stringify(draft)!==baseline.value),needsCompare=computed(()=>current.value!==null&&baseVersion.value!==current.value.version),pending=computed(()=>aiPending(session.value)),key=()=>`reflection:${kind.value}:${start.value}`;
 const content=(r:Partial<ReflectionNotes>)=>({...emptyReflection(),wins:r.wins??'',blockers:r.blockers??'',nextFocus:r.nextFocus??'',energy:r.energy??'UNSPECIFIED',burden:r.burden??'UNSPECIFIED',reviewed:r.reviewed??false,openToIncrease:r.openToIncrease??false});
 const notesPath=()=>kind.value==='DAY'?`/reflection/days/${start.value}`:`/weekly/reviews/${start.value}`;
+function restoreChoice(choice:DraftChoice){
+ draftSource.value=choice.source;Object.assign(draft,choice.saved.content);baseVersion.value=choice.saved.baseVersion;
+ localClean.value=JSON.stringify(draft);notice.value='本机草稿已恢复，尚未提交云端。';
+}
+function selectDraft(choice:DraftChoice){if(choice.source!==draftSource.value&&mayLeave())restoreChoice(choice);}
+async function rereadGuide(){
+ if(!desk.value||busy.value||requiresConnection())return;
+ if(prefsBaseline.value&&guidePreferenceFields.some(key=>prefs[key]!==prefsBaseline.value?.[key])&&!confirm('重新读取会放弃尚未保存的复盘引导修改。继续？'))return;
+ busy.value=true;prefsError.value='';
+ try{const result=(await api.get<ReflectionPreferences>('/reflection/preferences')).data;if(inContext()){Object.assign(prefs,result);prefsBaseline.value=result;}}
+ catch(e){if(inContext())prefsError.value=apiMessage(e);}finally{busy.value=false;}
+}
 async function load(){const request=++sequence;loading.value=true;error.value='';preview.value=null;consent.value=false;try{
- let saved:ReflectionDraft|null=null;try{saved=reflectionDraft(await readPrivateDraft(scope,owner,key()),kind.value,start.value);localError.value='';}catch(e){localError.value=apiMessage(e);}
- const results=await Promise.allSettled([api.get<ReflectionFacts>('/reflection/facts',{params:{kind:kind.value,start:start.value}}),api.get<ReflectionNotes>(notesPath()),api.get<ReflectionPreferences>('/reflection/preferences')]);
+ const period=start.value,reviewKind=kind.value,purpose=key(),legacyPurpose=`weekly:${period}`;
+ const [results,local,legacy]=await Promise.all([
+   Promise.allSettled([api.get<ReflectionFacts>('/reflection/facts',{params:{kind:reviewKind,start:period}}),api.get<ReflectionNotes>(notesPath()),api.get<ReflectionPreferences>('/reflection/preferences')]),
+   readPrivateDraft(scope,owner,purpose).then(raw=>({raw,saved:reflectionDraft(raw,reviewKind,period)})).catch(e=>({error:apiMessage(e)})),
+   unifiedWeek.value?readPrivateDraft(scope,owner,legacyPurpose).then(raw=>({raw,saved:parseWeeklyDraft(raw,period),extended:reflectionDraft((raw as {reflection?:unknown}|undefined)?.reflection,'WEEK',period)})).catch(e=>({error:apiMessage(e)})):Promise.resolve({raw:undefined,saved:null,extended:null}),
+ ]);
  if(request!==sequence||!inContext())return;
- const keep=dirty.value;
+ const keep=dirty.value&&JSON.stringify(draft)!==localClean.value;
+ localError.value=('error' in local?local.error:'')||('error' in legacy?String(legacy.error):'')||'';
  if(results[0].status==='fulfilled')facts.value=results[0].value.data;
  if(results[1].status==='fulfilled'){current.value=results[1].value.data;if(!keep){Object.assign(draft,content(current.value));baseVersion.value=current.value.version;baseline.value=JSON.stringify(draft);}}
- if(results[2].status==='fulfilled')Object.assign(prefs,results[2].value.data);
- if(!keep){localClean.value='';if(saved){Object.assign(draft,saved.content);baseVersion.value=saved.baseVersion;localClean.value=JSON.stringify(draft);notice.value='本机草稿已恢复，尚未提交云端。';}}else notice.value='云端版本已读取，当前编辑仍保留，请比较后再决定。';
+ if(results[2].status==='fulfilled'){
+   if(!desk.value||!prefsBaseline.value||guidePreferenceFields.every(key=>prefs[key]===prefsBaseline.value?.[key])){Object.assign(prefs,results[2].value.data);prefsBaseline.value=results[2].value.data;}
+   prefsError.value='';
+ }else prefsError.value=apiMessage(results[2].reason);
+ const choices:DraftChoice[]=[];
+ if('saved' in local&&local.saved)choices.push({source:'reflection',purpose,raw:local.raw,saved:local.saved});
+ if('saved' in legacy&&legacy.saved){
+   const {saved,extended}=legacy;
+   // The old editor owns only three text fields. A newer local extension is valid
+   // only while the old writer's text and base version still agree with it.
+   const extensionMatches=extended&&extended.baseVersion===saved.baseVersion&&(['wins','blockers','nextFocus'] as const).every(key=>saved.content[key]===extended.content[key]);
+   const original=current.value?content(current.value):emptyReflection();
+   choices.push({source:'weekly',purpose:legacyPurpose,raw:legacy.raw,onlyText:!extensionMatches,saved:extensionMatches?extended:{schemaVersion:1,kind:'WEEK',start:period,savedAt:saved.savedAt,baseVersion:saved.baseVersion,content:{...original,...saved.content}}});
+ }
+ draftChoices.value=choices;
+ if(!keep){localClean.value='';const choice=choices.find(option=>option.source===draftSource.value)??[...choices].sort((a,b)=>Date.parse(b.saved.savedAt)-Date.parse(a.saved.savedAt))[0];if(choice&&draftSource.value!=='cloud')restoreChoice(choice);}
+ else notice.value='云端版本已读取，当前编辑仍保留，请比较后再决定。';
  for(const result of results)if(result.status==='rejected')error.value=apiMessage(result.reason);
  if(!requiresConnection()){await loadItems();if(kind.value==='WEEK')trend.value=(await api.get<Trend>('/reflection/trend',{params:{start:start.value}})).data;}
  }catch(e){if(inContext())error.value=apiMessage(e);}finally{if(request===sequence)loading.value=false;}}
 function resetAnalysisInput(){operation.value=null;requestVersion.value=null;message.value='';analysisLocalClean.value='';}
 function mayLeave(){return !saving.value&&!busy.value&&((!dirty.value||JSON.stringify(draft)===localClean.value)&&(!message.value||message.value===analysisLocalClean.value)||confirm('还有未保存到本机或云端的复盘或讨论文字，确定离开？'));}
 function switchKind(next:ReviewKind){if(next===kind.value||loading.value||saving.value||busy.value)return;selectedKind.value=next;void choose();}
-async function choose(){if(!mayLeave()){selectedKind.value=kind.value;selected.value=start.value;return;}try{const next=reflectionStart(selectedKind.value,selected.value);kind.value=selectedKind.value;start.value=next;page.value=0;current.value=null;facts.value=null;items.value=null;trend.value=null;session.value=null;resetAnalysisInput();Object.assign(draft,emptyReflection());baseline.value=JSON.stringify(draft);await load();}catch(e){error.value=apiMessage(e);}}
+async function showPeriod(nextKind:ReviewKind,date:string){
+ const next=reflectionStart(nextKind,date);
+ selectedKind.value=nextKind;selected.value=date;
+ if(kind.value===nextKind&&start.value===next)return;
+ kind.value=nextKind;start.value=next;page.value=0;current.value=null;facts.value=null;items.value=null;trend.value=null;session.value=null;
+ draftSource.value=null;draftChoices.value=[];baseVersion.value=null;localClean.value='';notice.value='';resetAnalysisInput();
+ Object.assign(draft,emptyReflection());baseline.value=JSON.stringify(draft);await load();
+}
+async function choose(){try{
+ const next=reflectionStart(selectedKind.value,selected.value);
+ if(desk.value){await router.replace({path:'/reflection',query:{kind:selectedKind.value,date:next}});if(route.query.kind!==selectedKind.value||route.query.date!==next){selectedKind.value=kind.value;selected.value=start.value;}}
+ else if(mayLeave())await showPeriod(selectedKind.value,selected.value);
+ else {selectedKind.value=kind.value;selected.value=start.value;}
+ }catch(e){error.value=apiMessage(e);}}
+function chooseHistory(week:string){selectedKind.value='WEEK';selected.value=week;void choose();}
 async function loadItems(){try{const result=await api.get<PageResponse<ReflectionItem>>('/reflection/items',{params:{kind:kind.value,start:start.value,mode:itemMode.value,bucket:itemMode.value==='ROUTE'?'ACTUAL':bucket.value,page:page.value,size:20}});if(inContext())items.value=result.data;}catch(e){error.value=apiMessage(e);}}
 async function save(local=false){if(!inContext()||saving.value||localError.value||!local&&(needsCompare.value||requiresConnection()))return;saving.value=true;error.value='';try{
- if(local){const value:ReflectionDraft={schemaVersion:1,kind:kind.value,start:start.value,savedAt:new Date().toISOString(),baseVersion:baseVersion.value,content:{...draft}};await writePrivateDraft(scope,owner,key(),value);localClean.value=JSON.stringify(draft);notice.value='已存本机，关闭重开可恢复；不会自动调用AI或提交队列。';}
- else{const path=notesPath(),r=(await api.put<ReflectionNotes>(path,{...draft,version:baseVersion.value})).data;if(!inContext())return;current.value=r;baseVersion.value=r.version;Object.assign(draft,content(r));baseline.value=JSON.stringify(draft);await cacheResponse(scope,owner,path,undefined,r);await deletePrivateDraft(scope,owner,key());localClean.value='';notice.value='复盘已保存，原任务和计时记录没有改变。';preview.value=null;consent.value=false;}
+ const choice=draftChoices.value.find(option=>option.source===draftSource.value);
+ if(local){
+   if(mustSelectDraft.value)return;
+   const value:ReflectionDraft={schemaVersion:1,kind:kind.value,start:start.value,savedAt:new Date().toISOString(),baseVersion:baseVersion.value,content:{...draft}};
+   const isLegacy=unifiedWeek.value&&choice?.source==='weekly';
+   const purpose=isLegacy?choice.purpose:key();
+   const raw=isLegacy?{schemaVersion:1,weekStart:start.value,savedAt:value.savedAt,baseVersion:value.baseVersion,content:{wins:draft.wins,blockers:draft.blockers,nextFocus:draft.nextFocus},...(current.value||!choice.onlyText?{reflection:value}:{})}:value;
+   await writePrivateDraft(scope,owner,purpose,raw);
+   const source=isLegacy?'weekly':'reflection';
+   draftSource.value=source;
+   draftChoices.value=[...draftChoices.value.filter(option=>option.source!==source),{source,purpose,raw,saved:value,onlyText:isLegacy&&!current.value&&choice.onlyText}];
+   localClean.value=JSON.stringify(draft);notice.value='已存本机，关闭重开可恢复；不会自动调用AI或提交队列。';
+ }else{
+   const path=notesPath(),r=(await api.put<ReflectionNotes>(path,{...draft,version:baseVersion.value})).data;if(!inContext())return;
+   current.value=r;baseVersion.value=r.version;Object.assign(draft,content(r));baseline.value=JSON.stringify(draft);localClean.value='';
+   notice.value='复盘已保存，原任务和计时记录没有改变。';preview.value=null;consent.value=false;
+   try{await cacheResponse(scope,owner,path,undefined,r);}catch{/* Cloud save already succeeded. */}
+   try{if(choice){if(await deletePrivateDraftIfUnchanged(scope,owner,choice.purpose,choice.raw))draftChoices.value=draftChoices.value.filter(option=>option.source!==choice.source);else notice.value+=' 本机有更新的草稿，已保留。';}}
+   catch{notice.value+=' 本机草稿暂未移除。';}
+   draftSource.value='cloud';if(unifiedWeek.value)void refreshWeeks();
+ }
  }catch(e){error.value=apiMessage(e);}finally{saving.value=false;}}
-function adopt(){if(current.value&&confirm('已比较当前草稿和下方云端文字？仅采用最新版本号，不自动合并；保存仍需再次确认。')){baseVersion.value=current.value.version;notice.value='已采用最新版本号，请核对草稿后保存。';}}
-async function savePrefs(){if(desk.value&&![prefs.dailyTime,prefs.weeklyTime].every(time=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))){error.value='请填写有效的 24 小时时间（如 22:30）。';return;}busy.value=true;try{Object.assign(prefs,(await api.put('/reflection/preferences',{...prefs})).data);notice.value='复盘引导设置已保存；系统通知仍须在本设备单独开启。';}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
+function adopt(){if(current.value&&confirm('已比较当前草稿和下方云端内容？采用最新版本号后，请再次核对并保存。')){baseVersion.value=current.value.version;notice.value='已采用最新版本号，请核对草稿后保存。';}}
+async function savePrefs(){if(desk.value&&!prefsBaseline.value)return;busy.value=true;prefsError.value='';try{
+ const result=desk.value?await saveReflectionPreferenceFields(prefsBaseline.value!,{...prefs},guidePreferenceFields,()=>inContext()&&desk.value):(await api.put<ReflectionPreferences>('/reflection/preferences',{...prefs})).data;
+ if(inContext()){Object.assign(prefs,result);prefsBaseline.value=result;notice.value='复盘引导设置已保存；系统通知仍须在本设备单独开启。';}
+ }catch(e){prefsError.value=apiMessage(e);}finally{busy.value=false;}}
 const related=()=>includeTarget.value?{relatedMode:adjustMode.value,relatedId:target.value}:{};
 async function prepare(){if(dirty.value&&includeNotes.value){error.value='请先保存要交给AI的复盘文字，或取消包含文字。仅保存到本机不会发送。';return;}if(includeTarget.value&&!target.value){error.value='请先选择一份本人规划，或取消附带规划。';return;}busy.value=true;error.value='';try{preview.value=(await api.post<ReflectionPreview>('/reflection/analysis-preview',{kind:kind.value,start:start.value,includeNotes:includeNotes.value,...related()})).data;consent.value=false;}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
 async function createAnalysis(){if(!preview.value||!consent.value||requiresConnection()||!mayLeave())return;busy.value=true;error.value='';try{const created=(await api.post<AnalysisSession>('/reflection/analyses',{kind:preview.value.kind,start:preview.value.start,includeNotes:includeNotes.value,fingerprint:preview.value.fingerprint,consent:true,...related()})).data;session.value=created;resetAnalysisInput();preview.value=null;consent.value=false;message.value=kind.value==='DAY'?'请基于已同意的事实和文字，帮我做简短日复盘。只分析，不调整计划。':'请先总结本周事实和阻塞，不要直接调整或加量。';await history();notice.value='分析会话已建立，尚未调用AI。点击发送才使用每日次数。';}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
@@ -81,21 +161,30 @@ async function decision(value:'OPENED'|'DECLINED'|'LATER'){try{trend.value=(awai
 async function cleanQueue(){if((await listOperations(owner)).length)throw Error('请先处理同步队列和冲突；不会自动清理队列。');}
 async function loadTargets(){try{targets.value=(await api.get<PageResponse<{id:string;name:string}>>('/reflection/targets',{params:{mode:adjustMode.value,page:targetPage.value}})).data;}catch(e){error.value=apiMessage(e);}}
 const adjustmentLink=computed(()=>({path:'/ai',query:{mode:adjustMode.value,target:target.value}}));
-async function checkTarget(event:MouseEvent){try{await cleanQueue();if(!target.value)throw Error('请填入你本人要调整的对象编号。');}catch(e){event.preventDefault();error.value=apiMessage(e);}}
+async function checkTarget(event:MouseEvent){
+ event.preventDefault();
+ const destination=adjustmentLink.value;
+ try{await cleanQueue();if(!target.value||target.value!==destination.query.target||!inContext())throw Error('请填入你本人要调整的对象编号。');await router.push(destination);}catch(e){error.value=apiMessage(e);}
+}
 watch([includeNotes,includeTarget,target,adjustMode,()=>JSON.stringify(draft)],()=>{preview.value=null;consent.value=false;});
-watch(()=>route.fullPath,async()=>{if(route.path==='/reflection'){selectedKind.value=route.query.kind==='WEEK'?'WEEK':'DAY';selected.value=typeof route.query.date==='string'?route.query.date:localDate();await choose();}});
+watch(()=>route.fullPath,()=>{if(route.path==='/reflection'){
+ const next=route.query.kind==='WEEK'?'WEEK':'DAY',date=typeof route.query.date==='string'?route.query.date:localDate();
+ void showPeriod(next,date).catch(()=>showPeriod(next,localDate()));
+}});
+watch(unifiedWeek,value=>{if(value)void refreshWeeks();else resetWeeks();},{immediate:true});
+watch(desk,()=>{if(kind.value==='WEEK')void load();});
 function beforeUnload(e:BeforeUnloadEvent){if(dirty.value&&JSON.stringify(draft)!==localClean.value||message.value&&message.value!==analysisLocalClean.value||saving.value||busy.value){e.preventDefault();e.returnValue='';}}
 let timer:ReturnType<typeof setInterval>|undefined;
 onBeforeRouteLeave(mayLeave);onBeforeRouteUpdate(mayLeave);
 onMounted(()=>{baseline.value=JSON.stringify(draft);void load();if(!requiresConnection())void history();window.addEventListener('beforeunload',beforeUnload);timer=setInterval(()=>{if(pending.value&&!busy.value&&!requiresConnection())void refreshAnalysis();},2000);});
-onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEventListener('beforeunload',beforeUnload);});
+onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);window.removeEventListener('beforeunload',beforeUnload);});
 </script>
 <template>
 <div class="page reflection-page" :class="{'pc-reflection':desk}">
  <header class="page-head">
 <div>
-<h1>日周复盘</h1>
-<p>先看发生了什么，再决定下一步。不用每日完成率给自己打分。</p>
+<h1>{{desk?'跨工作区复盘':'日周复盘'}}</h1>
+<p v-if="!desk">先看发生了什么，再决定下一步。不用每日完成率给自己打分。</p>
 </div>
 <router-link v-if="!desk" class="btn" to="/reviews">原周期计划日复盘</router-link>
 </header>
@@ -106,10 +195,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
     </div>
     <ScheduleDatePicker v-model="selected" label="选择日期" :disabled="loading||saving||busy" required/>
     <button class="btn" type="button" :disabled="loading||saving||busy" @click="choose">查看所选日期</button>
-    <details class="pc-reflection-legacy">
-      <summary class="btn">其他复盘入口</summary>
-      <div><router-link class="btn" to="/reviews">原周期计划日复盘</router-link><router-link class="btn" to="/weekly-review">原周复盘入口</router-link></div>
-    </details>
+    <router-link class="btn" to="/reviews">周期计划每日复盘</router-link>
   </div>
   <p class="pc-reflection-period"><strong>{{kind==='DAY'?'当前日期':'本周范围'}}</strong> {{scopeDate}}</p>
  </section>
@@ -197,6 +283,12 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
  </section>
  <section class="section pc-reflection-editor">
 <h2>自己的记录</h2>
+<div v-if="unifiedWeek&&(distinctDrafts||mustSelectDraft)" class="reflection-drafts">
+  <p>{{distinctDrafts?'这台设备有两份周草稿。选择要编辑的一份，另一份会保留。':'还有一份本机草稿。选择后可以继续查看和编辑。'}}</p>
+  <div class="button-row" role="group" aria-label="周复盘本机草稿">
+    <button v-for="choice in draftChoices" :key="choice.source" type="button" class="btn" :aria-pressed="draftSource===choice.source" :disabled="loading||saving||busy" @click="selectDraft(choice)">{{choice.source==='weekly'?'旧周复盘草稿':'跨工作区复盘草稿'}}</button>
+  </div>
+</div>
 <form class="reflection-editor" @submit.prevent="save()">
 <fieldset :disabled="loading||saving" class="review-fields">
 <template v-if="desk">
@@ -210,7 +302,8 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </label>
 <label>下一步<textarea v-model="draft.nextFocus" maxlength="4000" rows="4"/>
 </label></template>
-<div class="self-report">
+<p v-if="textOnlyOffline" class="helper-text">旧草稿只含三段文字。联网读取本周记录后，即可填写精力、负担及其他选项。</p>
+<div v-else class="self-report">
 <template v-if="desk">
 <ReflectionRating v-model="draft.energy" label="精力自述（可选）" icon="battery" :options="energyOptions" clear-value="UNSPECIFIED" :disabled="loading||saving"/>
 <ReflectionRating v-model="draft.burden" label="负担自述（可选）" icon="weight" :options="burdenOptions" clear-value="UNSPECIFIED" :disabled="loading||saving"/>
@@ -224,9 +317,9 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </select>
 </label></template>
 </div>
-<label v-if="kind==='WEEK'" class="check">
+<label v-if="kind==='WEEK'&&!textOnlyOffline" class="check">
 <input v-model="draft.openToIncrease" type="checkbox"/>我愿意讨论少量增加投入（不代表同意修改计划）</label>
-<label class="check">
+<label v-if="!textOnlyOffline" class="check">
 <input v-model="draft.reviewed" type="checkbox"/>我已完成这次复盘，不再提醒本期复盘</label>
 <p class="helper-text">{{desk?'按你的感受填写精力和负担，也可以留空。':'自述不是健康评估，不根据完成率推断你的精力。保存文字不会改写任务或调用AI。'}}</p>
 <div v-if="needsCompare&&current" class="review-conflict">
@@ -238,7 +331,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <button class="btn" type="button" @click="adopt">已比较，采用最新版本号</button>
 </div>
 <div class="button-row">
-<button class="btn" type="button" :disabled="saving||!!localError" @click="save(true)">保存本机草稿</button>
+<button class="btn" type="button" :disabled="saving||!!localError||mustSelectDraft" @click="save(true)">保存本机草稿</button>
 <button class="btn primary" :disabled="saving||requiresConnection()||needsCompare||!current||!!localError">保存云端复盘</button>
 <button class="btn" type="button" :disabled="saving||requiresConnection()" @click="load">读取最新云端版本</button>
 </div>
@@ -247,6 +340,19 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </section>
  </div>
  <div id="reflection-full-width-details" class="pc-reflection-details"></div>
+ <section v-if="unifiedWeek" class="section pc-week-history" aria-labelledby="reflection-history-title">
+   <h2 id="reflection-history-title">周复盘历史</h2>
+   <p v-if="weekHistoryLoading" role="status">正在读取历史…</p>
+   <div v-if="weekHistoryError"><p class="error-text" role="alert">{{weekHistoryError}}</p><button type="button" class="btn" @click="retryWeeks">重新读取历史</button></div>
+   <template v-if="weekMonth?.rows.length">
+     <div class="pc-week-history-head"><h3>{{weekMonthLabel}}</h3><div class="button-row" role="group" aria-label="按月翻阅周复盘">
+       <button type="button" class="btn" :disabled="weekHistoryLoading||!weekMonth.older" @click="moveWeekMonth(1)">上一月</button>
+       <button type="button" class="btn" :disabled="weekHistoryLoading||weekMonth.first===0" @click="moveWeekMonth(-1)">下一月</button>
+     </div></div>
+     <button v-for="item in weekMonth.rows" :key="item.weekStart" type="button" class="btn pc-week-history-item" :aria-current="item.weekStart===start?'true':undefined" :disabled="weekHistoryLoading||loading||saving||busy" @click="chooseHistory(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button>
+   </template>
+   <p v-else-if="weekMonth&&!weekHistoryError&&!weekHistoryLoading">保存第一篇周复盘后，会在这里列出。</p>
+ </section>
  <section v-if="kind==='WEEK'&&trend" class="section">
 <h2>节奏回顾</h2>
 <p>{{trend.reason}}</p>
@@ -328,54 +434,54 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </div>
 <p class="helper-text">超时或结果未知时不自动重试、不自动退回占用，先刷新核对；手动业务和已保存文字仍可用。</p>
 </div>
+ <div id="reflection-ai-adjustment"></div>
  </section>
- <section v-if="kind==='WEEK'&&current?.reviewed" class="section">
-<h2>从建议到调整</h2>
+ <Teleport defer to="#reflection-ai-adjustment" :disabled="!desk">
+ <section v-if="kind==='WEEK'&&current?.reviewed" :class="desk?'pc-adjustment':'section'">
+<component :is="desk?'h3':'h2'">从建议到调整</component>
 <details><summary>回顾最近已确认的调整</summary><p>只列当前会话保留期内的已确认调整；这是应用记录，不代表已获得效果，下一次周复盘可写下实际感受。</p><p v-if="!recentAdjustments.length">暂没有仍在保留期内的已确认调整。</p><router-link v-for="s in recentAdjustments" :key="s.id" class="reflection-item" :to="{path:'/ai',query:{session:s.id}}">{{new Date(s.createdAt).toLocaleString('zh-CN')}} · {{s.mode==='PLAN'?'周期计划':s.mode==='ROUTE'?'目标路线':'今日待办'}}调整</router-link></details>
 <p>AI分析不会修改规划。如你主动决定调整，请在上方选择本人相关规划，再进入既有调整流程：重新同意载入、逐项比较、版本校验并确认。历史与已完成事项继续受保护。</p>
-<router-link v-if="/^[a-f0-9-]{36}$/.test(target)" class="btn" :to="adjustmentLink" @click="checkTarget">预览所选对象的AI调整</router-link>
+<router-link v-if="/^[a-f0-9-]{36}$/.test(target)" v-slot="{href}" :to="adjustmentLink" custom><a class="btn" :href="href" @click="checkTarget">预览所选对象的AI调整</a></router-link>
 <p v-else>先在“选择一份相关规划”中读取并选择对象。</p>
 <p class="helper-text">也可在计划、路线或待办详情中使用“AI调整”。目标路线仍是自由推进，不强加日期；这里不会删掉重建。</p>
-</section>
+ </section>
+ </Teleport>
  <details class="section pc-reflection-settings">
-<summary>复盘引导与时间设置</summary>
+<summary>{{desk?'复盘引导与节奏设置':'复盘引导与时间设置'}}</summary>
 <form class="reflection-preferences" @submit.prevent="savePrefs">
 <div class="pc-reflection-setting-grid">
 <div class="pc-reflection-setting">
 <h3 v-if="desk">复盘引导</h3>
 <label class="check">
-<input v-model="prefs.completionGuide" type="checkbox"/>当天适用事项首次全部完成时，显示一次轻量引导</label>
-<label v-if="desk" class="check"><input v-model="prefs.trendEnabled" type="checkbox"/>符合两周记录和冷却条件时显示节奏讨论入口</label>
+<input v-model="prefs.completionGuide" type="checkbox" :disabled="desk&&(busy||!prefsBaseline)"/>当天适用事项首次全部完成时，显示一次轻量引导</label>
+<label v-if="desk" class="check"><input v-model="prefs.trendEnabled" type="checkbox" :disabled="busy||!prefsBaseline"/>符合两周记录和冷却条件时显示节奏讨论入口</label>
 </div>
-<div class="pc-reflection-setting">
-<h3 v-if="desk">日提醒</h3>
+<div v-if="!desk" class="pc-reflection-setting">
 <label class="check">
 <input v-model="prefs.dailyEnabled" type="checkbox"/>日复盘定时提醒</label>
-<PlanTimeInput v-if="desk" v-model="prefs.dailyTime" label="日复盘时间（北京时间）" :disabled="busy"/>
-<label v-else>日复盘时间（北京时间）<input v-model="prefs.dailyTime" type="time" required/>
+<label>日复盘时间（北京时间）<input v-model="prefs.dailyTime" type="time" required/>
 </label>
 </div>
-<div class="pc-reflection-setting">
-<h3 v-if="desk">周提醒</h3>
+<div v-if="!desk" class="pc-reflection-setting">
 <label class="check">
 <input v-model="prefs.weeklyEnabled" type="checkbox"/>周复盘定时提醒</label>
-<ScheduleSelect v-if="desk" :model-value="String(prefs.weekDay)" label="周复盘提醒日" :options="weekdays" :disabled="busy" @update:model-value="prefs.weekDay=Number($event)"/>
-<label v-else>周复盘提醒日<select v-model.number="prefs.weekDay">
+<label>周复盘提醒日<select v-model.number="prefs.weekDay">
 <option v-for="(day,i) in ['一','二','三','四','五','六','日']" :key="i" :value="i+1">星期{{day}}</option>
 </select>
 </label>
-<PlanTimeInput v-if="desk" v-model="prefs.weeklyTime" label="周复盘时间（北京时间）" :disabled="busy"/>
-<label v-else>周复盘时间（北京时间）<input v-model="prefs.weeklyTime" type="time" required/>
+<label>周复盘时间（北京时间）<input v-model="prefs.weeklyTime" type="time" required/>
 </label>
 </div>
 </div>
 <label v-if="!desk" class="check">
 <input v-model="prefs.trendEnabled" type="checkbox"/>符合两周记录和冷却条件时显示节奏讨论入口</label>
 <div class="pc-reflection-settings-actions">
-<button class="btn" :disabled="busy||requiresConnection()">保存复盘引导设置</button>
-<router-link v-if="desk" class="btn pc-reflection-system-link" to="/reminders">查看设备系统提醒</router-link>
+<button class="btn" :disabled="busy||requiresConnection()||desk&&!prefsBaseline">保存复盘引导设置</button>
+<router-link v-if="desk" class="btn pc-reflection-system-link" to="/reminders#reflection-reminders">设置日周复盘提醒</router-link>
 </div>
-<p>日、周、待办收尾开关独立；相同时刻合并成一次系统通知。无适用事项、已完成对应复盘或免打扰时不发。系统通知仍须在“系统提醒”页单独开启，关闭浏览器不承诺投递。</p>
+<p v-if="prefsError" class="error-text" role="alert">{{prefsError}}</p>
+<button v-if="desk&&prefsError" class="btn" type="button" :disabled="loading||busy||requiresConnection()" @click="rereadGuide">重新读取设置</button>
+<p v-if="!desk">日、周、待办收尾开关独立；相同时刻合并成一次系统通知。无适用事项、已完成对应复盘或免打扰时不发。系统通知仍须在“系统提醒”页单独开启，关闭浏览器不承诺投递。</p>
 </form>
 <router-link v-if="!desk" class="btn" to="/reminders">查看设备系统提醒</router-link>
 </details>
@@ -385,6 +491,11 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 .review-fields{border:0;padding:0;margin:0;min-width:0}
 .review-select,.item-filters,.self-report{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:24px 0}.review-select{grid-template-columns:1fr 1fr auto auto;align-items:end}.reflection-page label{display:grid;gap:8px;margin:12px 0}.reflection-page .check{display:flex;align-items:flex-start;gap:10px;line-height:1.8}.check input{width:18px;min-height:18px;flex:0 0 18px;margin-top:5px}.reflection-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-left:1px solid var(--line);border-top:1px solid var(--line);margin:24px 0}.reflection-metrics article{padding:24px;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}.reflection-metrics strong{font-size:48px;color:#002fa7;font-weight:500}.reflection-page p,.reflection-page small{line-height:1.8}.reflection-item{display:flex;justify-content:space-between;gap:20px;padding:16px 0;border-bottom:1px solid var(--line)}.reflection-item small{color:var(--muted)}.reflection-editor,.reflection-preferences{max-width:860px}.reflection-page textarea{width:100%;min-width:0}.button-row{flex-wrap:wrap}.review-conflict,.analysis-preview{padding:20px;background:#f7f7f8;border:1px solid var(--line);margin:20px 0}.analysis-preview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto}.analysis-conversation{max-width:860px;max-height:720px;overflow:auto;margin-top:24px}.analysis-conversation article{border-top:1px solid var(--line);padding:20px 0}.review-prose{white-space:pre-wrap;overflow-wrap:anywhere}.reflection-page details>summary{cursor:pointer;color:#002fa7}.reflection-page input,.reflection-page select{min-width:0;max-width:100%}@media(max-width:800px){.review-select{grid-template-columns:repeat(2,minmax(0,1fr))}.reflection-metrics{grid-template-columns:minmax(0,1fr)}.reflection-metrics article{padding:20px}.reflection-item{flex-direction:column;gap:8px}.self-report,.item-filters{grid-template-columns:minmax(0,1fr)}.reflection-page .button-row .btn{flex:1;min-width:140px}.analysis-conversation{max-height:70dvh}}
 .pc-reflection .page-head{border:0;padding-block:12px 14px}
+.pc-week-history-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:8px}
+.pc-week-history-item{width:100%;display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);justify-items:start;gap:8px 14px;text-align:left;border:0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.pc-week-history-item[aria-current=true],.reflection-drafts button[aria-pressed=true]{color:var(--blue);background:var(--blue-soft)}
+.reflection-drafts,.pc-adjustment{border-top:1px solid var(--line);padding:10px 0}
+@media(max-width:720px){.pc-week-history-item{grid-template-columns:1fr}}
 .pc-reflection .page-head .btn,.pc-reflection-tools a{text-decoration:none;text-align:center}
 .pc-reflection-workspace{display:contents}
 .pc-reflection .pc-reflection-workspace{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);grid-template-areas:"editor facts";gap:12px;align-items:start}
