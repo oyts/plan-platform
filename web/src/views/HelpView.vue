@@ -76,7 +76,7 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
       <summary v-if="desk" id="capability-guide">功能指南</summary>
       <header v-else class="section-title"><h2 id="capability-guide">功能与边界</h2></header>
       <p v-if="!desk" class="help-note">以下为本客户端的功能说明，Web、Windows 和 Android 共用业务代码。具体开放情况取决于服务器配置和账号权限，不能据此认定候选包已完成真机验收。</p>
-      <div class="help-capabilities"><article v-for="item in capabilityGuide" :key="item.name"><span>{{item.scope}}</span><h3>{{desk&&item.path==='/reflection'?'跨工作区复盘':item.name}}</h3><p>{{item.detail}}</p><router-link v-if="auth.user" :to="item.path">前往功能</router-link></article></div>
+      <div class="help-capabilities"><article v-for="item in capabilityGuide" :key="item.name"><span>{{item.scope}}</span><h3>{{desk&&item.path==='/reflection'?'跨工作区复盘':item.name}}</h3><p>{{item.detail}}</p><router-link v-if="auth.user" :class="{'help-guide-link':desk}" :aria-label="desk?`前往${item.path==='/reflection'?'跨工作区复盘':item.name}`:undefined" :to="item.path">前往功能</router-link></article></div>
     </component>
     <section class="section help-answers" aria-labelledby="help-faq">
       <h2 id="help-faq">{{desk?'常见问题':'使用中遇到问题'}}</h2>
@@ -114,6 +114,9 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
 .help-device-actions{flex-wrap:wrap}
 .pc-help-page .section>summary:first-child{padding:12px 16px}
 .pc-help-page .help-capabilities article,.pc-help-page .help-answers{padding:12px 16px}
+.help-guide-link{display:inline-flex;align-items:center;gap:10px;min-height:36px;max-width:100%;padding:4px 10px;border:1px solid var(--line);border-radius:6px;color:var(--blue);background:var(--paper);font-size:.85rem;font-weight:650;text-decoration:none}
+.help-guide-link::after{content:'';width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);flex:none}
+.help-guide-link:hover{background:var(--blue-soft);border-color:var(--blue)}
 .pc-help-page .help-answers details{padding:10px 0}
 .pc-help-page .help-questions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px;align-items:start}
 .pc-help-page .help-answers .button-row{margin-top:10px}

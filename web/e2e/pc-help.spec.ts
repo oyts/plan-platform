@@ -54,6 +54,13 @@ test('PC Help separates its three versions and checks the server only on request
  const guide=page.locator('summary').filter({hasText:'功能指南'});
  await expect(page.getByRole('heading',{name:'跨工作区复盘'})).toBeHidden();
  await guide.focus();await page.keyboard.press('Enter');await expect(page.getByRole('heading',{name:'跨工作区复盘'})).toBeVisible();
+ const guideLinks=page.locator('.help-capabilities a');
+ await expect(guideLinks).toHaveCount(10);
+ for(const link of await guideLinks.all())await expect(link).toHaveCSS('text-decoration-line','none');
+ const reflection=page.getByRole('link',{name:'前往跨工作区复盘'});
+ await expect(reflection).toHaveAttribute('href','#/reflection');
+ await reflection.focus();await expect(reflection).toBeFocused();
+ await reflection.press('Enter');await expect(page).toHaveURL(/#\/reflection$/);
 });
 
 test('the client and direct version links place keyboard focus at visible history, including on a narrow window',async({page},info)=>{
@@ -69,10 +76,21 @@ test('the client and direct version links place keyboard focus at visible histor
  await more.focus();await page.keyboard.press('Enter');
  const less=history.getByRole('button',{name:'收起更早版本'});
  await expect(less).toBeFocused();
- await expect(history.locator('summary')).toHaveCount(10);
+ await expect(history.locator('summary')).toHaveCount(7);
+ const pager=history.getByRole('group',{name:'更早版本分页'});
+ const previous=pager.getByRole('button',{name:'上一页'}),next=pager.getByRole('button',{name:'下一页'});
+ await expect(previous).toBeDisabled();
+ await expect(pager.getByRole('status')).toHaveText('第 1 / 2 页');
  await expect(history.locator('summary',{hasText:'0.1.27'})).toBeVisible();
- await page.keyboard.press('Enter');await expect(history.locator('summary')).toHaveCount(3);
+ await next.press('Enter');
+ await expect(pager.getByRole('status')).toHaveText('第 2 / 2 页');
+ await expect(next).toBeDisabled();await expect(history.locator('summary')).toHaveCount(6);
+ await expect(history.locator('summary',{hasText:'0.1.21'})).toBeVisible();
+ await previous.click();await expect(history.locator('summary',{hasText:'0.1.27'})).toBeVisible();
+ await next.click();await less.click();await expect(history.locator('summary')).toHaveCount(3);
  await expect(more).toBeFocused();
+ await more.click();await expect(pager.getByRole('status')).toHaveText('第 1 / 2 页');
+ await less.click();
  const former=history.locator('summary',{hasText:'0.1.29'});
  await expect(former).toContainText('本地体验');await former.focus();await page.keyboard.press('Enter');
  await expect(history.getByText(/桌面侧栏使用各功能独立图标/)).toBeVisible();
