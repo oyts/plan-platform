@@ -49,7 +49,7 @@ async function setup(page:Page,theme:'simple'|'stars'|'web'='simple',failRoutes=
      const q=search.get('search')??'',size=Number(search.get('size'));
      state.todos.push({page:n,size,q});
      if(n===1&&state.failTodoPage)return fail('合成待办第二页读取失败');
-     return ok(list(Array.from({length:12},(_,index)=>({id:'todo-'+index,title:`合成待办 ${index+1}`,done:search.get('status')==='DONE',note:state.longTodoNotes&&index<2?(index===0?'这是一条用于检验多行换行和操作入口的合成长备注。'.repeat(14):'LONG_UNBROKEN_NOTE_'.repeat(22)):'合成待办说明',dueDate:'2026-10-10'})).filter(row=>row.title.includes(q)),n));
+     return ok(list(Array.from({length:12},(_,index)=>({id:'todo-'+index,title:`合成待办 ${index+1}`,done:search.get('status')==='DONE',note:state.longTodoNotes?(['这是一条用于检验多行换行和操作入口的合成长备注。'.repeat(14)+'\n第二段原文。','LONG_UNBROKEN_NOTE_'.repeat(22),'  \n  '][index]??'合成待办说明'):'合成待办说明',dueDate:'2026-10-10'})).filter(row=>row.title.includes(q)),n));
    }
    return ok([]);
  });
@@ -79,8 +79,17 @@ test('PC plan and route copy source, date details and explicit confirmation',asy
  await page.screenshot({path:info.outputPath('copy-wide.png')});
  await choose(page,'复制模式','目标路线');await expect(page.getByRole('heading',{name:'日期与休息日'})).toHaveCount(0);
  await choose(page,'来源','合成路线乙');await btn(page,'预览结构复制').click();
+ await expect(page.getByRole('heading',{name:'确认前预览'})).toBeFocused();
+ await expect(btn(page,'预览结构复制')).not.toHaveClass(/\bprimary\b/);
  await expect(btn(page,'确认创建副本')).toBeDisabled();expect(state.apply).toHaveLength(0);
  expect(state.preview[0]).toMatchObject({kind:'ROUTE',sourceId:routeB,name:'合成路线乙（副本）',startDate:null,endDate:null});
+ await page.getByLabel(consent,{exact:true}).check();await btn(page,'返回修改').click();
+ await expect(btn(page,'预览结构复制')).toBeFocused();
+ await expect(btn(page,'确认创建副本')).toHaveCount(0);
+ await btn(page,'预览结构复制').click();await expect(btn(page,'确认创建副本')).toBeDisabled();
+ await page.getByLabel('副本名称',{exact:true}).fill('修改后的副本');
+ await expect(btn(page,'确认创建副本')).toHaveCount(0);
+ await btn(page,'预览结构复制').click();await expect(btn(page,'确认创建副本')).toBeDisabled();
  await page.getByLabel(consent,{exact:true}).check();await btn(page,'确认创建副本').click();
  await expect(page.getByRole('status')).toContainText('结构副本已创建');
  expect(state.apply[0].operationKey).toMatch(/^[0-9a-f-]{36}$/);
@@ -95,11 +104,15 @@ test('PC batch read failure, empty selection, protection and unknown result reus
  state.failBatch=false;await btn(page,'重新读取重复批次').click();
  await choose(page,'选择计划','无批次计划');await expect(page.getByText('这个计划没有重复批次。')).toBeVisible();
  await choose(page,'选择计划','合成周期计划');await choose(page,'重复批次','合成重复练习 · 4 项');
+ await page.setViewportSize({width:420,height:720});
  await page.getByLabel('统一平移天数').fill('2');await btn(page,'预览批量差异').click();
  await expect(page.getByText('合成已开始任务：已有计时')).toBeVisible();
+ await expect(page.getByRole('heading',{name:'确认前预览'})).toBeFocused();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await expect(btn(page,'确认应用批量调整')).toBeDisabled();await page.getByLabel(consent,{exact:true}).check();
  state.failApply=true;await btn(page,'确认应用批量调整').click();await expect(page.getByRole('alert')).toHaveText('合成提交结果待核对');
  const key=state.apply[0].operationKey;await expect(page.getByRole('region',{name:'待确认的编排结果'})).toBeVisible();
+ await page.setViewportSize({width:1280,height:840});
  await page.reload();await openFromDesktop(page);await expect(page.getByRole('region',{name:'待确认的编排结果'})).toBeVisible();
  state.failApply=false;await btn(page,'原样重试确认结果').click();await expect(page.getByRole('status')).toContainText('已调整 1 项未来实例');
  expect(state.apply[1]).toEqual(state.apply[0]);expect(state.apply[1].operationKey).toBe(key);
@@ -165,6 +178,22 @@ test('PC todo history long notes leave the entire link readable at desktop and n
  const state=await setup(page);state.longTodoNotes=true;
  await page.setViewportSize({width:1282,height:900});
  await btn(page,'历史查询').click();await btn(page,'待办').click();await btn(page,'查询待办历史').click();
+ const rows=page.locator('.organize-todo-row');await expect(rows).toHaveCount(10);
+ const first=rows.nth(0),second=rows.nth(1),initial=first.getByRole('button',{name:'展开备注'});
+ await expect(first.locator('p')).toHaveText(/…$/);
+ await expect(initial).toHaveAttribute('aria-expanded','false');
+ expect(Array.from((await first.locator('p').textContent())??'').length).toBeLessThanOrEqual(91);
+ await expect(rows.nth(2).locator('p')).toHaveCount(0);
+ await expect(rows.nth(3).locator('p')).toHaveText('合成待办说明');
+ await expect(rows.nth(3).getByRole('button')).toHaveCount(0);
+ await first.scrollIntoViewIfNeeded();
+ await first.screenshot({path:info.outputPath('long-note-summary.png')});
+ await initial.focus();await page.keyboard.press('Enter');
+ const collapse=first.getByRole('button',{name:'收起备注'});await expect(collapse).toBeFocused();
+ await expect(collapse).toHaveAttribute('aria-expanded','true');
+ expect(await first.locator('p').textContent()).toContain('\n第二段原文。');
+ await expect(second.getByRole('button',{name:'展开备注'})).toHaveAttribute('aria-expanded','false');
+ await second.getByRole('button',{name:'展开备注'}).click();
  const geometry=async(narrow:boolean)=>{
    const rows=page.locator('.organize-todo-row');await expect(rows).toHaveCount(10);
    const data=await rows.evaluateAll(nodes=>nodes.slice(0,2).map(row=>{
@@ -183,9 +212,16 @@ test('PC todo history long notes leave the entire link readable at desktop and n
    await expect(link).toHaveAttribute('href',/#\/todos\?date=2026-10-10&focus=todo-0$/);
    await link.focus();await expect(link).toBeFocused();
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-   await page.screenshot({path:info.outputPath(narrow?'long-note-narrow.png':'long-note-wide.png')});
+   await rows.first().screenshot({path:info.outputPath(narrow?'long-note-narrow.png':'long-note-wide.png')});
  };
  await geometry(false);
  await page.setViewportSize({width:420,height:700});
  await geometry(true);
+ await collapse.focus();await page.keyboard.press('Space');
+ await expect(first.getByRole('button',{name:'展开备注'})).toBeFocused();
+ await expect(first.locator('p')).toHaveText(/…$/);
+ await expect(second.getByRole('button',{name:'收起备注'})).toHaveAttribute('aria-expanded','true');
+ await btn(page,'下一页待办').click();await btn(page,'上一页待办').click();
+ await expect(first.getByRole('button',{name:'展开备注'})).toHaveAttribute('aria-expanded','false');
+ await expect(second.getByRole('button',{name:'展开备注'})).toHaveAttribute('aria-expanded','false');
 });
