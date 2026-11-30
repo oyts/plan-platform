@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import { requiresConnection } from '@/connectionState';
 import { listOperations, onQueueChange } from '@/offlineQueue';
@@ -7,6 +7,7 @@ import { downloadFile, downloadErrorMessage } from '@/download';
 import { backupRecordLabels, readPrivateBackup, MAX_BACKUP_BYTES, type BackupPreview, type RestoreReport, type WeeklyCopy, type DailyCopy } from '@/personalData';
 import {energyLabels,burdenLabels,type Energy,type Burden} from '@/reflection';
 import type { PageResponse } from '@/types';
+import AiJsonFile from './AiJsonFile.vue';
 const emit=defineEmits<{restored:[]}>();
 const props=defineProps<{compact?:boolean;showBackup?:boolean}>();
 const owner=currentQueueOwner(), scope=serverScope();let active=true,stopQueue:(()=>void)|undefined;
@@ -14,14 +15,21 @@ const busy=ref(''), error=ref(''), notice=ref(''), queue=ref<number|null>(null),
 const mayPreview=ref(false), confirmed=ref(false), fileInput=ref<HTMLInputElement|null>(null), operation=ref(crypto.randomUUID());
 const history=ref<PageResponse<RestoreReport>|null>(null),historyPage=ref(0),copies=ref<PageResponse<WeeklyCopy>|null>(null),copyPage=ref(0);
 const dayCopies=ref<PageResponse<DailyCopy>|null>(null),dayCopyPage=ref(0);
+const backupLabels=Object.entries(backupRecordLabels);
+const previewLabels=computed(()=>props.compact?backupLabels.filter(([key])=>(preview.value?.counts[key]??0)>0):backupLabels);
 function clearFeedback(){error.value='';notice.value='';}
 const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 watch(mayPreview,value=>{if(!value){preview.value=null;confirmed.value=false;}});
 const stamp=()=>new Date().toISOString().replace(/[-:.]/g,'').slice(0,15);
 async function counts(){try{queue.value=owner?(await listOperations(owner)).length:0;}catch{queue.value=null;}}
 async function choose(event:Event){
+  const file=(event.target as HTMLInputElement).files?.[0];
+  if(file)await chooseFile(file);
+}
+async function chooseFile(file:File){
+  if(busy.value||!inContext())return;
   backup.value=null;preview.value=null;confirmed.value=false;mayPreview.value=false;fileName.value='';error.value='';notice.value='';operation.value=crypto.randomUUID();
-  const file=(event.target as HTMLInputElement).files?.[0];if(!file)return;busy.value='read';
+  busy.value='read';
   try{if(file.size>MAX_BACKUP_BYTES)throw new Error('备份文件不能超过 5 MiB。');const value=readPrivateBackup(await file.text(),file.size);if(inContext()){backup.value=value;fileName.value=file.name;}}
   catch(e){if(inContext())error.value=apiMessage(e);}finally{busy.value='';}
 }
@@ -34,6 +42,7 @@ async function download(kind:'backup'|'routes'|'todos'|'weekly'|'daily'){
 }
 async function preflight(){
   if(!backup.value||!mayPreview.value||busy.value||requiresConnection())return;busy.value='preview';error.value='';notice.value='';confirmed.value=false;
+  if(props.compact)preview.value=null;
   try{const value=(await api.post<BackupPreview>('/data/preview',backup.value,{timeout:60000})).data;if(inContext())preview.value=value;}
   catch(e){if(inContext())error.value=apiMessage(e);}finally{busy.value='';}
 }
@@ -57,16 +66,19 @@ onUnmounted(()=>{active=false;stopQueue?.();});
 <section class="personal-data" :class="{'personal-data--compact':compact}" :aria-label="compact?'个人数据':'个人备份与恢复'">
   <p v-if="error" class="error-text" role="alert">{{error}}</p>
 <p v-if="notice" class="success-text" role="status">{{notice}}</p>
-  <p v-if="requiresConnection()" class="data-notice">当前离线：仍可选择本机文件查看格式；云端导出、完整预检和恢复需要联网，不会加入离线队列。</p>
+  <p v-if="requiresConnection()" class="data-notice">{{compact?'当前离线，可以选文件；请联网后导出、预检或恢复。':'当前离线：仍可选择本机文件查看格式；云端导出、完整预检和恢复需要联网，不会加入离线队列。'}}</p>
   <slot v-if="compact" name="exports" :download="download" :busy="busy" :offline="requiresConnection()" :clear-feedback="clearFeedback"/>
   <div v-show="!props.compact||props.showBackup">
-  <p class="data-notice">当前设备{{queue===null?'队列数量暂不可读取':`有 ${queue} 项待同步操作`}}。以下文件仅包含已同步数据，不会提交、清除或打包本机队列。私有 JSON 含计划与复盘正文，请勿公开分享。</p>
+  <p v-if="!compact" class="data-notice">当前设备{{queue===null?'队列数量暂不可读取':`有 ${queue} 项待同步操作`}}。以下文件仅包含已同步数据，不会提交、清除或打包本机队列。私有 JSON 含计划与复盘正文，请勿公开分享。</p>
+  <p v-else-if="queue!==0" class="data-notice">{{queue===null?'暂时无法读取待同步操作。':`这台设备有 ${queue} 项待同步操作，备份只含已同步数据。`}} <router-link to="/sync">查看同步</router-link></p>
   <div class="data-layout">
 <section aria-labelledby="private-backup">
 <h2 id="private-backup">可恢复的私有备份</h2>
-<p>保存三种模式的结构、休息日、进度、已结算流水和复盘。恢复时重新分配编号，归属当前账号，不覆盖已有内容。</p>
-<p class="helper-text">不包含账号凭据、AI 对话、反馈、本机草稿与队列、客户端偏好或服务器配置。正在运行的计时只保留已结算部分，恢复为暂停。每份文件最多 5 MiB、20000 条记录，每条路线最多 1000 步。</p>
+<p v-if="compact">保存三种模式已同步的数据。备份含计划和复盘正文，请妥善保管。</p>
+<p v-else>保存三种模式的结构、休息日、进度、已结算流水和复盘。恢复时重新分配编号，归属当前账号，不覆盖已有内容。</p>
+<p v-if="!compact" class="helper-text">不包含账号凭据、AI 对话、反馈、本机草稿与队列、客户端偏好或服务器配置。正在运行的计时只保留已结算部分，恢复为暂停。每份文件最多 5 MiB、20000 条记录，每条路线最多 1000 步。</p>
 <button class="btn primary" :disabled="!!busy||requiresConnection()" @click="download('backup')">{{busy==='backup'?'正在生成私有备份…':'下载私有 JSON 备份'}}</button>
+<details v-if="compact" class="data-disclosure"><summary>备份内容与限制</summary><p>包含三种模式的结构、休息日、进度、已结算流水及复盘。运行中的计时仅恢复已结算部分，标记为暂停。</p><p>不包含账号凭据、AI 对话、反馈、本机草稿与队列、客户端偏好或服务器配置。每份文件最多 5 MiB、20000 条记录，每条路线最多 1000 步。</p></details>
     <div v-if="!compact" class="data-readable">
 <h3>便于阅读的导出</h3>
 <p>CSV 供表格阅读，不用于关系恢复。所有导出仅含本人已同步数据，包含保留的归档与删除状态。</p>
@@ -80,20 +92,29 @@ onUnmounted(()=>{active=false;stopQueue?.();});
   </section>
 <section aria-labelledby="private-restore">
 <h2 id="private-restore">恢复为新副本</h2>
-<label>选择私有 JSON 备份<input ref="fileInput" type="file" accept=".json,application/json" :disabled="!!busy" @change="choose"/>
+<p v-if="compact">恢复到当前账号，已有内容保持不变。</p>
+<div :class="compact?'data-restore-step':undefined">
+<h3 v-if="compact">1. 选择文件</h3>
+<AiJsonFile v-if="compact" label="选择私有 JSON 备份" :name="fileName" :disabled="!!busy" @selected="chooseFile"/>
+<label v-else>选择私有 JSON 备份<input ref="fileInput" type="file" accept=".json,application/json" :disabled="!!busy" @change="choose"/>
 </label>
-<p class="helper-text">文件只在本页内存中读取，尚未发送。离开后需重新选择，原文件不会被修改。</p>
+<p class="helper-text">{{compact?'选择文件只在本机读取，点预检才发送到当前服务器。':'文件只在本页内存中读取，尚未发送。离开后需重新选择，原文件不会被修改。'}}</p>
+</div>
     <template v-if="backup">
-<p>已选择：<strong class="data-file">{{fileName}}</strong>
+<div :class="compact?'data-restore-step':undefined">
+<h3 v-if="compact">2. 只读预检</h3>
+<p v-if="!compact">已选择：<strong class="data-file">{{fileName}}</strong>
 </p>
 <label class="data-check">
 <input v-model="mayPreview" type="checkbox" :disabled="!!busy"/>我确认这是获准使用的私有备份，同意将文件发送到当前登录服务器进行只读预检。</label>
 <button class="btn" :disabled="!!busy||!mayPreview||requiresConnection()" @click="preflight">{{busy==='preview'?'正在预检…':'只读预检，不恢复数据'}}</button>
+</div>
 </template>
     <section v-if="preview" class="data-preview" aria-label="备份预检结果">
+<p v-if="compact" class="data-step-caption">3. 核对并确认</p>
 <h3>预检通过 · {{preview.totalRecords}} 条记录</h3>
-<dl class="data-counts">
-<template v-for="(label,key) in backupRecordLabels" :key="key">
+<dl v-if="previewLabels.length" class="data-counts">
+<template v-for="[key,label] in previewLabels" :key="key">
 <dt>{{label}}</dt>
 <dd>{{preview.counts[key]??0}}</dd>
 </template>
@@ -101,7 +122,10 @@ onUnmounted(()=>{active=false;stopQueue?.();});
 <ul>
 <li v-for="warning in preview.warnings" :key="warning">{{warning}}</li>
 </ul>
-<p class="helper-text data-file">文件指纹：{{preview.checksum}}</p>
+<details v-if="compact" class="data-disclosure"><summary>查看完整数量和文件指纹</summary>
+<dl class="data-counts"><template v-for="[key,label] in backupLabels" :key="key"><dt>{{label}}</dt><dd>{{preview.counts[key]??0}}</dd></template></dl>
+<p class="helper-text data-file">{{preview.checksum}}</p></details>
+<p v-else class="helper-text data-file">文件指纹：{{preview.checksum}}</p>
 <label class="data-check">
 <input v-model="confirmed" type="checkbox" :disabled="!!busy"/>我已核对以上数量和限制，确认恢复为新副本。日周复盘保存在下方只读副本中，不覆盖当前记录。</label>
 <button class="btn primary" :disabled="!!busy||!confirmed||requiresConnection()" @click="restore">{{busy==='restore'?'正在原子恢复，请稍候…':'确认恢复为新副本'}}</button>
@@ -180,4 +204,11 @@ onUnmounted(()=>{active=false;stopQueue?.();});
 .personal-data--compact .data-layout .data-check{margin:10px 0}
 .personal-data--compact .data-restore-history>summary{cursor:pointer;font-weight:700;color:var(--blue)}
 .personal-data--compact .data-history{margin:12px 0 0;padding-top:12px}
+.personal-data--compact .data-restore-step{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.personal-data--compact .data-restore-step h3{margin:0 0 6px}
+.personal-data--compact .data-restore-step>.helper-text{margin:6px 0 0}
+.data-disclosure{margin-top:8px}
+.data-disclosure summary{cursor:pointer;color:var(--blue);font-weight:650}
+.data-disclosure summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.data-step-caption{margin:0 0 4px;color:var(--muted);font-size:.82rem;font-weight:650}
 </style>

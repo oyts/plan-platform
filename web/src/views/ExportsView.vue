@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { api, apiMessage } from '@/api/client';
 import type { Plan } from '@/types';
 import { downloadFile, downloadErrorMessage } from '@/download';
@@ -15,7 +15,19 @@ const desk=computed(isSimplePlanDesktop),tab=ref<'exports'|'backup'>('exports'),
 function clearFeedback(){error.value='';notice.value='';}
 const validRange=computed(()=>validPlanDate(from.value)&&validPlanDate(to.value,from.value));
 const planOptions=computed(()=>[{value:'',label:'请选择计划'},...plans.value.map(plan=>({value:plan.id,label:plan.name}))]);
-const planExports=[{key:'tasks',label:'下载任务 CSV'},{key:'stats',label:'下载统计 CSV'},{key:'reflectionsCsv',label:'下载计划复盘 CSV'},{key:'reflectionsMd',label:'下载计划复盘 Markdown'}] as const;
+const planExports=[{key:'tasks',label:'下载任务 CSV'},{key:'stats',label:'下载统计 CSV'}] as const;
+const reviewMenu=ref<HTMLDetailsElement>();
+const planUnavailable=computed(()=>!planId.value||!validRange.value||loading.value||!!planError.value||!!busy.value||requiresConnection());
+function closeReviewMenu(returnFocus=false){
+  const menu=reviewMenu.value;if(!menu?.open)return;
+  if(returnFocus)menu.querySelector<HTMLElement>('summary')?.focus();
+  menu.open=false;
+}
+function reviewFocusOut(event:FocusEvent){if(event.relatedTarget instanceof Node&&!reviewMenu.value?.contains(event.relatedTarget))closeReviewMenu();}
+function exportReview(kind:'reflectionsCsv'|'reflectionsMd',clearAccountFeedback:()=>void){
+  closeReviewMenu(true);clearAccountFeedback();void download(kind);
+}
+watch([tab,planId,from,to],()=>closeReviewMenu());
 async function load() {if(loading.value)return;loading.value=true;planError.value='';
   try{plans.value=(await api.get<Plan[]>('/plans')).data;planId.value||=plans.value[0]?.id??'';}
   catch(e){planError.value=apiMessage(e);if(!desk.value)error.value=planError.value;}finally{loading.value=false;}}
@@ -44,9 +56,9 @@ onMounted(load);
         <div v-show="tab==='exports'" class="data-center-exports">
           <p class="data-center-caption">导出仅包含当前账号已同步的数据。CSV 和 Markdown 可阅读，恢复数据请使用私有 JSON 备份。</p>
           <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" class="success-text" role="status">{{notice}}</p>
-          <section class="data-center-card" aria-labelledby="export-plan-heading">
-            <h2 id="export-plan-heading">周期计划</h2>
-            <p>按所选计划及日期范围，导出任务、统计或每日复盘。</p>
+          <section class="data-center-card" aria-labelledby="export-scope-heading">
+            <h2 id="export-scope-heading">周期计划导出范围</h2>
+            <p>所选计划和日期仅用于下方「周期计划」导出。</p>
             <p v-if="loading" role="status">正在读取计划…</p>
             <div v-else-if="planError" class="button-row"><p class="error-text" role="alert">{{planError}}</p><button class="btn" type="button" @click="load">重试读取计划</button></div>
             <p v-else-if="!plans.length">暂无可导出的周期计划。</p>
@@ -55,11 +67,26 @@ onMounted(load);
               <ScheduleDatePicker v-model="from" label="开始日期" :max="to" :disabled="!!busy"/>
               <ScheduleDatePicker v-model="to" label="结束日期" :min="from" :disabled="!!busy"/>
             </div>
-            <div class="button-row"><button v-for="item in planExports" :key="item.key" class="btn" type="button" :disabled="!planId||!validRange||loading||!!planError||!!busy||!!accountBusy||offline" @click="clearAccountFeedback();download(item.key)">{{busy===item.key?'正在生成…':item.label}}</button></div>
           </section>
           <div class="data-center-modes">
-            <section class="data-center-card" aria-labelledby="export-routes-heading"><h2 id="export-routes-heading">目标路线</h2><p>导出账号的路线和步骤，含保留的归档与删除状态。</p><button class="btn" type="button" :disabled="!!busy||!!accountBusy||offline" @click="clearFeedback();downloadAccount('routes')">导出目标路线 CSV</button></section>
-            <section class="data-center-card" aria-labelledby="export-todos-heading"><h2 id="export-todos-heading">今日待办</h2><p>导出账号的待办记录，包含历史日期及保留的删除状态。</p><button class="btn" type="button" :disabled="!!busy||!!accountBusy||offline" @click="clearFeedback();downloadAccount('todos')">导出今日待办 CSV</button></section>
+            <section class="data-center-card" aria-labelledby="export-plan-heading">
+              <h2 id="export-plan-heading">周期计划</h2>
+              <p>导出所选周期计划的任务、统计或每日复盘。</p>
+              <div class="data-center-downloads">
+                <button v-for="item in planExports" :key="item.key" class="btn" type="button" :disabled="planUnavailable||!!accountBusy" @click="clearAccountFeedback();download(item.key)">{{busy===item.key?'正在生成…':item.label}}</button>
+                <details ref="reviewMenu" class="data-center-review-menu" @keydown.esc.stop="closeReviewMenu(true)" @focusout="reviewFocusOut">
+                  <summary class="btn" :aria-disabled="planUnavailable||!!accountBusy" @click="(planUnavailable||!!accountBusy)&&$event.preventDefault()">
+                    {{busy.startsWith('reflections')?'正在生成…':'导出复盘'}}<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+                  </summary>
+                  <div class="data-center-review-formats" role="group" aria-label="计划复盘导出格式">
+                    <button class="btn" type="button" :disabled="planUnavailable||!!accountBusy" @click="exportReview('reflectionsCsv',clearAccountFeedback)">导出 CSV</button>
+                    <button class="btn" type="button" :disabled="planUnavailable||!!accountBusy" @click="exportReview('reflectionsMd',clearAccountFeedback)">导出 Markdown</button>
+                  </div>
+                </details>
+              </div>
+            </section>
+            <section class="data-center-card" aria-labelledby="export-routes-heading"><h2 id="export-routes-heading">目标路线</h2><p>导出账号的路线和步骤，含保留的归档与删除状态。</p><div class="data-center-downloads"><button class="btn" type="button" :disabled="!!busy||!!accountBusy||offline" @click="clearFeedback();downloadAccount('routes')">导出目标路线 CSV</button></div></section>
+            <section class="data-center-card" aria-labelledby="export-todos-heading"><h2 id="export-todos-heading">今日待办</h2><p>导出账号的待办记录，包含历史日期及保留的删除状态。</p><div class="data-center-downloads"><button class="btn" type="button" :disabled="!!busy||!!accountBusy||offline" @click="clearFeedback();downloadAccount('todos')">导出今日待办 CSV</button></div></section>
           </div>
           <section class="data-center-card" aria-labelledby="export-reflection-heading"><h2 id="export-reflection-heading">跨工作区复盘</h2><p>导出账号已同步的跨工作区日复盘或周复盘。</p><div class="button-row"><button class="btn" type="button" :disabled="!!busy||!!accountBusy||offline" @click="clearFeedback();downloadAccount('daily')">导出日复盘 CSV</button><button class="btn" type="button" :disabled="!!busy||!!accountBusy||offline" @click="clearFeedback();downloadAccount('weekly')">导出周复盘 CSV</button></div></section>
         </div>
@@ -74,7 +101,7 @@ onMounted(load);
 </template>
 <style scoped>
 .pc-data-center .page-head{padding-block:12px}
-.data-center-nav,.data-center-card .button-row{display:flex;flex-wrap:wrap;gap:8px}
+.data-center-nav,.data-center-card .button-row,.data-center-downloads{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .data-center-nav .btn[aria-pressed=true]{border-color:var(--blue);color:var(--blue);background:var(--blue-soft);font-weight:700}
 .data-center-exports{display:grid;gap:10px}
 .data-center-card{min-width:0;padding:12px 14px;border:1px solid var(--line);background:var(--paper);border-radius:8px}
@@ -82,6 +109,15 @@ onMounted(load);
 .data-center-card p,.data-center-caption{color:var(--muted)}
 .data-center-card p{margin:4px 0 8px}
 .data-center-scope{display:grid;grid-template-columns:minmax(0,1.4fr) repeat(2,minmax(0,1fr));align-items:end;gap:8px 12px;margin:10px 0}
-.data-center-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.data-center-modes{display:grid;grid-template-columns:minmax(0,1.45fr) repeat(2,minmax(0,1fr));gap:10px}
+.data-center-modes>.data-center-card{display:flex;flex-direction:column;align-items:stretch}
+.data-center-downloads{margin-top:auto;padding-top:4px}
+.data-center-review-menu{position:relative;min-width:0}
+.data-center-review-menu summary{display:inline-flex;align-items:center;gap:5px;list-style:none}
+.data-center-review-menu summary::-webkit-details-marker{display:none}
+.data-center-review-menu summary[aria-disabled=true]{opacity:.6;cursor:not-allowed}
+.data-center-review-menu summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.data-center-review-formats{position:absolute;z-index:12;top:calc(100% + 4px);inset-inline-start:0;display:grid;gap:4px;width:max-content;max-width:calc(100vw - 44px);padding:6px;background:var(--paper);border:1px solid var(--line-strong);border-radius:7px;box-shadow:0 6px 16px #14245119}
+@media(max-width:1080px){.data-center-modes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.data-center-modes>.data-center-card:first-child{grid-column:1/-1}}
 @media(max-width:740px){.data-center-scope,.data-center-modes{grid-template-columns:minmax(0,1fr)}}
 </style>
