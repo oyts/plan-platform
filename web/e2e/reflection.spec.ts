@@ -2,7 +2,8 @@ import {test,expect,type Page} from '@playwright/test';
 const id='20000000-0000-4000-8000-000000000001',sessionId='30000000-0000-4000-8000-000000000001';
 const notes=()=>({wins:'',blockers:'',nextFocus:'',energy:'UNSPECIFIED',burden:'UNSPECIFIED',reviewed:false,openToIncrease:false,version:null as number|null,updatedAt:null as string|null});
 async function setup(page:Page,week=false){
- const state={notes:notes(),offline:false,conflict:false,puts:0,jobs:0,analyses:0,business:0,guide:false,guideClaimed:false,includeTarget:false,trend:true};
+ const state={notes:notes(),offline:false,conflict:false,puts:0,jobs:0,analyses:0,business:0,guide:false,guideClaimed:false,includeTarget:false,trend:true,
+ prefs:{completionGuide:true,dailyEnabled:false,dailyTime:'22:30',weeklyEnabled:false,weekDay:7,weeklyTime:'22:30',trendEnabled:true,version:null}};
  await page.route('**/api/**',async route=>{if(state.offline)return route.abort('failed');const request=route.request(),path=new URL(request.url()).pathname,params=new URL(request.url()).searchParams;
   if(path==='/api/auth/config')return route.fulfill({json:{apiVersion:1,serverVersion:'0.1.17',registrationEnabled:false,invitationEnabled:true}});
   if(path==='/api/auth/refresh')return route.fulfill({json:{accessToken:'synthetic-review-only',user:{id,displayName:'复盘合成用户',email:'reflection@example.test',role:'USER'}}});
@@ -12,7 +13,7 @@ async function setup(page:Page,week=false){
    if(request.method()==='PUT'){if(state.conflict)return route.fulfill({status:409,json:{message:'日复盘已在其他设备变化，当前输入已保留。请比较最新版本后再保存。'}});state.puts++;state.notes={...state.notes,...request.postDataJSON(),version:(state.notes.version??-1)+1,updatedAt:'2026-10-20T03:00:00Z'};}
    return route.fulfill({json:{...state.notes,date:'2026-10-20',weekStart:'2026-10-12'}});
   }
-  if(path==='/api/reflection/preferences')return route.fulfill({json:{completionGuide:true,dailyEnabled:false,dailyTime:'22:30',weeklyEnabled:false,weekDay:7,weeklyTime:'22:30',trendEnabled:true,version:null}});
+  if(path==='/api/reflection/preferences'){if(request.method()==='PUT')state.prefs={...state.prefs,...request.postDataJSON()};return route.fulfill({json:state.prefs});}
   if(path==='/api/reflection/items')return route.fulfill({json:{content:[{kind:params.get('mode'),id,parentId:id,title:'合成事项：按所选口径显示',arrangedDate:'2026-10-20',status:'PENDING',completedAt:null}],totalElements:1,totalPages:1,page:0,size:20}});
   if(path==='/api/reflection/trend')return route.fulfill({json:{eligible:state.trend,reason:state.trend?'已有两周有效记录，可以先讨论阻塞与负担；完成率不等于还有精力。':'上次节奏讨论后的14天冷却中，可先回顾调整感受。',nextEligibleAt:state.trend?null:'2026-11-03T02:00:00Z',increaseAllowed:false,weeks:[],lastDecision:state.trend?null:'DECLINED'}});
   if(path.endsWith('/decision')){state.trend=false;return route.fulfill({json:{eligible:false,reason:'主动提示冷却14天，手动分析仍可用。',nextEligibleAt:'2026-11-03T02:00:00Z',increaseAllowed:false,weeks:[],lastDecision:'DECLINED'}});}
@@ -57,6 +58,13 @@ test('PC reflection switches day and week, protects editing and folds item detai
  const edit=page.getByRole('textbox',{name:'收获',exact:true});
  await expect(daily).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('.pc-reflection-period')).toContainText('2026-10-20');
+ const date=await page.getByRole('button',{name:/选择日期 2026/}).boundingBox();
+ const view=await page.getByRole('button',{name:'查看所选日期'}).boundingBox();
+ expect(Math.abs(date!.y+date!.height-view!.y-view!.height)).toBeLessThanOrEqual(2);
+ await page.getByText('其他复盘入口',{exact:true}).click();
+ await expect(page.getByRole('link',{name:'原周期计划日复盘'})).toHaveAttribute('href','#/reviews');
+ await expect(page.getByRole('link',{name:'原周复盘入口'})).toHaveAttribute('href','#/weekly-review');
+ await page.getByText('其他复盘入口',{exact:true}).click();
  await expect(edit).toBeEnabled();
  await edit.fill('合成待保存');
  page.once('dialog',d=>d.dismiss());await weekly.click();
@@ -66,13 +74,50 @@ test('PC reflection switches day and week, protects editing and folds item detai
  await expect(page.locator('.pc-reflection-period')).toContainText('2026-10-19（周一）至 2026-10-25（周日）');
  await expect(edit).toHaveValue('');
  await expect(page.getByRole('heading',{name:'事项摘要'})).toBeVisible();
- expect((await page.locator('.pc-reflection-editor').boundingBox())!.x).toBeLessThan((await page.locator('.pc-reflection-facts').boundingBox())!.x);
+ await expect(page.locator('.reflection-metrics strong').first()).toHaveText('实际完成 2');
+ expect((await page.locator('.pc-reflection-editor').boundingBox())!.width).toBeGreaterThan((await page.locator('.pc-reflection-facts').boundingBox())!.width*1.6);
+ await expect(page.getByText('无法归属具体日期',{exact:false})).toBeHidden();
+ await page.getByText('统计口径与时间来源',{exact:true}).click();
+ await expect(page.getByText('无法归属具体日期',{exact:false})).toBeVisible();
+ await page.getByText('统计口径与时间来源',{exact:true}).click();
  const item=page.getByRole('link',{name:/合成事项/});await expect(item).toBeHidden();
  await page.getByText('查看事项明细',{exact:true}).click();await expect(item).toBeVisible();
- await page.getByRole('combobox',{name:'事项类型'}).selectOption('TODO');await expect(item).toBeVisible();
+ async function pick(label:string,option:string){await page.getByRole('combobox',{name:label,exact:true}).click();await page.getByRole('listbox',{name:label}).getByRole('option',{name:option,exact:true}).click();}
+ await pick('事项类型','今日待办');await expect(item).toBeVisible();
+ const energy=page.getByRole('group',{name:'精力自述（可选）'}),burden=page.getByRole('group',{name:'负担自述（可选）'});
+ const low=energy.getByRole('radio',{name:'精力偏低'}),high=energy.getByRole('radio',{name:'精力较充足'});
+ await high.dispatchEvent('pointermove',{pointerType:'touch'});await expect(energy.locator('.lit')).toHaveCount(0);
+ await high.hover();await expect(energy.locator('.lit')).toHaveCount(3);
+ await expect(high).not.toBeChecked();expect(f.puts).toBe(0);
+ await page.getByRole('heading',{name:'事项摘要'}).hover();await expect(energy.locator('.lit')).toHaveCount(0);
+ await low.click();await expect(low).toBeChecked();await page.keyboard.press('ArrowRight');
+ await expect(energy.getByRole('radio',{name:'精力平稳'})).toBeChecked();
+ const heavy=burden.getByRole('radio',{name:'负担偏重'});
+ await heavy.hover();await expect(burden.locator('.lit')).toHaveCount(3);await expect(heavy).not.toBeChecked();
+ await heavy.click();await expect(heavy).toBeChecked();
+ await burden.getByRole('button',{name:'清除'}).click();await expect(burden.locator('.lit')).toHaveCount(0);
+ await page.emulateMedia({reducedMotion:'reduce'});await heavy.hover();
+ await expect(burden.locator('.preview svg')).toHaveCSS('transition-duration','0s');
+ await heavy.click();await page.getByRole('button',{name:'保存云端复盘'}).click();
+ await expect.poll(()=>f.puts).toBe(1);
+ expect(f.notes).toMatchObject({energy:'STEADY',burden:'HEAVY'});
+ await expect(page.getByText('复盘已保存，原任务和计时记录没有改变。',{exact:true})).toBeVisible();
+ await page.evaluate(()=>scrollTo(0,0));
  await page.screenshot({path:info.outputPath('day-week-wide.png')});
  await page.setViewportSize({width:385,height:680});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:info.outputPath('day-week-narrow.png')});
- expect(f.puts).toBe(0);expect(f.jobs).toBe(0);
+ const ai=page.locator('.pc-reflection-ai');
+ await ai.getByRole('button',{name:'预览将发送的内容'}).click();
+ const establish=ai.getByRole('button',{name:'建立分析会话，尚不调用AI'});
+ await expect(establish).toBeDisabled();expect(f.jobs).toBe(0);
+ await ai.getByRole('checkbox',{name:/我已核对本次范围/}).check();await establish.click();
+ const send=ai.getByRole('button',{name:'发送分析请求'});await expect(send).toBeEnabled();expect(f.jobs).toBe(0);
+ await send.click();await expect.poll(()=>f.jobs).toBe(1);
+ await page.getByText('复盘引导与时间设置',{exact:true}).click();
+ await pick('周复盘提醒日','星期一');
+ await page.getByRole('textbox',{name:'日复盘时间（北京时间）'}).fill('21:15');
+ await page.getByRole('button',{name:'保存复盘引导设置'}).click();
+ await expect.poll(()=>f.prefs).toMatchObject({weekDay:1,dailyTime:'21:15'});
+ await expect(page.getByRole('link',{name:'查看设备系统提醒'})).toHaveAttribute('href','#/reminders');
 });

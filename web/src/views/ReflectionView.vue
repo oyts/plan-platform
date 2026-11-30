@@ -9,6 +9,9 @@ import {localDate,shiftDate} from '@/todos';
 import {isSimplePlanDesktop} from '@/pcPlanFields';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
+import ScheduleSelect from '@/components/ScheduleSelect.vue';
+import PlanTimeInput from '@/components/PlanTimeInput.vue';
+import ReflectionRating from '@/components/ReflectionRating.vue';
 import {recordedTime} from '@/dailyExperience';
 import {aiPending,aiState} from '@/aiPlanning';
 import type {AiSummary} from '@/aiPlanning';
@@ -29,6 +32,16 @@ const targets=ref<PageResponse<{id:string;name:string}>|null>(null),targetPage=r
 const loading=ref(false),saving=ref(false),busy=ref(false),error=ref(''),notice=ref(''),localError=ref('');
 const requestVersion=ref<number|null>(null),analysisLocalClean=ref('');
 const recentAdjustments=ref<AiSummary[]>([]);
+const energyOptions=(['LOW','STEADY','HIGH'] as const).map(value=>({value,label:energyLabels[value]}));
+const burdenOptions=(['LIGHT','MANAGEABLE','HEAVY'] as const).map(value=>({value,label:burdenLabels[value]}));
+const modes=[{value:'PLAN',label:'周期计划'},{value:'TODO',label:'今日待办'},{value:'ROUTE',label:'目标路线'}];
+const buckets=[{value:'ARRANGED',label:'本期安排，显示当前状态'},{value:'OPEN',label:'本期安排且当前未完成'},{value:'ACTUAL',label:'本期实际完成'}];
+const weekdays=['一','二','三','四','五','六','日'].map((d,i)=>({value:String(i+1),label:'星期'+d}));
+const targetOptions=computed(()=>[{value:'',label:'不选择'},...(targets.value?.content??[]).map(t=>({value:t.id,label:t.name}))]);
+const analysisOptions=computed(()=>analyses.value.map(s=>({value:s.id,label:`${s.kind==='DAY'?'日':'周'}复盘 · ${s.start}`})));
+function changeItemMode(value:string){itemMode.value=value as typeof itemMode.value;page.value=0;void loadItems();}
+function changeBucket(value:string){bucket.value=value;page.value=0;void loadItems();}
+function changeAdjustMode(value:string){adjustMode.value=value as typeof adjustMode.value;target.value='';targetPage.value=0;void loadTargets();}
 const dirty=computed(()=>JSON.stringify(draft)!==baseline.value),needsCompare=computed(()=>current.value!==null&&baseVersion.value!==current.value.version),pending=computed(()=>aiPending(session.value)),key=()=>`reflection:${kind.value}:${start.value}`;
 const content=(r:Partial<ReflectionNotes>)=>({...emptyReflection(),wins:r.wins??'',blockers:r.blockers??'',nextFocus:r.nextFocus??'',energy:r.energy??'UNSPECIFIED',burden:r.burden??'UNSPECIFIED',reviewed:r.reviewed??false,openToIncrease:r.openToIncrease??false});
 const notesPath=()=>kind.value==='DAY'?`/reflection/days/${start.value}`:`/weekly/reviews/${start.value}`;
@@ -54,7 +67,7 @@ async function save(local=false){if(!inContext()||saving.value||localError.value
  else{const path=notesPath(),r=(await api.put<ReflectionNotes>(path,{...draft,version:baseVersion.value})).data;if(!inContext())return;current.value=r;baseVersion.value=r.version;Object.assign(draft,content(r));baseline.value=JSON.stringify(draft);await cacheResponse(scope,owner,path,undefined,r);await deletePrivateDraft(scope,owner,key());localClean.value='';notice.value='复盘已保存，原任务和计时记录没有改变。';preview.value=null;consent.value=false;}
  }catch(e){error.value=apiMessage(e);}finally{saving.value=false;}}
 function adopt(){if(current.value&&confirm('已比较当前草稿和下方云端文字？仅采用最新版本号，不自动合并；保存仍需再次确认。')){baseVersion.value=current.value.version;notice.value='已采用最新版本号，请核对草稿后保存。';}}
-async function savePrefs(){busy.value=true;try{Object.assign(prefs,(await api.put('/reflection/preferences',{...prefs})).data);notice.value='复盘引导设置已保存；系统通知仍须在本设备单独开启。';}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
+async function savePrefs(){if(desk.value&&![prefs.dailyTime,prefs.weeklyTime].every(time=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))){error.value='请填写有效的 24 小时时间（如 22:30）。';return;}busy.value=true;try{Object.assign(prefs,(await api.put('/reflection/preferences',{...prefs})).data);notice.value='复盘引导设置已保存；系统通知仍须在本设备单独开启。';}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
 const related=()=>includeTarget.value?{relatedMode:adjustMode.value,relatedId:target.value}:{};
 async function prepare(){if(dirty.value&&includeNotes.value){error.value='请先保存要交给AI的复盘文字，或取消包含文字。仅保存到本机不会发送。';return;}if(includeTarget.value&&!target.value){error.value='请先选择一份本人规划，或取消附带规划。';return;}busy.value=true;error.value='';try{preview.value=(await api.post<ReflectionPreview>('/reflection/analysis-preview',{kind:kind.value,start:start.value,includeNotes:includeNotes.value,...related()})).data;consent.value=false;}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
 async function createAnalysis(){if(!preview.value||!consent.value||requiresConnection()||!mayLeave())return;busy.value=true;error.value='';try{const created=(await api.post<AnalysisSession>('/reflection/analyses',{kind:preview.value.kind,start:preview.value.start,includeNotes:includeNotes.value,fingerprint:preview.value.fingerprint,consent:true,...related()})).data;session.value=created;resetAnalysisInput();preview.value=null;consent.value=false;message.value=kind.value==='DAY'?'请基于已同意的事实和文字，帮我做简短日复盘。只分析，不调整计划。':'请先总结本周事实和阻塞，不要直接调整或加量。';await history();notice.value='分析会话已建立，尚未调用AI。点击发送才使用每日次数。';}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
@@ -84,7 +97,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <h1>日周复盘</h1>
 <p>先看发生了什么，再决定下一步。不用每日完成率给自己打分。</p>
 </div>
-<router-link class="btn" to="/reviews">原周期计划日复盘</router-link>
+<router-link v-if="!desk" class="btn" to="/reviews">原周期计划日复盘</router-link>
 </header>
  <section v-if="desk" class="pc-reflection-select" aria-label="复盘范围">
   <div class="pc-reflection-tools">
@@ -93,7 +106,10 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
     </div>
     <ScheduleDatePicker v-model="selected" label="选择日期" :disabled="loading||saving||busy" required/>
     <button class="btn" type="button" :disabled="loading||saving||busy" @click="choose">查看所选日期</button>
-    <router-link class="btn" to="/weekly-review">原周复盘入口</router-link>
+    <details class="pc-reflection-legacy">
+      <summary class="btn">其他复盘入口</summary>
+      <div><router-link class="btn" to="/reviews">原周期计划日复盘</router-link><router-link class="btn" to="/weekly-review">原周复盘入口</router-link></div>
+    </details>
   </div>
   <p class="pc-reflection-period"><strong>{{kind==='DAY'?'当前日期':'本周范围'}}</strong> {{scopeDate}}</p>
  </section>
@@ -119,31 +135,39 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <div class="reflection-metrics">
 <article>
 <h3>周期计划</h3>
-<strong>{{facts.plan.actuallyCompleted}}</strong>
+<strong><small v-if="desk">实际完成 </small>{{facts.plan.actuallyCompleted}}</strong>
 <p>按实际完成时间归属</p>
 <small>安排 {{facts.plan.arranged}} · 当前完成 {{facts.plan.arrangedCompleted}} · 当前未完成 {{facts.plan.open}} · 跳过 {{facts.plan.skipped}}</small>
 </article>
 <article>
 <h3>今日待办</h3>
-<strong>{{facts.todo.actuallyCompleted}}</strong>
+<strong><small v-if="desk">实际完成 </small>{{facts.todo.actuallyCompleted}}</strong>
 <p>按实际完成时间归属</p>
 <small>安排 {{facts.todo.arranged}} · 当前完成 {{facts.todo.arrangedCompleted}} · 当前未完成 {{facts.todo.open}}</small>
 </article>
 <article>
 <h3>目标路线</h3>
-<strong>{{facts.routeCompleted}}</strong>
+<strong><small v-if="desk">完成步骤 </small>{{facts.routeCompleted}}</strong>
 <p>实际完成的步骤</p>
 <small>不设每日配额，不计作未完成或逾期</small>
 </article>
 </div>
- <p>已结算周期计划投入：{{recordedTime(facts.recordedPlanSeconds)}}。流水按开始时间归属，手工修正按记录时间；跨日不按分钟拆分，不包含尚未结算计时，不估算路线或待办实际用时。</p>
+ <p v-if="desk" class="pc-reflection-total">周期计划已结算投入 <strong>{{recordedTime(facts.recordedPlanSeconds)}}</strong></p>
+ <component :is="desk?'details':'div'" class="pc-reflection-explain">
+ <summary v-if="desk">统计口径与时间来源</summary>
+ <p><template v-if="!desk">已结算周期计划投入：{{recordedTime(facts.recordedPlanSeconds)}}。</template>流水按开始时间归属，手工修正按记录时间；跨日不按分钟拆分，不包含尚未结算计时，不估算路线或待办实际用时。</p>
 <p class="helper-text">北京时间统计，仅含已同步数据；当前记录可因后续修改变化，并非历史冻结快照。安排日期与完成日期口径不同，不能直接相除。保留的归档任务计入事实，删除的事项不列入完成清单。</p>
 <p v-if="facts.plan.completedWithoutTime||facts.todo.completedWithoutTime" class="helper-text">旧记录中周期任务 {{facts.plan.completedWithoutTime}} 项、待办 {{facts.todo.completedWithoutTime}} 项没有完成时间，无法归属具体日期；这里是全部旧记录的未知数量，不计入本期实际完成。</p>
 <p class="helper-text">汇总于 {{new Date(facts.calculatedAt).toLocaleString('zh-CN')}}。</p>
+ </component>
  <component :is="desk?'details':'div'" :key="desk?`${kind}:${start}`:'legacy'" class="pc-reflection-items">
  <summary v-if="desk">查看事项明细</summary>
  <div class="item-filters">
-<label>事项类型<select v-model="itemMode" @change="page=0;loadItems()">
+ <template v-if="desk">
+ <ScheduleSelect :model-value="itemMode" label="事项类型" :options="modes" @update:model-value="changeItemMode"/>
+ <ScheduleSelect v-if="itemMode!=='ROUTE'" :model-value="bucket" label="列表口径" :options="buckets" @update:model-value="changeBucket"/>
+ </template>
+ <template v-else><label>事项类型<select v-model="itemMode" @change="page=0;loadItems()">
 <option value="PLAN">周期计划</option>
 <option value="TODO">今日待办</option>
 <option value="ROUTE">目标路线</option>
@@ -154,7 +178,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <option value="OPEN">本期安排且当前未完成</option>
 <option value="ACTUAL">本期实际完成</option>
 </select>
-</label>
+</label></template>
 </div>
 <p v-if="items&&!items.content.length">所选口径暂无事项。</p>
 <router-link v-for="item in items?.content" :key="item.id" :to="reflectionItemPath(item)" class="reflection-item">
@@ -184,14 +208,18 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <label>下一步<textarea v-model="draft.nextFocus" maxlength="4000" rows="4"/>
 </label></template>
 <div class="self-report">
-<label>精力自述（可选）<select v-model="draft.energy">
+<template v-if="desk">
+<ReflectionRating v-model="draft.energy" label="精力自述（可选）" icon="battery" :options="energyOptions" clear-value="UNSPECIFIED" :disabled="loading||saving"/>
+<ReflectionRating v-model="draft.burden" label="负担自述（可选）" icon="weight" :options="burdenOptions" clear-value="UNSPECIFIED" :disabled="loading||saving"/>
+</template>
+<template v-else><label>精力自述（可选）<select v-model="draft.energy">
 <option v-for="(label,value) in energyLabels" :key="value" :value="value">{{label}}</option>
 </select>
 </label>
 <label>负担自述（可选）<select v-model="draft.burden">
 <option v-for="(label,value) in burdenLabels" :key="value" :value="value">{{label}}</option>
 </select>
-</label>
+</label></template>
 </div>
 <label v-if="kind==='WEEK'" class="check">
 <input v-model="draft.openToIncrease" type="checkbox"/>我愿意讨论少量增加投入（不代表同意修改计划）</label>
@@ -226,14 +254,18 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </div>
 <p class="helper-text">至少两周已完成且含实际事项的记录才主动提示，一次讨论或拒绝后冷却14天。手动分析不受该提示限制；完成率好也不自动加量。</p>
 </section>
- <section class="section">
+ <section class="section pc-reflection-ai">
 <h2>AI 复盘分析</h2>
+<div class="pc-ai-prepare">
+<h3 v-if="desk">准备分析范围</h3>
 <p>主动发送才扣每日次数。先预览范围；不扫描其他私人计划，不自动发送，不在离线队列中重放。</p>
  <details>
 <summary>选择一份相关规划（可选）</summary>
 <p>只读取你选择的对象；预览并同意后才发送其结构和说明，不包含执行备注。最多100项，超过时可只分析汇总。</p>
 <div class="self-report">
-<label>相关对象类型<select v-model="adjustMode" @change="target='';targetPage=0;loadTargets()">
+<template v-if="desk"><ScheduleSelect :model-value="adjustMode" label="相关对象类型" :options="modes" :disabled="busy" @update:model-value="changeAdjustMode"/>
+<ScheduleSelect v-model="target" label="本人相关规划" :options="targetOptions" :disabled="busy"/></template>
+<template v-else><label>相关对象类型<select v-model="adjustMode" @change="target='';targetPage=0;loadTargets()">
 <option value="PLAN">周期计划</option>
 <option value="ROUTE">目标路线</option>
 <option value="TODO">今日待办</option>
@@ -243,7 +275,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <option value="">不选择</option>
 <option v-for="t in targets?.content" :key="t.id" :value="t.id">{{t.name}}</option>
 </select>
-</label>
+</label></template>
 </div>
 <div class="button-row">
 <button class="btn" :disabled="requiresConnection()||busy" @click="loadTargets">读取本人对象</button>
@@ -256,6 +288,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
  <label class="check">
 <input v-model="includeNotes" type="checkbox" :disabled="busy"/>包含本次已保存的复盘文字和精力／负担自述</label>
 <button class="btn" :disabled="busy||requiresConnection()" @click="prepare">预览将发送的内容</button>
+</div>
 <div v-if="preview" class="analysis-preview">
 <h3>只发送以下内容</h3>
 <pre>{{preview.contentJson}}</pre>
@@ -263,12 +296,17 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <input v-model="consent" type="checkbox"/>我已核对本次范围，同意发送给DeepSeek处理；不包含账号凭据</label>
 <button class="btn primary" :disabled="busy||!consent||requiresConnection()" @click="createAnalysis">建立分析会话，尚不调用AI</button>
 </div>
- <label>已保存的分析<select :value="session?.id??''" :disabled="busy" @change="openAnalysis(($event.target as HTMLSelectElement).value)">
+ <details v-if="desk" class="pc-ai-history"><summary>已保存的分析{{analyses.length ? '（'+analyses.length+'）' : ''}}</summary>
+   <ScheduleSelect v-if="analyses.length" :model-value="session?.id??''" label="分析记录" placeholder="选择分析记录" :options="analysisOptions" :disabled="busy" @update:model-value="openAnalysis"/>
+   <p v-else class="helper-text">暂无已保存的分析。</p>
+ </details>
+ <label v-else>已保存的分析<select :value="session?.id??''" :disabled="busy" @change="openAnalysis(($event.target as HTMLSelectElement).value)">
 <option value="" disabled>选择分析记录</option>
 <option v-for="s in analyses" :key="s.id" :value="s.id">{{s.kind==='DAY'?'日':'周'}}复盘 · {{s.start}}</option>
 </select>
 </label>
  <div v-if="session" class="analysis-conversation">
+<h3 v-if="desk">分析会话</h3>
 <p>会话保留至 {{new Date(session.expiresAt).toLocaleString('zh-CN')}}；只分析，不生成或修改计划。使用的是建立会话时已同意的快照，事实变化后请重新预览。</p>
 <article v-for="turn in session.turns" :key="turn.id">
 <h3>{{aiState(turn.state)}}</h3>
@@ -295,29 +333,47 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <p v-else>先在“选择一份相关规划”中读取并选择对象。</p>
 <p class="helper-text">也可在计划、路线或待办详情中使用“AI调整”。目标路线仍是自由推进，不强加日期；这里不会删掉重建。</p>
 </section>
- <details class="section">
+ <details class="section pc-reflection-settings">
 <summary>复盘引导与时间设置</summary>
 <form class="reflection-preferences" @submit.prevent="savePrefs">
+<div class="pc-reflection-setting-grid">
+<div class="pc-reflection-setting">
+<h3 v-if="desk">复盘引导</h3>
 <label class="check">
 <input v-model="prefs.completionGuide" type="checkbox"/>当天适用事项首次全部完成时，显示一次轻量引导</label>
+<label v-if="desk" class="check"><input v-model="prefs.trendEnabled" type="checkbox"/>符合两周记录和冷却条件时显示节奏讨论入口</label>
+</div>
+<div class="pc-reflection-setting">
+<h3 v-if="desk">日提醒</h3>
 <label class="check">
 <input v-model="prefs.dailyEnabled" type="checkbox"/>日复盘定时提醒</label>
-<label>日复盘时间（北京时间）<input v-model="prefs.dailyTime" type="time" required/>
+<PlanTimeInput v-if="desk" v-model="prefs.dailyTime" label="日复盘时间（北京时间）" :disabled="busy"/>
+<label v-else>日复盘时间（北京时间）<input v-model="prefs.dailyTime" type="time" required/>
 </label>
+</div>
+<div class="pc-reflection-setting">
+<h3 v-if="desk">周提醒</h3>
 <label class="check">
 <input v-model="prefs.weeklyEnabled" type="checkbox"/>周复盘定时提醒</label>
-<label>周复盘提醒日<select v-model.number="prefs.weekDay">
+<ScheduleSelect v-if="desk" :model-value="String(prefs.weekDay)" label="周复盘提醒日" :options="weekdays" :disabled="busy" @update:model-value="prefs.weekDay=Number($event)"/>
+<label v-else>周复盘提醒日<select v-model.number="prefs.weekDay">
 <option v-for="(day,i) in ['一','二','三','四','五','六','日']" :key="i" :value="i+1">星期{{day}}</option>
 </select>
 </label>
-<label>周复盘时间（北京时间）<input v-model="prefs.weeklyTime" type="time" required/>
+<PlanTimeInput v-if="desk" v-model="prefs.weeklyTime" label="周复盘时间（北京时间）" :disabled="busy"/>
+<label v-else>周复盘时间（北京时间）<input v-model="prefs.weeklyTime" type="time" required/>
 </label>
-<label class="check">
+</div>
+</div>
+<label v-if="!desk" class="check">
 <input v-model="prefs.trendEnabled" type="checkbox"/>符合两周记录和冷却条件时显示节奏讨论入口</label>
+<div class="pc-reflection-settings-actions">
 <button class="btn" :disabled="busy||requiresConnection()">保存复盘引导设置</button>
+<router-link v-if="desk" class="btn pc-reflection-system-link" to="/reminders">查看设备系统提醒</router-link>
+</div>
 <p>日、周、待办收尾开关独立；相同时刻合并成一次系统通知。无适用事项、已完成对应复盘或免打扰时不发。系统通知仍须在“系统提醒”页单独开启，关闭浏览器不承诺投递。</p>
 </form>
-<router-link class="btn" to="/reminders">查看设备系统提醒</router-link>
+<router-link v-if="!desk" class="btn" to="/reminders">查看设备系统提醒</router-link>
 </details>
 </div>
 </template>
@@ -327,26 +383,47 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 .pc-reflection .page-head{border:0;padding-block:12px 14px}
 .pc-reflection .page-head .btn,.pc-reflection-tools a{text-decoration:none;text-align:center}
 .pc-reflection-workspace{display:contents}
-.pc-reflection .pc-reflection-workspace{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);grid-template-areas:"editor facts";gap:12px;align-items:start}
+.pc-reflection .pc-reflection-workspace{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);grid-template-areas:"editor facts";gap:12px;align-items:start}
 .pc-reflection-editor{grid-area:editor}.pc-reflection-facts{grid-area:facts}
 .pc-reflection .pc-reflection-workspace>.section,.pc-reflection-select{min-width:0;margin:0 0 12px;padding:12px 15px;border:1px solid var(--line);border-radius:9px;background:var(--paper)}
-.pc-reflection-tools,.pc-reflection-tools>.button-row{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.pc-reflection-tools,.pc-reflection-tools>.button-row{display:flex;gap:7px;flex-wrap:wrap;align-items:flex-end}
 .pc-reflection-tools :deep(.schedule-date-control){min-width:170px}
 .pc-reflection-tools :deep(.calendar-label){margin:0}
 .pc-reflection-tools :deep(.calendar-trigger),.pc-reflection-tools .btn{min-height:36px}
 .pc-reflection-tools .btn[aria-pressed=true]{color:var(--blue);background:var(--blue-soft);border-color:var(--blue);font-weight:700}
+.pc-reflection-legacy{position:relative}
+.pc-reflection .pc-reflection-legacy summary{display:flex;align-items:center;list-style:none}
+.pc-reflection-legacy summary::-webkit-details-marker{display:none}
+.pc-reflection-legacy>div{position:absolute;z-index:18;background:var(--paper);border:1px solid var(--line);border-radius:7px;padding:5px;margin-top:5px;display:grid;gap:4px;min-width:max-content}
 .pc-reflection-period{margin:7px 0 0;color:var(--muted);font-size:.875rem}
 .pc-reflection-period strong{margin-inline-end:8px;color:var(--ink)}
 .pc-reflection .reflection-metrics{grid-template-columns:minmax(0,1fr);margin:9px 0;border:0}
 .pc-reflection .reflection-metrics article{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;padding:7px 0;border:0;border-top:1px solid var(--line)}
 .pc-reflection .reflection-metrics :is(h3,p){margin:0}
 .pc-reflection .reflection-metrics :is(p,small){grid-column:1/-1;color:var(--muted)}
-.pc-reflection .reflection-metrics strong{font-size:1.25rem;font-weight:700}
-.pc-reflection .pc-reflection-items{border-top:1px solid var(--line);padding-top:8px}
+.pc-reflection .reflection-metrics p{display:none}
+.pc-reflection .reflection-metrics strong{font-size:1.25rem;font-weight:700;white-space:nowrap}
+.pc-reflection .reflection-metrics strong small{font-size:.72rem;font-weight:400}
+.pc-reflection .pc-reflection-items,.pc-reflection .pc-reflection-explain{border-top:1px solid var(--line);padding-block:7px}
+.pc-reflection-total{margin:8px 0;color:var(--muted);font-size:.875rem}
+.pc-reflection-total strong{color:var(--ink)}
 .pc-reflection-items summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 .pc-reflection :deep(.grow-field){margin-bottom:9px}
 .pc-reflection :deep(.grow-field label){margin:0}
 .pc-reflection .self-report,.pc-reflection .item-filters{margin:7px 0;gap:8px}
+.pc-reflection .pc-reflection-ai,.pc-reflection .pc-reflection-settings{min-width:0;margin-block:12px;padding:14px 16px;border:1px solid var(--line);border-radius:9px;background:var(--paper)}
+.pc-reflection .pc-reflection-ai :is(h2,h3),.pc-reflection .pc-reflection-setting h3{margin:0}
+.pc-reflection .pc-ai-prepare,.pc-reflection .pc-ai-history,.pc-reflection .analysis-conversation{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:7px}
+.pc-reflection .analysis-conversation{max-width:none;max-height:none;overflow:visible}
+.pc-reflection .pc-ai-history .schedule-select{max-width:340px;margin-top:8px}
+.pc-reflection .reflection-preferences{max-width:none}
+.pc-reflection .pc-reflection-setting-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.pc-reflection .pc-reflection-setting{min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:7px}
+.pc-reflection .pc-reflection-setting :deep(.plan-time),.pc-reflection .pc-reflection-setting :deep(.schedule-select){margin-top:8px}
+.pc-reflection .pc-reflection-setting :deep(.plan-time label){margin:0}
+.pc-reflection .pc-reflection-settings-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.pc-reflection-system-link{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
 @media(max-width:1040px){.pc-reflection .pc-reflection-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"editor" "facts"}}
+@media(max-width:760px){.pc-reflection .pc-reflection-setting-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:530px){.pc-reflection-tools>.button-row{flex:0 0 100%}.pc-reflection-tools>.button-row .btn{flex:1;min-width:0}.pc-reflection .self-report{grid-template-columns:minmax(0,1fr)}}
 </style>
