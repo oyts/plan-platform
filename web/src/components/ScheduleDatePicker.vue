@@ -3,7 +3,7 @@ import { computed, nextTick, ref, useId } from 'vue';
 import { localDate, shiftDate } from '@/todos';
 import { scheduleWeek, validScheduleDate } from '@/scheduleWindow';
 
-const props=withDefaults(defineProps<{modelValue:string; min?:string; max?:string; label?:string; required?:boolean; disabled?:boolean}>(),{label:'补做日期'});
+const props=withDefaults(defineProps<{modelValue:string; min?:string; max?:string; label?:string; required?:boolean; disabled?:boolean; describedBy?:string; invalid?:boolean}>(),{label:'补做日期'});
 const emit=defineEmits<{'update:modelValue':[date:string]}>();
 const id=useId(), calendar=ref<HTMLDialogElement>(), trigger=ref<HTMLButtonElement>();
 const active=ref(localDate()), isOpen=ref(false);
@@ -73,7 +73,7 @@ function gridKey(event:KeyboardEvent){
   <div class="schedule-date-control">
     <span :id="`${id}-label`" class="calendar-label">{{ label }}</span>
     <button ref="trigger" type="button" class="calendar-trigger" :aria-labelledby="`${id}-label ${id}-value`" aria-haspopup="dialog"
-      :aria-expanded="isOpen" :aria-controls="`${id}-calendar`" :disabled="disabled" @click="open" @keydown.down.prevent="open">
+      :aria-expanded="isOpen" :aria-controls="`${id}-calendar`" :aria-describedby="describedBy" :aria-invalid="invalid" :disabled="disabled" @click="open" @keydown.down.prevent="open">
       <span :id="`${id}-value`">{{ modelValue || '请选择日期' }}</span>
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16m-11 4h.01m4 0h.01m-4 3h.01"/></svg>
     </button>

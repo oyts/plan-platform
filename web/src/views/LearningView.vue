@@ -6,7 +6,9 @@ import { freshPractice, isLesson, lessons, planPracticeValidation, stepReady, ty
 import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import AiLearningPractice from '@/components/AiLearningPractice.vue';
 import TemplateLearningPractice from '@/components/TemplateLearningPractice.vue';
+import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
+import { validScheduleDate } from '@/scheduleWindow';
 const route = useRoute(); const busy = ref(false); const title = ref<HTMLElement>(); const draft = ref<Practice>(freshPractice());
 const desk=computed(isSimplePlanDesktop);
 const lessonGroups=[
@@ -26,6 +28,19 @@ const step = computed(() => progress.value?.step ?? 0);
 const ready = computed(() => lesson.value && stepReady(lesson.value.id, step.value, draft.value));
 const planSetup = computed(() => lesson.value?.id === 'plan' && step.value === 0);
 const periodValidation = computed(() => planPracticeValidation(draft.value));
+const validStart=computed(()=>validScheduleDate(draft.value.start)?draft.value.start:undefined);
+const periodGuideVisible=computed(()=>!(periodValidation.value.errors.end&&periodValidation.value.days!==null));
+const periodDescriptions=computed(()=>{
+  const {name,start,end}=periodValidation.value.errors;
+  return [name&&'practice-name-error',start&&'practice-start-error',end&&'practice-end-error',periodGuideVisible.value&&'practice-period-help'].filter(Boolean).join(' ');
+});
+const taskDateError=computed(()=>{
+  const {start,end,taskDate,rest}=draft.value;
+  if(!taskDate)return '请选择练习任务日期。';
+  if(!validScheduleDate(taskDate)||taskDate<start||taskDate>end)return '任务日期必须在练习周期内。';
+  if(rest.includes(new Date(taskDate+'T12:00:00Z').getUTCDay()||7))return '这一天是练习休息日，请选择计划日。';
+  return '';
+});
 const saved = ref('');
 // Prevent internal navigation from tearing down the editor while IndexedDB commits.
 onBeforeRouteLeave(() => !busy.value);
@@ -68,9 +83,9 @@ const hints = computed(() => {
             <article v-for="item in group.items" :key="item.id" class="pc-lesson-card">
               <h3>{{item.title}}</h3>
               <p>{{item.summary}}</p>
-              <p class="helper-text">{{item.example}} · 约 {{item.minutes}} 分钟</p>
+              <p class="helper-text">{{item.example}}</p>
               <div class="pc-lesson-entry">
-                <span>{{courseState(item.id).status}}</span>
+                <span>约 {{item.minutes}} 分钟</span><span>{{courseState(item.id).status}}</span>
                 <router-link class="btn" :class="{primary:group.id==='core'}" :aria-label="`${item.title}：${courseState(item.id).action}`" :to="`/learn/${item.id}`">{{courseState(item.id).action}}</router-link>
               </div>
             </article>
@@ -91,7 +106,7 @@ const hints = computed(() => {
             <ol class="lesson-steps"><li v-for="(label,index) in lesson.steps" :key="label" :aria-current="index === step ? 'step' : undefined">{{ label }}<span>{{ index < step ? '已练习' : index === step ? '当前步骤' : desk?'尚未练习':'下一步' }}</span></li></ol>
           </aside>
           <form class="lesson-practice" @submit.prevent="next">
-            <header v-if="desk" class="pc-step-heading"><span>第 {{step+1}} / {{lesson.steps.length}} 步</span><h2 ref="title" tabindex="-1">{{lesson.steps[step]}}</h2><p>{{hints[step]}}</p></header>
+            <header v-if="desk" class="pc-step-heading"><span>第 {{step+1}} / {{lesson.steps.length}} 步</span><h2 ref="title" tabindex="-1">{{lesson.steps[step]}}</h2><p v-if="!planSetup">{{hints[step]}}</p></header>
             <h3 v-else>动手试一试</h3>
             <template v-if="lesson.id === 'plan'">
               <template v-if="step === 0">
@@ -102,23 +117,29 @@ const hints = computed(() => {
                 </div>
                 <div class="form-grid">
                   <div class="practice-field">
-                    <label for="practice-plan-start">练习开始日期</label>
-                    <input id="practice-plan-start" v-model="draft.start" type="date" required :aria-invalid="!!periodValidation.errors.start" :aria-describedby="periodValidation.errors.start ? 'practice-start-error' : 'practice-period-help'"/>
+                    <ScheduleDatePicker v-if="desk" v-model="draft.start" label="练习开始日期" :disabled="busy" :invalid="!!periodValidation.errors.start" :described-by="periodValidation.errors.start?'practice-start-error':undefined" required/>
+                    <template v-else><label for="practice-plan-start">练习开始日期</label>
+                    <input id="practice-plan-start" v-model="draft.start" type="date" required :aria-invalid="!!periodValidation.errors.start" :aria-describedby="periodValidation.errors.start ? 'practice-start-error' : 'practice-period-help'"/></template>
                     <p v-if="periodValidation.errors.start" id="practice-start-error" class="helper-text">{{ periodValidation.errors.start }}</p>
                   </div>
                   <div class="practice-field">
-                    <label for="practice-plan-end">练习结束日期</label>
-                    <input id="practice-plan-end" v-model="draft.end" type="date" :min="draft.start" required :aria-invalid="!!periodValidation.errors.end" :aria-describedby="periodValidation.errors.end ? 'practice-end-error practice-period-help' : 'practice-period-help'"/>
-                    <p v-if="periodValidation.errors.end" id="practice-end-error" :class="draft.end ? 'error-text' : 'helper-text'">{{ periodValidation.errors.end }}</p>
+                    <ScheduleDatePicker v-if="desk" v-model="draft.end" label="练习结束日期" :min="validStart" :max="periodValidation.latestEnd??undefined" :disabled="busy" :invalid="!!periodValidation.errors.end" :described-by="periodValidation.errors.end?'practice-end-error':'practice-period-help'" required/>
+                    <template v-else><label for="practice-plan-end">练习结束日期</label>
+                    <input id="practice-plan-end" v-model="draft.end" type="date" :min="draft.start" required :aria-invalid="!!periodValidation.errors.end" :aria-describedby="periodValidation.errors.end ? 'practice-end-error practice-period-help' : 'practice-period-help'"/></template>
+                    <p v-if="periodValidation.errors.end" id="practice-end-error" :class="draft.end ? 'error-text' : 'helper-text'" :aria-live="desk?'polite':undefined">{{ periodValidation.errors.end }}</p>
                   </div>
                 </div>
-                <div id="practice-period-help" class="practice-period helper-text">
+                <div v-if="!desk||periodGuideVisible" id="practice-period-help" class="practice-period helper-text">
                   <p>教学练习最多 31 天，包含开始和结束当天；正式周期计划可以更长。</p>
                   <p v-if="periodValidation.days !== null">当前选择 {{ periodValidation.days }} 天<span v-if="periodValidation.latestEnd">，结束日期最晚可选 {{ periodValidation.latestEnd }}</span>。</p>
                 </div>
               </template>
               <template v-else-if="step === 1"><RestDaysPicker v-model="draft.rest"/><p class="helper-text">练习需要至少一天休息和一天计划日；正式计划没有此限制。</p></template>
-              <template v-else-if="step === 2"><label>练习任务标题<input v-model="draft.task" maxlength="120" placeholder="读书 20 分钟" required/></label><label>练习任务日期<input v-model="draft.taskDate" type="date" :min="draft.start" :max="draft.end" required/></label><p class="helper-text">任务日期必须在周期内，而且不是刚才选的休息日。</p></template>
+              <template v-else-if="step === 2"><label>练习任务标题<input v-model="draft.task" maxlength="120" placeholder="读书 20 分钟" required/></label>
+                <ScheduleDatePicker v-if="desk" v-model="draft.taskDate" label="练习任务日期" :min="draft.start" :max="draft.end" :disabled="busy" :invalid="!!taskDateError" described-by="practice-task-date-help" required/>
+                <label v-else>练习任务日期<input v-model="draft.taskDate" type="date" :min="draft.start" :max="draft.end" required/></label>
+                <p id="practice-task-date-help" class="helper-text" :aria-live="desk?'polite':undefined">{{desk&&taskDateError&&draft.taskDate?taskDateError:'任务日期必须在周期内，而且不是刚才选的休息日。'}}</p>
+              </template>
               <template v-else><div class="practice-record"><strong>{{ draft.name }}</strong><p>{{ draft.taskDate }} · {{ draft.task }}</p><label class="check"><input v-model="draft.done" type="checkbox"/>完成练习任务</label><p aria-live="polite">进度：{{ draft.done ? '1 / 1 已完成' : '0 / 1 已完成' }}</p></div></template>
             </template>
             <template v-else-if="lesson.id === 'route'">
@@ -141,11 +162,11 @@ const hints = computed(() => {
               <template v-else-if="step === 2"><p>模拟恢复网络，发现另一台设备修改了同一条任务。</p><p>1 项本地操作 · 1 项待处理冲突</p><button type="button" class="btn" @click="draft.resolution = 'review'">查看两份内容</button><div v-if="draft.resolution === 'review'" class="practice-record"><p>本地：阅读 20 分钟</p><p>云端：阅读 30 分钟</p></div></template>
               <template v-else><div class="practice-record"><p>本地：阅读 20 分钟</p><p>云端：阅读 30 分钟</p><label class="check"><input v-model="draft.resolution" type="radio" value="cloud" name="resolution"/>保留云端版本（练习）</label><label class="check"><input v-model="draft.resolution" type="radio" value="local" name="resolution"/>保留本地版本（练习）</label><p v-if="['cloud','local'].includes(draft.resolution)" aria-live="polite">练习结果：{{ draft.resolution === 'cloud' ? '阅读 30 分钟' : '阅读 20 分钟' }} · 0 项本地操作、0 项冲突</p></div></template>
             </template>
-            <p v-if="planSetup" id="practice-next-help" class="helper-text" aria-live="polite" aria-atomic="true">{{ periodValidation.ready ? '填写完整，可以直接点击“下一步”，无需先保存练习。' : `暂不能继续：${periodValidation.reason}` }}</p>
-            <p v-else-if="!ready" class="helper-text">完成上面的操作后，才能继续下一步。</p>
-            <p v-if="planSetup" id="practice-save-help" class="helper-text">“保存练习”仅保留当前输入，不会解除日期限制或生成真实计划。</p>
+            <p v-if="planSetup&&!desk" id="practice-next-help" class="helper-text" aria-live="polite" aria-atomic="true">{{ periodValidation.ready ? '填写完整，可以直接点击“下一步”，无需先保存练习。' : `暂不能继续：${periodValidation.reason}` }}</p>
+            <p v-else-if="!planSetup&&!ready&&!(desk&&lesson.id==='plan'&&step===2&&draft.taskDate&&taskDateError)" class="helper-text">完成上面的操作后，才能继续下一步。</p>
+            <p v-if="planSetup&&!desk" id="practice-save-help" class="helper-text">“保存练习”仅保留当前输入，不会解除日期限制或生成真实计划。</p>
             <p v-if="busy" role="status">正在保存练习，请稍候…</p><p v-else-if="saved" role="status">{{ saved }}</p>
-            <div class="lesson-actions"><button type="button" class="btn" :disabled="busy || step === 0" @click="back">上一步</button><button type="button" class="btn" :disabled="busy" :aria-describedby="planSetup ? 'practice-save-help' : undefined" @click="saveDraft">保存练习</button><button class="btn primary" :disabled="busy || !ready" :aria-describedby="planSetup ? 'practice-next-help' : undefined">{{ step === 3 ? '完成教学' : '下一步' }}</button></div>
+            <div class="lesson-actions"><button type="button" class="btn" :disabled="busy || step === 0" @click="back">上一步</button><button type="button" class="btn" :disabled="busy" :aria-describedby="planSetup&&!desk ? 'practice-save-help' : undefined" @click="saveDraft">保存练习</button><button class="btn primary" :disabled="busy || !ready" :aria-describedby="planSetup?(desk?periodDescriptions:'practice-next-help'):undefined">{{ step === 3 ? '完成教学' : '下一步' }}</button></div>
           </form>
         </div>
       </template>
@@ -167,15 +188,16 @@ const hints = computed(() => {
 .pc-lesson-group,.pc-learning-page :is(.lesson-layout,.lesson-finished){background:var(--paper);border:1px solid var(--line);border-radius:8px}
 .pc-lesson-group>h2{margin:0;padding:12px 14px;border-bottom:1px solid var(--line);font-size:1.125rem}
 .pc-lesson-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-.pc-lesson-card{display:flex;flex-direction:column;min-width:0;gap:6px;padding:12px 14px}
+.pc-lesson-card{display:flex;flex-direction:column;min-width:0;gap:4px;padding:10px 14px}
 .pc-lesson-card+.pc-lesson-card{border-inline-start:1px solid var(--line)}
 .pc-lesson-card :is(h3,p){margin:0}
 .pc-lesson-card p{font-size:.875rem;overflow-wrap:anywhere}
-.pc-lesson-entry{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:.8rem;color:var(--muted);margin-top:auto;padding-top:5px}
+.pc-lesson-entry{display:grid;grid-template-columns:max-content minmax(0,1fr) auto;align-items:center;gap:5px 8px;font-size:.8rem;color:var(--muted);margin-top:auto;padding-top:5px}
+.pc-lesson-entry span{overflow-wrap:anywhere}
 .pc-learning-page .lesson-context{margin:12px 0;padding:9px 12px;background:var(--blue-soft);gap:8px 14px}
 .pc-learning-page .lesson-context span{display:block;color:var(--muted);font-size:.85rem}
 .pc-learning-page .lesson-layout{grid-template-columns:minmax(12.5rem,1fr) minmax(0,2.7fr)}
-.pc-learning-page .lesson-instructions{padding:14px;border-color:var(--line);background:var(--paper);min-width:0}
+.pc-learning-page .lesson-instructions{align-self:start;padding:14px;border-color:var(--line);border-bottom:1px solid var(--line);background:var(--paper);min-width:0}
 .pc-step-list-heading{margin:0;font-size:1rem}
 .pc-learning-page .lesson-steps{margin:10px 0 0}
 .pc-learning-page .lesson-steps li{padding:8px 0}
@@ -191,4 +213,5 @@ const hints = computed(() => {
   .pc-learning-page .lesson-instructions{order:2;border:0;border-top:1px solid var(--line)}
   .pc-learning-page .lesson-actions .btn{flex:0 1 auto}
 }
+@media(min-width:761px) and (max-width:1100px){.pc-lesson-entry{grid-template-columns:max-content minmax(0,1fr)}.pc-lesson-entry a{grid-column:1/-1;justify-self:start}}
 </style>
