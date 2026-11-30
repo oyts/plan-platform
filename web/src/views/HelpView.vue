@@ -35,13 +35,16 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
 <template>
   <div class="page help-page" :class="{'pc-help-page':desk}">
     <template v-if="desk">
-      <header class="page-head"><h1>帮助与版本</h1></header>
+      <header class="page-head">
+        <h1>帮助与版本</h1>
+        <router-link v-if="auth.user" class="btn" to="/feedback">反馈与诊断</router-link>
+      </header>
       <section class="help-card" aria-labelledby="pc-help-start">
         <h2 id="pc-help-start">开始使用</h2>
         <div class="help-start-grid">
-          <div><h3>使用教学</h3><p>跟着步骤练习，熟悉三种规划方式。</p><router-link class="btn primary" :to="auth.user?'/learn':'/login'">{{auth.user?'打开使用教学':'登录后打开教学'}}</router-link></div>
-          <div><h3>本地演示</h3><p>使用示例体验三种模式，不修改你的计划，也不消耗 AI 次数。</p><router-link class="btn" to="/help/demo">开始 3—5 分钟演示</router-link></div>
-          <div><h3>版本历史</h3><p>回看每个版本的变化和使用说明。</p><router-link class="btn" to="/help#release-history" @click="focusHistory">查看版本说明与历史</router-link></div>
+          <div><router-link class="btn primary" :to="auth.user?'/learn':'/login'">{{auth.user?'打开使用教学':'登录后打开教学'}}</router-link><p>跟着步骤练习三种规划模式</p></div>
+          <div><router-link class="btn" to="/help/demo">开始 3—5 分钟演示</router-link><p>使用示例，不改计划或扣 AI 次数</p></div>
+          <div><router-link class="btn" to="/help#release-history" @click="focusHistory">查看版本说明与历史</router-link><p>回看各版改动与使用说明</p></div>
         </div>
       </section>
       <section class="help-card" aria-labelledby="pc-help-version">
@@ -75,14 +78,23 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
       <p v-if="!desk" class="help-note">以下为本客户端的功能说明，Web、Windows 和 Android 共用业务代码。具体开放情况取决于服务器配置和账号权限，不能据此认定候选包已完成真机验收。</p>
       <div class="help-capabilities"><article v-for="item in capabilityGuide" :key="item.name"><span>{{item.scope}}</span><h3>{{desk&&item.path==='/reflection'?'跨工作区复盘':item.name}}</h3><p>{{item.detail}}</p><router-link v-if="auth.user" :to="item.path">前往功能</router-link></article></div>
     </component>
-    <section class="section help-answers"><h2>使用中遇到问题</h2><details><summary>页面显示连接失败怎么办？</summary><p>先检查网络，再在原生客户端核对 HTTPS 服务器地址和证书；不要关闭证书校验。网页登录失败可重新检查连接。仍无法恢复时，保存本机草稿并通过反馈提供错误分类和发生时间，不要发送密码。</p></details><details><summary>离线操作会自动同步吗？</summary><p>本机队列与云端数据分开保存。联网后进入同步中心核对；冲突需要人工处理。备份不包含未提交队列，不能通过清队列来修复连接或导出。</p></details><details><summary>为什么不能直接注册或公开下载 APK？</summary><p>当前为受邀试用，管理员下发邀请。Android 仅受限分发并登录后检查更新，官网不提供 APK 或二维码。网页、APP 及相关备案和公开发布门槛独立处理。</p></details><details><summary>管理员能看到我的私人计划吗？</summary><p>管理入口提供账号状态、邀请、额度、反馈处理与运行证据，不提供其他用户私人计划或 AI 对话的查看入口。主动提交的反馈文字和诊断摘要会提供给管理员，请先检查隐私。</p></details><div class="button-row"><router-link v-if="auth.user" class="btn" to="/feedback">反馈与诊断</router-link><router-link class="btn" to="/welcome">查看产品介绍</router-link><a class="btn" href="https://github.com/oyts/plan-platform" target="_blank" rel="noopener noreferrer">源码与版本记录</a></div></section>
+    <section class="section help-answers" aria-labelledby="help-faq">
+      <h2 id="help-faq">{{desk?'常见问题':'使用中遇到问题'}}</h2>
+      <div class="help-questions">
+        <details><summary>页面显示连接失败怎么办？</summary><p>先检查网络，再在原生客户端核对 HTTPS 服务器地址和证书；不要关闭证书校验。网页登录失败可重新检查连接。仍无法恢复时，保存本机草稿并通过反馈提供错误分类和发生时间，不要发送密码。</p></details>
+        <details><summary>离线操作会自动同步吗？</summary><p>本机队列与云端数据分开保存。联网后进入同步中心核对；冲突需要人工处理。备份不包含未提交队列，不能通过清队列来修复连接或导出。</p></details>
+        <details><summary>为什么不能直接注册或公开下载 APK？</summary><p>当前为受邀试用，管理员下发邀请。Android 仅受限分发并登录后检查更新，官网不提供 APK 或二维码。网页、APP 及相关备案和公开发布门槛独立处理。</p></details>
+        <details><summary>管理员能看到我的私人计划吗？</summary><p>管理入口提供账号状态、邀请、额度、反馈处理与运行证据，不提供其他用户私人计划或 AI 对话的查看入口。主动提交的反馈文字和诊断摘要会提供给管理员，请先检查隐私。</p></details>
+      </div>
+      <div class="button-row"><router-link v-if="!desk&&auth.user" class="btn" to="/feedback">反馈与诊断</router-link><router-link class="btn" to="/welcome">查看产品介绍</router-link><a class="btn" href="https://github.com/oyts/plan-platform" target="_blank" rel="noopener noreferrer">源码与版本记录</a></div>
+    </section>
   </div>
 </template>
 <style scoped>
 .help-start{margin-top:28px;display:grid;grid-template-columns:120px minmax(0,1fr);background:var(--paper);border:1px solid var(--line-strong)}.help-number{padding:24px;font-size:3.5rem;color:var(--blue);border-right:1px solid var(--line)}.help-start>div:last-child{padding:24px}.help-start p{max-width:48rem;color:var(--muted)}.help-version-grid{display:grid;grid-template-columns:1fr 1fr}.help-version-grid>div{padding:24px;border-right:1px solid var(--line);min-width:0}.help-version-grid span,.help-capabilities span{color:var(--blue);font-size:.8rem;font-weight:700}.help-version-grid strong{display:block;font-size:2rem;margin:12px 0}.help-version-grid p{color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}.help-note{padding:0 24px;margin:20px 0;color:var(--muted);font-size:.85rem}.help-client-link{margin:0 24px 24px}.help-capabilities{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line)}.help-capabilities article{padding:24px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);min-width:0}.help-capabilities h3{margin:10px 0}.help-capabilities p{color:var(--muted);font-size:.9rem}.help-answers{padding:24px}.help-answers details{padding:18px 0;border-top:1px solid var(--line)}summary{font-weight:700;cursor:pointer;line-height:1.6}details p{margin:12px 0 0;max-width:64rem;color:var(--muted)}.help-answers .button-row{flex-wrap:wrap;margin-top:20px}.help-answers a{text-decoration:none}@media(max-width:700px){.help-start{grid-template-columns:62px minmax(0,1fr);margin-top:20px}.help-number{font-size:2rem;padding:18px 10px}.help-start>div:last-child,.help-capabilities article,.help-version-grid>div,.help-answers{padding:18px}.help-version-grid,.help-capabilities{grid-template-columns:minmax(0,1fr)}.help-note{padding:0 18px}.help-version-grid>div{border-bottom:1px solid var(--line)}}
 </style>
 <style scoped>
-.pc-help-page .page-head{padding-block:12px}
+.pc-help-page .page-head{padding-block:10px;align-items:center;gap:8px 16px;flex-wrap:wrap}
 .pc-help-page .page-head h1{font-size:clamp(1.35rem,3vw,1.9rem)}
 .pc-help-page .help-card{min-width:0;margin-top:14px;padding:16px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
 .pc-help-page .section{margin-top:14px}
@@ -91,9 +103,9 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
 .help-start-grid,.help-device-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-block:1px solid var(--line)}
 .help-start-grid>div,.help-device-facts>div{min-width:0;padding:10px 12px}
 .help-start-grid>div+div,.help-device-facts>div+div{border-inline-start:1px solid var(--line)}
-.help-start-grid>div{display:grid;grid-template-rows:auto 1fr auto;justify-items:start;align-items:start}
-.help-start-grid h3{margin:0;font-size:1rem}
-.help-start-grid p,.help-device-facts p{margin:3px 0 8px;color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
+.help-start-grid>div{display:grid;justify-items:start;align-content:start;padding:8px 10px}
+.help-start-grid p{margin:4px 0 0;color:var(--muted);font-size:.82rem;overflow-wrap:anywhere}
+.help-device-facts p{margin:3px 0 8px;color:var(--muted);font-size:.85rem;overflow-wrap:anywhere}
 .help-device-facts{margin:0 0 10px}
 .help-device-facts dt{color:var(--muted);font-size:.82rem}
 .help-device-facts dd{margin:2px 0 0}
@@ -103,8 +115,10 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
 .pc-help-page .section>summary:first-child{padding:12px 16px}
 .pc-help-page .help-capabilities article,.pc-help-page .help-answers{padding:12px 16px}
 .pc-help-page .help-answers details{padding:10px 0}
+.pc-help-page .help-questions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px;align-items:start}
+.pc-help-page .help-answers .button-row{margin-top:10px}
 @media(max-width:760px){
-  .help-start-grid,.help-device-facts{grid-template-columns:minmax(0,1fr)}
+  .help-start-grid,.help-device-facts,.pc-help-page .help-questions{grid-template-columns:minmax(0,1fr)}
   .help-start-grid>div+div,.help-device-facts>div+div{border-inline-start:0;border-top:1px solid var(--line)}
 }
 </style>

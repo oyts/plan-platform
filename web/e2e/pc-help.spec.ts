@@ -1,12 +1,12 @@
 import {expect,test,type Page} from '@playwright/test';
 
-async function open(page:Page,{path='/help',theme='simple',signedIn=true}:{path?:string;theme?:string;signedIn?:boolean}={}){
+async function open(page:Page,{path='/help',theme='simple',signedIn=true,installed='0.1.30'}:{path?:string;theme?:string;signedIn?:boolean;installed?:string}={}){
  const user={id:'01000000-0000-4000-8000-000000000001',role:'USER',email:'help@example.test',displayName:'帮助合成验收'};
  const url='https://help.example.test',json=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  const state={healthReads:0,available:true};
  await page.exposeBinding('pcHelpBridge',(_,cmd:string,args:{request?:{path:string}})=>{
    switch(cmd){
-    case 'desktop_info':return {version:'0.1.30',serverUrl:url,updatesEnabled:false};
+    case 'desktop_info':return {version:installed,serverUrl:url,updatesEnabled:false};
     case 'reminder_status':return {enabled:false};
     case 'desktop_request':switch(args.request?.path){
      case '/api/auth/config':return json({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false});
@@ -19,12 +19,12 @@ async function open(page:Page,{path='/help',theme='simple',signedIn=true}:{path?
     default:return null;
    }
  });
- await page.addInitScript(({id,url,theme})=>{
+ await page.addInitScript(({id,url,theme,installed})=>{
   localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(url)}:${encodeURIComponent(id)}`,JSON.stringify({version:1,chosen:true,theme,showIp:false}));
-  localStorage.setItem('plan-platform:release-highlights-seen',JSON.stringify([JSON.stringify(['native','0.1.30',''])]));
+  localStorage.setItem('plan-platform:release-highlights-seen',JSON.stringify([JSON.stringify(['native',installed,''])]));
   const win=window as unknown as {pcHelpBridge:(cmd:string,args:unknown)=>unknown};
   Object.assign(win,{isTauri:true,__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>win.pcHelpBridge(cmd,args)}});
- },{id:user.id,url,theme});
+ },{id:user.id,url,theme,installed});
  await page.goto('/#'+path);
  return state;
 }
@@ -44,6 +44,12 @@ test('PC Help separates its three versions and checks the server only on request
  for(const [label,href] of [['打开使用教学','#/learn'],['开始 3—5 分钟演示','#/help/demo'],['客户端连接与更新','#/desktop'],['反馈与诊断','#/feedback'],['查看产品介绍','#/welcome']]){
    await expect(page.getByRole('link',{name:label,exact:true})).toHaveAttribute('href',href);
  }
+ const feedback=page.getByRole('link',{name:'反馈与诊断',exact:true});
+ await expect(feedback).toHaveCount(1);
+ await expect(page.locator('.page-head').getByRole('link',{name:'反馈与诊断'})).toBeInViewport();
+ const faq=page.getByRole('region',{name:'常见问题'});
+ await expect(faq.locator('summary').first()).toHaveText('页面显示连接失败怎么办？');
+ await expect(faq.locator('summary').nth(1)).toHaveText('离线操作会自动同步吗？');
  await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:info.outputPath('help-start-wide.png')});
  const guide=page.locator('summary').filter({hasText:'功能指南'});
  await expect(page.getByRole('heading',{name:'跨工作区复盘'})).toBeHidden();
@@ -57,6 +63,16 @@ test('the client and direct version links place keyboard focus at visible histor
  await expect(page).toHaveURL(/#\/help#release-history$/);await expect(history).toBeFocused();
  await expect(history.getByRole('heading',{name:'版本说明与历史'})).toBeInViewport();
  await expect(history.getByText('当前安装',{exact:true})).toBeVisible();
+ await expect(history.locator('summary')).toHaveCount(3);
+ await expect(history.getByText(/本版修复：今日页/)).toBeVisible();
+ const more=history.getByRole('button',{name:'查看更多版本'});
+ await more.focus();await page.keyboard.press('Enter');
+ const less=history.getByRole('button',{name:'收起更早版本'});
+ await expect(less).toBeFocused();
+ await expect(history.locator('summary')).toHaveCount(10);
+ await expect(history.locator('summary',{hasText:'0.1.27'})).toBeVisible();
+ await page.keyboard.press('Enter');await expect(history.locator('summary')).toHaveCount(3);
+ await expect(more).toBeFocused();
  const former=history.locator('summary',{hasText:'0.1.29'});
  await expect(former).toContainText('本地体验');await former.focus();await page.keyboard.press('Enter');
  await expect(history.getByText(/桌面侧栏使用各功能独立图标/)).toBeVisible();
@@ -72,4 +88,17 @@ test('stars retains the existing help presentation',async({page})=>{
  await expect(page.locator('.pc-help-page')).toHaveCount(0);
  await expect(page.getByRole('heading',{name:'先看一段本地演示'})).toBeVisible();
  await expect(page.getByRole('heading',{name:'功能与边界'})).toBeVisible();
+ const history=page.getByRole('region',{name:'版本说明与历史'});
+ await expect(history.locator('summary')).toHaveCount(10);
+ await expect(history.getByRole('button',{name:'查看更多版本'})).toHaveCount(0);
+});
+
+test('signed-out compact help preserves the login gate and omits the toggle with only three releases',async({page})=>{
+ await open(page,{signedIn:false,installed:'0.1.23'});
+ await expect(page.getByRole('link',{name:'登录后打开教学'})).toHaveAttribute('href','#/login');
+ await expect(page.getByRole('link',{name:'反馈与诊断'})).toHaveCount(0);
+ await expect(page.getByRole('link',{name:'开始 3—5 分钟演示'})).toHaveAttribute('href','#/help/demo');
+ const history=page.getByRole('region',{name:'版本说明与历史'});
+ await expect(history.locator('summary')).toHaveCount(3);
+ await expect(history.getByRole('button',{name:'查看更多版本'})).toHaveCount(0);
 });
