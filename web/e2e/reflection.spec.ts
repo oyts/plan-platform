@@ -3,7 +3,7 @@ const id='20000000-0000-4000-8000-000000000001',sessionId='30000000-0000-4000-80
 const notes=()=>({wins:'',blockers:'',nextFocus:'',energy:'UNSPECIFIED',burden:'UNSPECIFIED',reviewed:false,openToIncrease:false,version:null as number|null,updatedAt:null as string|null});
 async function setup(page:Page,week=false){
  const state={notes:notes(),offline:false,conflict:false,puts:0,jobs:0,analyses:0,business:0,guide:false,guideClaimed:false,includeTarget:false,trend:true,
- prefs:{completionGuide:true,dailyEnabled:false,dailyTime:'22:30',weeklyEnabled:false,weekDay:7,weeklyTime:'22:30',trendEnabled:true,version:null}};
+ longItems:false,prefs:{completionGuide:true,dailyEnabled:false,dailyTime:'22:30',weeklyEnabled:false,weekDay:7,weeklyTime:'22:30',trendEnabled:true,version:null}};
  await page.route('**/api/**',async route=>{if(state.offline)return route.abort('failed');const request=route.request(),path=new URL(request.url()).pathname,params=new URL(request.url()).searchParams;
   if(path==='/api/auth/config')return route.fulfill({json:{apiVersion:1,serverVersion:'0.1.17',registrationEnabled:false,invitationEnabled:true}});
   if(path==='/api/auth/refresh')return route.fulfill({json:{accessToken:'synthetic-review-only',user:{id,displayName:'复盘合成用户',email:'reflection@example.test',role:'USER'}}});
@@ -14,7 +14,11 @@ async function setup(page:Page,week=false){
    return route.fulfill({json:{...state.notes,date:'2026-10-20',weekStart:'2026-10-12'}});
   }
   if(path==='/api/reflection/preferences'){if(request.method()==='PUT')state.prefs={...state.prefs,...request.postDataJSON()};return route.fulfill({json:state.prefs});}
-  if(path==='/api/reflection/items')return route.fulfill({json:{content:[{kind:params.get('mode'),id,parentId:id,title:'合成事项：按所选口径显示',arrangedDate:'2026-10-20',status:'PENDING',completedAt:null}],totalElements:1,totalPages:1,page:0,size:20}});
+  if(path==='/api/reflection/items'){
+   const pg=Number(params.get('page')??0),total=state.longItems?23:1;
+   const content=Array.from({length:Math.min(20,total-pg*20)},(_,index)=>({kind:params.get('mode'),id:index===0&&pg===0?id:`${String(pg*20+index+1).padStart(8,'0')}-0000-4000-8000-000000000001`,parentId:id,title:index===0&&pg===0?'合成事项：按所选口径显示'+(state.longItems?'，这是一段用来验收窄窗中可以完整换行的较长任务名称。':''):`合成明细 ${pg*20+index+1}`,arrangedDate:'2026-10-20',status:'PENDING',completedAt:null}));
+   return route.fulfill({json:{content,totalElements:total,totalPages:Math.ceil(total/20),page:pg,size:20}});
+  }
   if(path==='/api/reflection/trend')return route.fulfill({json:{eligible:state.trend,reason:state.trend?'已有两周有效记录，可以先讨论阻塞与负担；完成率不等于还有精力。':'上次节奏讨论后的14天冷却中，可先回顾调整感受。',nextEligibleAt:state.trend?null:'2026-11-03T02:00:00Z',increaseAllowed:false,weeks:[],lastDecision:state.trend?null:'DECLINED'}});
   if(path.endsWith('/decision')){state.trend=false;return route.fulfill({json:{eligible:false,reason:'主动提示冷却14天，手动分析仍可用。',nextEligibleAt:'2026-11-03T02:00:00Z',increaseAllowed:false,weeks:[],lastDecision:'DECLINED'}});}
   if(path==='/api/reflection/targets')return route.fulfill({json:{content:[{id,name:'合成选中周期计划'}],totalElements:1,totalPages:1,page:0,size:20}});
@@ -37,7 +41,7 @@ test('weekly trend can be declined, and only selected planning enters preview',a
 test('completion guide is nonblocking and 320px review controls do not overflow',async({page},info)=>{const f=await setup(page);f.guide=true;await page.setViewportSize({width:320,height:740});await page.goto('/reflection?date=2026-10-20');await expect(page.getByRole('complementary',{name:'日复盘引导'})).toBeVisible();await page.getByRole('button',{name:'暂时不用',exact:true}).click();await expect(page.getByRole('complementary',{name:'日复盘引导'})).toHaveCount(0);await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath('reflection-320.png'),fullPage:true});});
 
 test('PC reflection switches day and week, protects editing and folds item details',async({page},info)=>{
- const f=await setup(page);
+ const f=await setup(page);f.longItems=true;
  await page.clock.setFixedTime(new Date('2026-10-20T12:00:00+08:00'));
  await page.addInitScript(()=>{
    const w=window as typeof window&{isTauri:boolean;__TAURI_INTERNALS__:unknown};
@@ -73,17 +77,30 @@ test('PC reflection switches day and week, protects editing and folds item detai
  await expect(weekly).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('.pc-reflection-period')).toContainText('2026-10-19（周一）至 2026-10-25（周日）');
  await expect(edit).toHaveValue('');
+ await expect(page.getByText('按你的感受填写精力和负担，也可以留空。',{exact:true})).toBeVisible();
  await expect(page.getByRole('heading',{name:'事项摘要'})).toBeVisible();
  await expect(page.locator('.reflection-metrics strong').first()).toHaveText('实际完成 2');
  expect((await page.locator('.pc-reflection-editor').boundingBox())!.width).toBeGreaterThan((await page.locator('.pc-reflection-facts').boundingBox())!.width*1.6);
  await expect(page.getByText('无法归属具体日期',{exact:false})).toBeHidden();
+ const top=page.locator('.pc-reflection-workspace'),panels=page.locator('#reflection-full-width-details');
+ const before=(await top.boundingBox())!;
  await page.getByText('统计口径与时间来源',{exact:true}).click();
  await expect(page.getByText('无法归属具体日期',{exact:false})).toBeVisible();
- await page.getByText('统计口径与时间来源',{exact:true}).click();
  const item=page.getByRole('link',{name:/合成事项/});await expect(item).toBeHidden();
  await page.getByText('查看事项明细',{exact:true}).click();await expect(item).toBeVisible();
+ const after=(await top.boundingBox())!,below=(await panels.boundingBox())!;
+ expect(Math.abs(before.height-after.height)).toBeLessThanOrEqual(1);
+ expect(below.y).toBeGreaterThanOrEqual(after.y+after.height-1);
+ expect(Math.abs(below.width-after.width)).toBeLessThanOrEqual(1);
+ await expect(panels.locator('.reflection-item')).toHaveCount(20);
+ await expect(item).toHaveCSS('text-decoration-line','none');
+ await item.focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');
+ await expect(item).toBeFocused();await expect(item).toHaveCSS('outline-style','solid');
  async function pick(label:string,option:string){await page.getByRole('combobox',{name:label,exact:true}).click();await page.getByRole('listbox',{name:label}).getByRole('option',{name:option,exact:true}).click();}
  await pick('事项类型','今日待办');await expect(item).toBeVisible();
+ await expect(item).toHaveAttribute('href',`#/todos?date=2026-10-20&focus=${id}`);
+ await page.getByRole('button',{name:'下一页事项'}).click();await expect(panels.locator('.reflection-item')).toHaveCount(3);
+ await page.getByRole('button',{name:'上一页事项'}).click();await expect(item).toBeVisible();
  const energy=page.getByRole('group',{name:'精力自述（可选）'}),burden=page.getByRole('group',{name:'负担自述（可选）'});
  const low=energy.getByRole('radio',{name:'精力偏低'}),high=energy.getByRole('radio',{name:'精力较充足'});
  await high.dispatchEvent('pointermove',{pointerType:'touch'});await expect(energy.locator('.lit')).toHaveCount(0);
@@ -106,6 +123,9 @@ test('PC reflection switches day and week, protects editing and folds item detai
  await page.screenshot({path:info.outputPath('day-week-wide.png')});
  await page.setViewportSize({width:385,height:680});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await item.scrollIntoViewIfNeeded();
+ expect((await item.boundingBox())!.height).toBeGreaterThan(50);
+ await page.screenshot({path:info.outputPath('item-link-narrow.png')});
  await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:info.outputPath('day-week-narrow.png')});
  const ai=page.locator('.pc-reflection-ai');
  await ai.getByRole('button',{name:'预览将发送的内容'}).click();
@@ -120,4 +140,6 @@ test('PC reflection switches day and week, protects editing and folds item detai
  await page.getByRole('button',{name:'保存复盘引导设置'}).click();
  await expect.poll(()=>f.prefs).toMatchObject({weekDay:1,dailyTime:'21:15'});
  await expect(page.getByRole('link',{name:'查看设备系统提醒'})).toHaveAttribute('href','#/reminders');
+ await item.focus();await page.keyboard.press('Enter');
+ await expect(page).toHaveURL(/#\/todos\?date=2026-10-20&focus=/);
 });

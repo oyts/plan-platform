@@ -153,6 +153,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </article>
 </div>
  <p v-if="desk" class="pc-reflection-total">周期计划已结算投入 <strong>{{recordedTime(facts.recordedPlanSeconds)}}</strong></p>
+ <Teleport to="#reflection-full-width-details" defer :disabled="!desk">
  <component :is="desk?'details':'div'" class="pc-reflection-explain">
  <summary v-if="desk">统计口径与时间来源</summary>
  <p><template v-if="!desk">已结算周期计划投入：{{recordedTime(facts.recordedPlanSeconds)}}。</template>流水按开始时间归属，手工修正按记录时间；跨日不按分钟拆分，不包含尚未结算计时，不估算路线或待办实际用时。</p>
@@ -184,6 +185,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <router-link v-for="item in items?.content" :key="item.id" :to="reflectionItemPath(item)" class="reflection-item">
 <span>{{item.title}}</span>
 <small>{{item.completedAt?new Date(item.completedAt).toLocaleString('zh-CN'):item.status==='COMPLETED'?'完成时间未知':'当前未完成'}} · {{item.arrangedDate??'不按日期安排'}}</small>
+<svg v-if="desk" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m6 4 4 4-4 4"/></svg>
 </router-link>
 <div v-if="items" class="button-row">
 <span>共 {{items.totalElements}} 项</span>
@@ -191,6 +193,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <button class="btn" :disabled="page>=items.totalPages-1" @click="page++;loadItems()">下一页事项</button>
 </div>
  </component>
+ </Teleport>
  </section>
  <section class="section pc-reflection-editor">
 <h2>自己的记录</h2>
@@ -225,7 +228,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 <input v-model="draft.openToIncrease" type="checkbox"/>我愿意讨论少量增加投入（不代表同意修改计划）</label>
 <label class="check">
 <input v-model="draft.reviewed" type="checkbox"/>我已完成这次复盘，不再提醒本期复盘</label>
-<p class="helper-text">自述不是健康评估，不根据完成率推断你的精力。保存文字不会改写任务或调用AI。</p>
+<p class="helper-text">{{desk?'按你的感受填写精力和负担，也可以留空。':'自述不是健康评估，不根据完成率推断你的精力。保存文字不会改写任务或调用AI。'}}</p>
 <div v-if="needsCompare&&current" class="review-conflict">
 <h3>云端版本不同，草稿仍保留</h3>
 <p>云端收获：{{current.wins||'未填写'}}</p>
@@ -243,6 +246,7 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 </form>
 </section>
  </div>
+ <div id="reflection-full-width-details" class="pc-reflection-details"></div>
  <section v-if="kind==='WEEK'&&trend" class="section">
 <h2>节奏回顾</h2>
 <p>{{trend.reason}}</p>
@@ -404,10 +408,15 @@ onUnmounted(()=>{active=false;sequence++;clearInterval(timer);window.removeEvent
 .pc-reflection .reflection-metrics p{display:none}
 .pc-reflection .reflection-metrics strong{font-size:1.25rem;font-weight:700;white-space:nowrap}
 .pc-reflection .reflection-metrics strong small{font-size:.72rem;font-weight:400}
-.pc-reflection .pc-reflection-items,.pc-reflection .pc-reflection-explain{border-top:1px solid var(--line);padding-block:7px}
+.pc-reflection .pc-reflection-items,.pc-reflection .pc-reflection-explain{margin-bottom:9px;padding:9px 15px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+.pc-reflection-details summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.pc-reflection-details .reflection-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) 16px;align-items:center;gap:6px 12px;text-decoration:none;color:var(--ink);padding:9px 8px;border-radius:6px;overflow-wrap:anywhere}
+.pc-reflection-details .reflection-item:hover,.pc-reflection-details .reflection-item:focus-visible{background:var(--blue-soft);color:var(--blue)}
+.pc-reflection-details .reflection-item:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.pc-reflection-details .reflection-item svg{width:16px;fill:none;stroke:var(--blue);stroke-width:1.5}
+@media(max-width:640px){.pc-reflection-details .reflection-item{grid-template-columns:minmax(0,1fr) 16px}.pc-reflection-details .reflection-item small{grid-column:1;grid-row:2}.pc-reflection-details .reflection-item svg{grid-column:2;grid-row:1/3}}
 .pc-reflection-total{margin:8px 0;color:var(--muted);font-size:.875rem}
 .pc-reflection-total strong{color:var(--ink)}
-.pc-reflection-items summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 .pc-reflection :deep(.grow-field){margin-bottom:9px}
 .pc-reflection :deep(.grow-field label){margin:0}
 .pc-reflection .self-report,.pc-reflection .item-filters{margin:7px 0;gap:8px}
