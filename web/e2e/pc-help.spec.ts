@@ -59,6 +59,15 @@ test('PC Help separates its three versions and checks the server only on request
  for(const link of await guideLinks.all())await expect(link).toHaveCSS('text-decoration-line','none');
  const reflection=page.getByRole('link',{name:'前往跨工作区复盘'});
  await expect(reflection).toHaveAttribute('href','#/reflection');
+ for(const width of [1280,430]){
+   await page.setViewportSize({width,height:740});
+   const gaps=await guideLinks.evaluateAll(links=>links.map(link=>{
+     const description=link.previousElementSibling!;
+     return link.getBoundingClientRect().top-description.getBoundingClientRect().bottom;
+   }));
+   expect(gaps.every(gap=>Math.abs(gap-8)<=1)).toBe(true);
+   await guideLinks.first().locator('..').screenshot({path:info.outputPath(`help-guide-spacing-${width}.png`)});
+ }
  await reflection.focus();await expect(reflection).toBeFocused();
  await reflection.press('Enter');await expect(page).toHaveURL(/#\/reflection$/);
 });
