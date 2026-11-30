@@ -49,7 +49,19 @@ test('PC client prioritizes version and gives a truthful offline-source and save
  await expect(panel.getByRole('button',{name:'检查新版本'})).toHaveCount(0);
  await expect(panel.getByRole('checkbox')).toHaveCount(0);
  await expect(panel.getByRole('link',{name:'查看本机版本说明与历史'})).toHaveAttribute('href','#/help#release-history');
- await expect(server.getByText(address,{exact:true})).toBeVisible();
+ for(const link of [page.getByRole('link',{name:'返回设置',exact:true}),panel.getByRole('link',{name:'查看本机版本说明与历史'})]){
+   await expect(link).toHaveCSS('align-items','center');
+   await expect(link).toHaveCSS('justify-content','center');
+   const offset=await link.evaluate(node=>{
+     const range=document.createRange();range.selectNodeContents(node);
+     const text=range.getBoundingClientRect(),box=node.getBoundingClientRect();
+     return Math.max(Math.abs(text.x+text.width/2-box.x-box.width/2),Math.abs(text.y+text.height/2-box.y-box.height/2));
+   });
+   expect(offset).toBeLessThan(2);
+ }
+ const savedAddress=server.locator('code').filter({hasText:address});
+ await expect(savedAddress).toHaveText(address);await expect(savedAddress).toHaveCSS('user-select','text');
+ await expect(server.getByText(address,{exact:true})).toHaveCount(1);
  await expect(server.getByRole('textbox',{name:'服务器根地址'})).toBeHidden();
  await expect(server.getByText(/连接成功|已连接/)).toHaveCount(0);expect(f.checks).toBe(0);
  expect((await panel.boundingBox())!.y).toBeLessThan((await server.boundingBox())!.y);

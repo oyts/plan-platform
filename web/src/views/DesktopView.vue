@@ -75,7 +75,7 @@ onMounted(loadAddress);
           <dt>当前已保存地址</dt>
           <dd v-if="reading" role="status">正在读取地址…</dd>
           <dd v-else-if="readError"><p class="error-text" role="alert">{{readError}}</p><button class="btn" type="button" @click="loadAddress">重新读取地址</button></dd>
-          <dd v-else><span class="pc-server-address">{{info?.serverUrl||'未读取到已保存地址'}}</span></dd>
+          <dd v-else><code v-if="info?.serverUrl" class="pc-server-address">{{info.serverUrl}}</code><span v-else>未读取到已保存地址</span></dd>
         </dl>
         <div v-if="info&&!readError&&!reading" class="button-row">
           <button class="btn" type="button" :disabled="busy||!info.serverUrl.trim()" @click="probeSaved">{{action==='saved-probe'?'正在测试当前地址…':'测试连接'}}</button>
@@ -121,11 +121,12 @@ onMounted(loadAddress);
 .pc-client-page .page-head{padding-block:12px}
 .pc-client-page .page-head h1{font-size:clamp(1.35rem,3vw,1.9rem)}
 .pc-client-page .btn{text-decoration:none}
+.pc-client-page .page-head>a.btn,.pc-client-page :deep(.pc-update-actions>a.btn){display:inline-flex;align-items:center;justify-content:center;line-height:1.35;text-align:center}
 .pc-client-card{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:0 0 12px}
 .pc-client-card h2{margin:0}
 .pc-server-saved{display:grid;grid-template-columns:minmax(7em,auto) minmax(0,1fr);gap:4px 12px;margin:8px 0 10px;padding:8px 0;border-block:1px solid var(--line);align-items:baseline}
 .pc-server-saved dt{color:var(--muted);font-size:.84rem}.pc-server-saved dd{margin:0}
-.pc-server-address{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.pc-server-address{display:block;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--blue-soft);color:var(--ink);font:inherit;font-weight:650;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;user-select:text}
 .pc-client-server form{display:grid;gap:5px;max-width:52rem;min-width:0;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .pc-client-server label{color:var(--muted);font-size:.84rem;font-weight:650}
 .pc-client-server input{min-width:0;width:100%}
