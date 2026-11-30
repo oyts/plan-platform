@@ -11,7 +11,7 @@ const line=(id:string,name:string)=>({id,name,version:1,paused:false,archived:fa
 const changes={checksum:'synthetic-preview',tasks:1,stages:0,tags:0,milestones:0,changes:[{id:'a',title:'合成未来任务',beforeDate:'2026-12-02',afterDate:'2026-12-04',beforeMinutes:25,afterMinutes:30,beforeTag:null,afterTag:null}],protectedItems:[{id:'b',title:'合成已开始任务',reason:'已有计时'}],warnings:[]};
 
 async function setup(page:Page,theme:'simple'|'stars'|'web'='simple',failRoutes=false){
- const state={failRoutes,failPlans:false,failBatch:false,failSteps:false,failTodoPage:false,failApply:false,
+ const state={failRoutes,failPlans:false,failBatch:false,failSteps:false,failTodoPage:false,failApply:false,longTodoNotes:false,
    preview:[] as Record<string,unknown>[],apply:[] as {operationKey:string;request:Record<string,unknown>}[],todos:[] as {page:number;size:number;q:string}[]};
  await page.clock.setFixedTime(new Date('2026-11-30T12:00:00+08:00'));
  if(theme!=='web')await page.addInitScript(({id,theme})=>{
@@ -49,7 +49,7 @@ async function setup(page:Page,theme:'simple'|'stars'|'web'='simple',failRoutes=
      const q=search.get('search')??'',size=Number(search.get('size'));
      state.todos.push({page:n,size,q});
      if(n===1&&state.failTodoPage)return fail('合成待办第二页读取失败');
-     return ok(list(Array.from({length:12},(_,index)=>({id:'todo-'+index,title:`合成待办 ${index+1}`,done:search.get('status')==='DONE',note:'合成待办说明',dueDate:'2026-10-10'})).filter(row=>row.title.includes(q)),n));
+     return ok(list(Array.from({length:12},(_,index)=>({id:'todo-'+index,title:`合成待办 ${index+1}`,done:search.get('status')==='DONE',note:state.longTodoNotes&&index<2?(index===0?'这是一条用于检验多行换行和操作入口的合成长备注。'.repeat(14):'LONG_UNBROKEN_NOTE_'.repeat(22)):'合成待办说明',dueDate:'2026-10-10'})).filter(row=>row.title.includes(q)),n));
    }
    return ok([]);
  });
@@ -159,4 +159,33 @@ for(const theme of ['web','stars'] as const)test(`${theme} retains the original 
  await expect(page.getByRole('navigation',{name:'编排功能'}).getByRole('button')).toHaveText(['结构复制','未来批量调整','长路线查询','待办历史']);
  await expect(page.getByLabel('来源',{exact:true}).locator('option')).toHaveCount(3);
  await btn(page,'待办历史').click();await expect(page.getByLabel('历史开始日期')).toHaveAttribute('type','date');
+});
+
+test('PC todo history long notes leave the entire link readable at desktop and narrow widths',async({page},info)=>{
+ const state=await setup(page);state.longTodoNotes=true;
+ await page.setViewportSize({width:1282,height:900});
+ await btn(page,'历史查询').click();await btn(page,'待办').click();await btn(page,'查询待办历史').click();
+ const geometry=async(narrow:boolean)=>{
+   const rows=page.locator('.organize-todo-row');await expect(rows).toHaveCount(10);
+   const data=await rows.evaluateAll(nodes=>nodes.slice(0,2).map(row=>{
+     const description=row.querySelector('p')!,body=row.firstElementChild!,link=row.querySelector('a')!;
+     const range=document.createRange();range.selectNodeContents(link);
+     const button=link.getBoundingClientRect(),bounds=body.getBoundingClientRect();
+     return {lines:range.getClientRects().length,wrapped:description.scrollHeight>Number.parseFloat(getComputedStyle(description).lineHeight)*1.8,
+       buttonLeft:button.left,buttonTop:button.top,bodyRight:bounds.right,bodyBottom:bounds.bottom,overflow:description.scrollWidth>description.clientWidth+1};
+   }));
+   for(const row of data){
+     expect(row.lines).toBe(1);expect(row.wrapped).toBe(true);expect(row.overflow).toBe(false);
+     if(narrow)expect(row.buttonTop).toBeGreaterThanOrEqual(row.bodyBottom);
+     else expect(row.buttonLeft).toBeGreaterThanOrEqual(row.bodyRight);
+   }
+   const link=rows.first().getByRole('link',{name:'返回当天待办'});
+   await expect(link).toHaveAttribute('href',/#\/todos\?date=2026-10-10&focus=todo-0$/);
+   await link.focus();await expect(link).toBeFocused();
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+   await page.screenshot({path:info.outputPath(narrow?'long-note-narrow.png':'long-note-wide.png')});
+ };
+ await geometry(false);
+ await page.setViewportSize({width:420,height:700});
+ await geometry(true);
 });

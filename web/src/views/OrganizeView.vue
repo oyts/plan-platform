@@ -200,7 +200,7 @@ onMounted(()=>run(async()=>{pending.value=await readPrivateDraft<Pending>(scope,
     <p v-if="desk&&reads.todos.loading" role="status">正在查询待办…</p>
     <div v-if="desk&&reads.todos.error" class="organize-read-error"><p class="error-text" role="alert">{{reads.todos.error}}</p><button type="button" class="btn" :disabled="requiresConnection()" @click="retryRead('todos')">重试待办查询</button></div>
     <p v-else-if="desk&&!todos&&!reads.todos.loading" class="helper-text">选择日期范围后查询待办。</p>
-    <article v-for="item in todos?.content??[]" :key="item.id" class="record-row"><div><h3>{{item.title}}</h3><p>{{item.note}}</p><small>{{item.dueDate}} · {{item.done?'已完成':'未完成'}}</small></div><router-link class="btn" :to="{path:'/todos',query:{date:item.dueDate,focus:item.id}}">返回当天待办</router-link></article><p v-if="todos&&!todos.totalElements&&(!desk||!reads.todos.loading&&!reads.todos.error)">没有匹配的待办。</p><Teleport defer to="#organize-todo-pages" :disabled="!desk"><div v-if="todos" class="pagination-bar"><span>第 {{history.page+1}} 页 · 共 {{todos.totalElements}} 项</span><button class="btn" :disabled="busy||reads.todos.loading||history.page===0" @click="moveTodos(-1)">上一页待办</button><button class="btn" :disabled="busy||reads.todos.loading||history.page+1>=todos.totalPages" @click="moveTodos(1)">下一页待办</button></div></Teleport></section>
+    <article v-for="item in todos?.content??[]" :key="item.id" class="record-row organize-todo-row"><div><h3>{{item.title}}</h3><p>{{item.note}}</p><small>{{item.dueDate}} · {{item.done?'已完成':'未完成'}}</small></div><router-link class="btn organize-todo-link" :to="{path:'/todos',query:{date:item.dueDate,focus:item.id}}">返回当天待办</router-link></article><p v-if="todos&&!todos.totalElements&&(!desk||!reads.todos.loading&&!reads.todos.error)">没有匹配的待办。</p><Teleport defer to="#organize-todo-pages" :disabled="!desk"><div v-if="todos" class="pagination-bar"><span>第 {{history.page+1}} 页 · 共 {{todos.totalElements}} 项</span><button class="btn" :disabled="busy||reads.todos.loading||history.page===0" @click="moveTodos(-1)">上一页待办</button><button class="btn" :disabled="busy||reads.todos.loading||history.page+1>=todos.totalPages" @click="moveTodos(1)">下一页待办</button></div></Teleport></section>
 </div></template>
 <style scoped>
 .organize-page--simple .organize-sync{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
@@ -235,9 +235,12 @@ onMounted(()=>run(async()=>{pending.value=await readPrivateDraft<Pending>(scope,
 .organize-page--simple .record-row{padding:9px 0;gap:8px 12px}
 .organize-page--simple .record-row .button-row{flex-wrap:wrap}
 .organize-page--simple .record-row a{text-decoration:none}
+.organize-page--simple .organize-todo-row{display:grid;grid-template-columns:minmax(0,1fr) max-content}
+.organize-page--simple .organize-todo-link{justify-self:end;white-space:nowrap}
 .organize-page--simple .steps-panel{padding-top:12px;margin-top:16px}
 .organize-page--simple .steps-panel form{margin-top:8px}
 .organize-read-error{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:4px 0}
 @media(max-width:800px){.organize-page--simple .record-row{display:grid;grid-template-columns:minmax(0,1fr)}}
+@media(max-width:800px){.organize-page--simple .organize-todo-link{justify-self:start;max-inline-size:100%;white-space:normal}}
 @media(max-width:700px){.organize-page--simple :is(.organize-copy-fields,.organize-batch-dates){grid-template-columns:minmax(0,1fr)}}
 </style>
