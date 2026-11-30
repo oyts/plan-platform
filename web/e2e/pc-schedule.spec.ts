@@ -255,7 +255,8 @@ test('time is an absolute amount; signed correction, blank, zero, repeats, reloa
 test('PC preloads and opens the matching ISO week with the single-plan cache key',async({page})=>{
  const {reads}=await fixture(page);
  await page.goto('/#/offline');
- await page.getByLabel('周内日期').fill('2026-11-20');
+ await page.getByRole('button',{name:/周内日期/}).click();
+ await page.locator('.schedule-calendar [data-day="2026-11-20"]').click();
  await page.getByRole('button',{name:'预加载这 7 天'}).click();
  await expect(page.getByText(/已核对 2026-11-16 至 2026-11-22/)).toBeVisible();
  await page.getByRole('link',{name:'打开此日程窗口'}).click();
