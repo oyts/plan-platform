@@ -10,6 +10,7 @@ import {disableDeviceReminders,enableDeviceReminders,nativeReminderStatus,notifi
 import PlanConfirm from '@/components/PlanConfirm.vue';
 import PlanTimeInput from '@/components/PlanTimeInput.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
+import ReflectionReminderRules from '@/components/ReflectionReminderRules.vue';
 const auth=useAuthStore(),prefs=reactive(notificationDefaults());
 const devices=ref<ReminderDevice[]>([]),native=ref<ReminderNativeStatus|null>(null),ready=ref(false),busy=ref(false),message=ref(''),error=ref('');
 const desktop=computed(isSimplePlanDesktop);
@@ -230,6 +231,7 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
       </footer>
     </form>
   </section>
+  <ReflectionReminderRules/>
   <section class="pc-reminder-card" aria-labelledby="pc-notice-devices">
     <header class="pc-reminder-head">
       <div><h2 id="pc-notice-devices" ref="deviceHeading" tabindex="-1">提醒设备</h2><p class="pc-reminder-muted">查看已开启、过期及关闭的授权记录。</p></div>
