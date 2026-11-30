@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { forgetScope } from '@/offlineCache';
 import { serverScope } from '@/api/client';
@@ -9,11 +9,34 @@ import {isSimplePlanDesktop} from '@/pcPlanFields';
 const auth = useAuthStore();
 const info = ref<DesktopInfo | null>(null);
 const serverUrl = ref('');
-const action=ref<'probe'|'save'|''>(''),busy=computed(()=>action.value!==''),desk=computed(isSimplePlanDesktop);
+const action=ref<'probe'|'saved-probe'|'save'|''>(''),busy=computed(()=>action.value!==''),desk=computed(isSimplePlanDesktop);
 const reading=ref(false),readError=ref('');
 const message = ref('');
 const error = ref('');
+const savedMessage=ref(''),savedError=ref('');
+const editing=ref(false), editButton=ref<HTMLButtonElement|null>(null), editInput=ref<HTMLInputElement|null>(null);
+function clearDraftFeedback(){message.value='';error.value='';}
+async function openEditor(){
+  if(busy.value||reading.value||readError.value||!info.value)return;
+  serverUrl.value=info.value.serverUrl;
+  clearDraftFeedback();editing.value=true;
+  await nextTick();editInput.value?.focus();
+}
+async function cancelEdit(){
+  if(busy.value)return;
+  editing.value=false;serverUrl.value=info.value?.serverUrl??'';
+  clearDraftFeedback();
+  await nextTick();editButton.value?.focus();
+}
 function explain(reason: unknown): string { return reason instanceof Error ? reason.message : String(reason); }
+async function probeSaved(){
+  const savedUrl=info.value?.serverUrl;
+  if(busy.value||reading.value||readError.value||!savedUrl?.trim())return;
+  action.value='saved-probe';savedError.value='';savedMessage.value='';
+  try{savedMessage.value=await probeDesktopServer(savedUrl);}
+  catch(reason){savedError.value=explain(reason);}
+  finally{action.value='';}
+}
 async function probe(): Promise<void> {
   if(busy.value)return;action.value='probe'; error.value = ''; message.value = '';
   try { message.value = await probeDesktopServer(serverUrl.value); } catch (reason) { error.value = explain(reason); }
@@ -32,6 +55,7 @@ async function save(): Promise<void> {
 }
 async function loadAddress(){
   if(!isDesktop()||reading.value)return;reading.value=true;readError.value='';
+  savedMessage.value='';savedError.value='';
   try{info.value=await getDesktopInfo();serverUrl.value=info.value.serverUrl;}
   catch(reason){readError.value=explain(reason);if(!desk.value)error.value=readError.value;}
   finally{reading.value=false;}
@@ -53,17 +77,24 @@ onMounted(loadAddress);
           <dd v-else-if="readError"><p class="error-text" role="alert">{{readError}}</p><button class="btn" type="button" @click="loadAddress">重新读取地址</button></dd>
           <dd v-else><span class="pc-server-address">{{info?.serverUrl||'未读取到已保存地址'}}</span></dd>
         </dl>
-        <form @submit.prevent="save">
+        <div v-if="info&&!readError&&!reading" class="button-row">
+          <button class="btn" type="button" :disabled="busy||!info.serverUrl.trim()" @click="probeSaved">{{action==='saved-probe'?'正在测试当前地址…':'测试连接'}}</button>
+          <button v-show="!editing" ref="editButton" class="btn" type="button" :disabled="busy" :aria-expanded="editing" aria-controls="pc-server-edit" @click="openEditor">更改地址</button>
+        </div>
+        <p v-if="savedError" class="error-text" role="alert">当前地址：{{savedError}}</p>
+        <p v-if="savedMessage" class="success-text" role="status">当前地址：{{savedMessage}}</p>
+        <form v-show="editing" id="pc-server-edit" @submit.prevent="save">
           <label for="pc-server-url">服务器根地址</label>
-          <input id="pc-server-url" v-model="serverUrl" type="url" placeholder="https://plan.example.cn" required :disabled="busy||reading" aria-describedby="pc-server-help"/>
+          <input id="pc-server-url" ref="editInput" v-model="serverUrl" type="url" placeholder="https://plan.example.cn" required :disabled="busy||reading" aria-describedby="pc-server-help"/>
           <p id="pc-server-help" class="helper-text">云端用 HTTPS，只填服务器根地址。请先测试连接；保存切换后需要重新登录。</p>
           <div class="button-row">
-            <button class="btn" type="button" :disabled="busy||reading||!serverUrl.trim()" @click="probe">{{action==='probe'?'正在测试连接…':'测试连接'}}</button>
+            <button class="btn" type="button" :disabled="busy||reading||!serverUrl.trim()" @click="probe">{{action==='probe'?'正在测试新地址…':'测试新地址'}}</button>
             <button class="btn primary" type="submit" :disabled="busy||reading||!serverUrl.trim()">{{action==='save'?'正在保存并重新连接…':'保存并重新连接'}}</button>
+            <button class="btn" type="button" :disabled="busy" @click="cancelEdit">取消更改</button>
           </div>
+          <p v-if="error" class="error-text" role="alert">新地址：{{error}}</p>
+          <p v-if="message" class="success-text" role="status">新地址：{{message}}</p>
         </form>
-        <p v-if="error" class="error-text" role="alert">{{error}}</p>
-        <p v-if="message" class="success-text" role="status">{{message}}</p>
         <details class="pc-server-details"><summary>连接、会话和本机缓存说明</summary>
           <p>保存前会检查新版账号接口。地址不含 /api 或登录页面路径；本机开发可用 http://127.0.0.1:8080。</p>
           <p>登录会话保存在 Windows 凭据管理器。页面缓存按服务器和账号隔离，最近联网验证后的 24 小时内可离线重开。退出会清除会话与页面缓存；待同步操作按服务器与账号分别保留。</p>
@@ -95,7 +126,7 @@ onMounted(loadAddress);
 .pc-server-saved{display:grid;grid-template-columns:minmax(7em,auto) minmax(0,1fr);gap:4px 12px;margin:8px 0 10px;padding:8px 0;border-block:1px solid var(--line);align-items:baseline}
 .pc-server-saved dt{color:var(--muted);font-size:.84rem}.pc-server-saved dd{margin:0}
 .pc-server-address{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.pc-client-server form{display:grid;gap:5px;max-width:52rem;min-width:0}
+.pc-client-server form{display:grid;gap:5px;max-width:52rem;min-width:0;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .pc-client-server label{color:var(--muted);font-size:.84rem;font-weight:650}
 .pc-client-server input{min-width:0;width:100%}
 .pc-client-server .helper-text,.pc-client-server :is(.success-text,.error-text){margin:4px 0}

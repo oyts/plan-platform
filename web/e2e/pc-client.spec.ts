@@ -50,12 +50,15 @@ test('PC client prioritizes version and gives a truthful offline-source and save
  await expect(panel.getByRole('checkbox')).toHaveCount(0);
  await expect(panel.getByRole('link',{name:'查看本机版本说明与历史'})).toHaveAttribute('href','#/help#release-history');
  await expect(server.getByText(address,{exact:true})).toBeVisible();
+ await expect(server.getByRole('textbox',{name:'服务器根地址'})).toBeHidden();
  await expect(server.getByText(/连接成功|已连接/)).toHaveCount(0);expect(f.checks).toBe(0);
  expect((await panel.boundingBox())!.y).toBeLessThan((await server.boundingBox())!.y);
  await page.screenshot({path:info.outputPath('client-no-source-wide.png')});
  await page.setViewportSize({width:420,height:720});
  const details=server.locator('summary');
  await details.focus();await page.keyboard.press('Enter');await expect(server.getByText(/Windows 凭据管理器/)).toBeVisible();
+ const edit=btn(page,'更改地址');await edit.focus();await page.keyboard.press('Enter');
+ await expect(server.getByRole('textbox',{name:'服务器根地址'})).toBeFocused();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:info.outputPath('client-connection-narrow.png')});
 });
@@ -88,7 +91,14 @@ test('PC mandatory policy retains the business gate and exposes history without 
  await expect(panel.getByRole('heading',{name:'必须更新至 0.1.31'})).toBeVisible();
  await expect(panel.getByRole('button',{name:'忽略此版本'})).toHaveCount(0);
  await panel.getByText('查看本机版本说明与历史',{exact:true}).click();
- await expect(panel.getByRole('region',{name:'版本说明与历史'})).toBeVisible();
+ const history=panel.getByRole('region',{name:'版本说明与历史'});
+ await expect(history).toBeVisible();
+ expect(await history.locator('summary').allTextContents()).toEqual(expect.arrayContaining([
+   '0.1.30 · 2026-11-19 · 正式发布','0.1.29 · 2026-11-18 · 本地体验',
+   '0.1.28 · 2026-11-16 · 本地体验','0.1.27 · 2026-11-10 · 本地体验',
+ ]));
+ await expect(history.locator('summary').first()).toHaveText('0.1.30 · 2026-11-19 · 正式发布');
+ await expect(history.getByText(/本版修复：今日页/)).toBeVisible();
  await page.evaluate(()=>{location.hash='/plans';});await expect(page).toHaveURL(/#\/desktop$/);
  await expect(panel.getByText('低于最低支持版本',{exact:false})).toBeVisible();
 });
@@ -97,16 +107,24 @@ test('PC server checks the draft independently and only saves a successfully pro
  const f=await fixture(page,{updates:false}),server=connection(page);
  const input=server.getByRole('textbox',{name:'服务器根地址'});
  const draft='https://second.example.test',newDraft='https://third.example.test';
- await expect(input).toHaveValue(original);
- f.probeError='证书校验失败';await input.fill(draft);await btn(page,'测试连接').click();
- await expect(server.getByRole('alert')).toContainText('证书校验失败');await expect(input).toBeEnabled();
+ const edit=btn(page,'更改地址'),cancel=btn(page,'取消更改');
+ await expect(input).toBeHidden();
+ await btn(page,'测试连接').click();
+ await expect(server.getByRole('status')).toContainText('当前地址：连接成功');
+ await edit.click();await expect(input).toHaveValue(original);await expect(input).toBeFocused();
+ f.probeError='证书校验失败';await input.fill(draft);await btn(page,'测试新地址').click();
+ await expect(server.getByRole('alert')).toContainText('新地址：证书校验失败');await expect(input).toBeEnabled();
+ await expect(server.getByRole('status')).toContainText('当前地址：连接成功');
  await btn(page,'保存并重新连接').click();
  await expect(server.getByRole('alert')).toContainText('证书校验失败');expect(f.saved).toHaveLength(0);
- f.probeError='';await btn(page,'测试连接').click();await expect(server.getByRole('status')).toContainText('连接成功');
+ f.probeError='';await btn(page,'测试新地址').click();await expect(server.getByText(/新地址：连接成功/)).toBeVisible();
  await expect(server.getByText(original,{exact:true})).toBeVisible();
- await input.fill(newDraft);await expect(server.getByRole('status')).toHaveCount(0);
+ await cancel.click();await expect(input).toBeHidden();await expect(edit).toBeFocused();
+ await expect(server.getByText(/新地址：连接成功/)).toHaveCount(0);expect(f.saved).toHaveLength(0);
+ await edit.click();await expect(input).toHaveValue(original);
+ await input.fill(newDraft);await expect(server.getByRole('status')).toHaveCount(1);
  await btn(page,'保存并重新连接').click();await expect(page).toHaveURL(/#\/login$/);
- expect(f.saved).toEqual([newDraft]);expect(f.probes).toEqual([draft,draft,draft,newDraft]);
+ expect(f.saved).toEqual([newDraft]);expect(f.probes).toEqual([original,draft,draft,draft,newDraft]);
 });
 
 test('star theme retains its original panels, update opt-in and server form',async({page})=>{

@@ -15,6 +15,19 @@ describe('bundled plain release notes', () => {
         expect(visibleHistory('unknown')).toEqual([]);
         expect(visibleHistory('0.1.23').map(r => r.version)).toEqual(['0.1.23', '0.1.22', '0.1.21']);
     });
+    it('orders the new history, labels local and formal releases and respects Android builds', () => {
+        const android = {version:'0.1.30',versionCode:35,serverUrl:'',updatesEnabled:true};
+        expect(installedRelease('0.1.30', android)).toMatchObject({date:'2026-11-19',channel:'正式发布'});
+        expect(installedRelease('0.1.30', {...android,versionCode:34})).toBeNull();
+        expect(visibleHistory('0.1.30', {...android,versionCode:34})[0]?.version).toBe('0.1.29');
+        expect(visibleHistory('0.1.29', {...android,version:'0.1.29',versionCode:34})[0]?.version).toBe('0.1.29');
+        expect(visibleHistory('0.1.30').slice(0,4).map(({version,date,androidCode,channel})=>[version,date,androidCode,channel])).toEqual([
+            ['0.1.30','2026-11-19',35,'正式发布'],
+            ['0.1.29','2026-11-18',34,'本地体验'],
+            ['0.1.28','2026-11-16',33,'本地体验'],
+            ['0.1.27','2026-11-10',32,'本地体验'],
+        ]);
+    });
     it('bounds missing or remote fallback notes and does not interpret markup or URLs', () => {
         const u = { version: '0.2.0', mandatory: false, notes: null };
         expect(targetHighlights(u)).toEqual([]);

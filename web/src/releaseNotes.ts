@@ -3,11 +3,32 @@ export interface ReleaseNote {
     version: string;
     date: string;
     androidCode: number;
+    channel?: '本地体验' | '正式发布';
     highlights: string[];
     cautions: string[];
 }
 // Authored, bundled plain text. Server versions and remote HTML never populate history.
 export const releaseHistory: ReleaseNote[] = [
+    { version: '0.1.30', date: '2026-11-19', androidCode: 35, channel: '正式发布', highlights: [
+        '累计更新：简约与星下同路主题、新版桌面侧栏和手机导航，以及独立的双灵显示偏好。',
+        '累计更新：设置分为外观、账号安全和数据管理；三种工作模式保留各自上次停留的位置。',
+        '本版修复：今日页的 Windows 时长数字与 Android 竖屏日期保持完整显示。'
+    ], cautions: ['此次发布覆盖 Windows 与 Android 客户端；网页应用与 API 保持原版本。'] },
+    { version: '0.1.29', date: '2026-11-18', androidCode: 34, channel: '本地体验', highlights: [
+        '桌面侧栏使用各功能独立图标，三种工作模式共用选择面板并保留各自上次停留的位置。',
+        '调整窄屏日期表单与短窗口抽屉，计划工作台表单按需展开。',
+        '星下同路加入棠露、澄翎和双心扣，双灵显示可关闭。'
+    ], cautions: ['此版仅安排了本地体验。'] },
+    { version: '0.1.28', date: '2026-11-16', androidCode: 33, channel: '本地体验', highlights: [
+        '调整星下同路配色，更新桌面侧栏与手机导航。',
+        '设置分为外观偏好、账号与安全、数据管理。',
+        '新建周期计划使用抽屉，取消时不保存；沿用原离线缓存和同步规则。'
+    ], cautions: ['此版仅安排了本地体验。'] },
+    { version: '0.1.27', date: '2026-11-10', androidCode: 32, channel: '本地体验', highlights: [
+        '新增星下同路主题，可在设置中切换为简约。',
+        '主题与双灵显示独立选择，本机偏好按账号与服务器保存。',
+        '统一手机主题选择、状态图标与管理和安全页面的显示。'
+    ], cautions: ['此版仅安排了本地体验。'] },
     { version: '0.1.26', date: '2026-10-28', androidCode: 31, highlights: ['查看往周复盘后，刷新或离线重开仍保留所选周次。', '切换复盘周次时保留未保存修改确认，本机草稿不自动覆盖云端。', '完成核心链路冻结前综合核对，帮助与版本继续可回看既有能力边界。'], cautions: ['离线草稿只在当前设备与账号保存，联网后仍需核对并明确保存。', '自动下载默认关闭，安装前仍需本人确认。'] },
     { version: '0.1.25', date: '2026-10-27', androidCode: 30, highlights: ['更新提醒支持稍后处理和忽略此版本，重开后仍保留选择。', '启动、登录和回到前台时有限检查，失败后退避，手动检查不受冷却限制。', '本版亮点首次进入展示一次，可在帮助中回看版本说明。'], cautions: ['Android需联网登录受邀账号后检查更新。', '自动下载默认关闭，安装仍需本人确认；必更不能被忽略。'] },
     { version: '0.1.24', date: '2026-10-26', androidCode: 29, highlights: ['管理员可查看北京时间注册增长和官网自愿参与的PV及按日访客估算。', '运行页提供有新鲜度的资源采样、请求分类及同源表格。', 'AI用量补充上游尝试、修复及等待口径，未知不记作零。'], cautions: ['官网访客分析默认不参与，新增指标告警邮件保持关闭。'] },
