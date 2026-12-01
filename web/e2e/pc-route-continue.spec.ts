@@ -249,9 +249,9 @@ test('PC route management distinguishes loading, failure and empty; stars keeps 
 
 test('PC route management prioritizes a running stage, resets on search and route changes, and keeps editor contracts',async({page},info)=>{
  const stage=(id:string,name:string,sortOrder:number)=>({id,name,description:'',version:0,sortOrder});
- const stages=[stage('first','准备阶段',0),stage('second','推进阶段',1)];
+ const stages=[stage('first','准备阶段',0),stage('second','推进阶段',1),stage('finished','归档阶段',2),stage('empty','空阶段',3)];
  const data=[
-   line('focus','带进行中步骤的路线',[{...item('prep','准备材料'),stageId:'first'},{...item('record','当前步骤','RUNNING'),stageId:'second',acceptance:['原验收项'],version:7} ],{stages}),
+   line('focus','带进行中步骤的路线',[{...item('prep','准备材料'),stageId:'first',accumulatedSeconds:0},{...item('record','当前步骤','RUNNING'),stageId:'second',acceptance:['原验收项'],version:7},{...item('archive','归档事项','COMPLETED'),stageId:'finished'}],{stages}),
    line('fallback','没有进行中步骤的路线',[{...item('backup','可继续的常规步骤'),stageId:'first'}],{stages}),
  ];
  const state=await open(page,{data});await go(page,'/mainlines?line=focus');
@@ -260,15 +260,24 @@ test('PC route management prioritizes a running stage, resets on search and rout
  await expect(page.getByRole('progressbar',{name:'路线步骤完成进度'})).toHaveCSS('height','10px');
  const first=page.getByRole('region',{name:'准备阶段'}),second=page.getByRole('region',{name:'推进阶段'});
  await expect(first.getByRole('button',{name:/准备阶段.*展开/})).toHaveAttribute('aria-expanded','false');
+ await expect(first.locator('.pc-stage-state')).toHaveText('待开始');
+ await expect(second.locator('.pc-stage-state')).toHaveText('进行中');
+ await expect(page.getByRole('region',{name:'归档阶段'}).locator('.pc-stage-state')).toHaveText('已完成');
+ await expect(page.getByRole('region',{name:'空阶段'}).locator('.pc-stage-state')).toHaveText('无步骤');
  await expect(second.getByRole('heading',{name:'当前步骤'})).toBeVisible();
  const step=second.locator('article');
  const boxes=await step.locator('.btn.primary,.pc-step-recycle').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
  expect(boxes[1].top).toBeGreaterThan(boxes[0].bottom);
+ const [editBox,recycleBox]=await step.locator('.pc-step-tools button').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+ expect(editBox.top).toBeCloseTo(recycleBox.top);
+ expect(recycleBox.left-editBox.right).toBeGreaterThan(12);
  await expect(page.getByRole('button',{name:'折叠全部',exact:true})).toHaveCount(0);
  await second.getByRole('button',{name:/推进阶段.*收起/}).click();
  await expect(second.getByRole('heading',{name:'当前步骤'})).toHaveCount(0);
  await page.getByLabel('搜索步骤').fill('准备材料');
  await expect(first.getByRole('heading',{name:'准备材料'})).toBeVisible();
+ await expect(second.locator('.pc-stage-state')).toHaveText('进行中');
+ await expect(page.getByRole('region',{name:'归档阶段'}).locator('.pc-stage-state')).toHaveText('已完成');
  await page.getByLabel('搜索步骤').fill('');
  await expect(second.getByRole('heading',{name:'当前步骤'})).toBeVisible();
  const list=page.getByRole('complementary',{name:'路线列表'});

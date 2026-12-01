@@ -70,6 +70,13 @@ const stageDraft = reactive({ name: '', description: '', sortOrder: 0 });
 const search = ref(''); const unfinishedOnly = ref(false);
 const pages = reactive<Record<string, number>>({}); const collapsed = reactive<Record<string, boolean>>({});
 const groups = computed(() => selected.value ? routeGroups(selected.value, search.value, unfinishedOnly.value) : []);
+function stageState(group: { total: number; completed: number; started: boolean }) {
+  if (!group.total) return { tone: 'pending', label: '无步骤' };
+  if (group.completed === group.total) return { tone: 'done', label: '已完成' };
+  if (group.completed || group.started) return { tone: 'running', label: '进行中' };
+  return { tone: 'pending', label: '待开始' };
+}
+const stageStates = computed(() => new Map(groups.value.map(group => [group.id, stageState(group)])));
 const defaultStage=computed(()=>{
   const list=selected.value?routeGroups(selected.value):[];
   return (list.find(g=>g.items.some(i=>i.status==='RUNNING'))??list.find(g=>g.completed<g.total)??list[0])?.id;
@@ -267,7 +274,7 @@ onMounted(readRoutes);
     <p class="helper-text" aria-label="整条路线参考投入">整条路线参考投入 {{ effort.total }} 分钟 · 未完成步骤参考 {{ effort.remaining }} 分钟<span v-if="!desk">。按完整路线计算，不随搜索或分页改变；不是截止日期或实际剩余工时。</span></p>
     <section v-for="group in groups" :key="group.id" class="route-stage" :aria-label="group.name">
       <header class="route-stage-header">
-        <div class="pc-stage-line"><button class="route-stage-toggle" :aria-expanded="!folded(group.id)" @click="collapsed[group.id] = !folded(group.id)"><strong>{{ group.name }}</strong><span>{{ group.completed }} / {{ group.total }} 完成 · {{ folded(group.id) ? '展开' : '收起' }}</span></button>
+        <div class="pc-stage-line"><button class="route-stage-toggle" :aria-expanded="!folded(group.id)" @click="collapsed[group.id] = !folded(group.id)"><strong>{{ group.name }} <span v-if="desk" class="pc-line-state pc-stage-state" :data-tone="stageStates.get(group.id)?.tone">{{ stageStates.get(group.id)?.label }}</span></strong><span>{{ group.completed }} / {{ group.total }} 完成 · {{ folded(group.id) ? '展开' : '收起' }}</span></button>
         <nav v-if="desk&&!folded(group.id)&&group.items.length>10" class="route-pagination" :aria-label="group.name+'步骤分页'"><button class="btn" :disabled="pageNumber(group.id,group.items.length)===1" @click="pages[group.id]=pageNumber(group.id,group.items.length)-1">上一页</button><span role="status">{{pageNumber(group.id,group.items.length)}} / {{Math.ceil(group.items.length/10)}}</span><button class="btn" :disabled="pageNumber(group.id,group.items.length)>=Math.ceil(group.items.length/10)" @click="pages[group.id]=pageNumber(group.id,group.items.length)+1">下一页</button></nav></div>
         <p v-if="!desk||!folded(group.id)" class="helper-text">阶段参考 {{ group.effort.total }} 分钟 · 未完成步骤 {{ group.effort.remaining }} 分钟</p>
         <details v-if="desk&&group.description&&!folded(group.id)" class="pc-route-notes"><summary>阶段说明</summary><p>{{group.description}}</p></details>
@@ -277,7 +284,10 @@ onMounted(readRoutes);
         <article v-for="item in visibleItems(group.id, group.items)" :key="item.id" class="mainline-step" :class="{ locked: !item.unlocked }">
           <strong class="step-number">{{ String(item.sortOrder + 1).padStart(2, '0') }}</strong>
           <div class="route-step-body"><h3 v-if="desk">{{item.title}}</h3><span class="helper-text" :class="{'pc-step-state':desk}" :data-step-status="desk?item.status:undefined">{{ routeStatus(item.status) }} · {{ item.plannedMinutes }} 分钟参考</span><LocalBadge :state="item.localState"/><h3 v-if="!desk">{{ item.title }}</h3><details v-if="desk&&item.description" class="pc-route-notes"><summary>步骤说明</summary><p>{{item.description}}</p></details><p v-else-if="!desk">{{ item.description }}</p><p v-if="!item.unlocked && item.status !== 'COMPLETED'" class="helper-text">{{desk?'前置未完成：':'等待：'}}{{ blockers(item) }}</p></div>
-          <div class="button-row"><button class="btn" :disabled="!!item.localState" @click="openStep(item)">编辑步骤</button><button v-if="item.status !== 'RUNNING' && item.status !== 'COMPLETED'" class="btn" :disabled="!item.unlocked || !!item.localState || requiresConnection()" @click="action(item, 'start')">开始</button><button v-if="item.status === 'RUNNING'" class="btn" :disabled="requiresConnection() || !!item.localState" @click="action(item, 'pause')">暂停</button><button v-if="item.status !== 'COMPLETED'" class="btn primary" :disabled="!item.unlocked || !!item.localState || requiresConnection()" @click="action(item, 'complete')">完成</button><div v-if="desk" class="pc-step-recycle"><button class="btn danger" type="button" :disabled="requiresConnection()||!!item.localState" @click="askRecycle(item)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6.5v4.5m2-4.5V11"/></svg>移入回收站</button></div><button v-else class="text-btn danger-text" :disabled="requiresConnection() || !!item.localState" @click="removeItem(item)">移入回收站</button></div>
+          <div class="button-row"><button v-if="!desk" class="btn" :disabled="!!item.localState" @click="openStep(item)">编辑步骤</button><button v-if="item.status !== 'RUNNING' && item.status !== 'COMPLETED'" class="btn" :disabled="!item.unlocked || !!item.localState || requiresConnection()" @click="action(item, 'start')">开始</button><button v-if="item.status === 'RUNNING'" class="btn" :disabled="requiresConnection() || !!item.localState" @click="action(item, 'pause')">暂停</button><button v-if="item.status !== 'COMPLETED'" class="btn primary" :disabled="!item.unlocked || !!item.localState || requiresConnection()" @click="action(item, 'complete')">完成</button><div v-if="desk" class="pc-step-tools">
+            <button class="btn" :disabled="!!item.localState" @click="openStep(item)">编辑步骤</button>
+            <div class="pc-step-recycle"><button class="btn danger" type="button" :disabled="requiresConnection()||!!item.localState" @click="askRecycle(item)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6.5v4.5m2-4.5V11"/></svg>移入回收站</button></div>
+          </div><button v-else class="text-btn danger-text" :disabled="requiresConnection() || !!item.localState" @click="removeItem(item)">移入回收站</button></div>
         </article>
         <p v-if="!group.items.length" class="helper-text">没有符合筛选条件的步骤。</p>
         <nav v-if="!desk&&group.items.length > 10" class="route-pagination" :aria-label="group.name + '步骤分页'"><button class="btn" :disabled="pageNumber(group.id, group.items.length) === 1" @click="pages[group.id] = pageNumber(group.id, group.items.length) - 1">上一页</button><span>{{ pageNumber(group.id, group.items.length) }} / {{ Math.ceil(group.items.length / 10) }} · 共 {{ group.items.length }} 步骤</span><button class="btn" :disabled="pageNumber(group.id, group.items.length) >= Math.ceil(group.items.length / 10)" @click="pages[group.id] = pageNumber(group.id, group.items.length) + 1">下一页</button></nav>
@@ -388,7 +398,8 @@ onMounted(readRoutes);
 .pc-stage-line{gap:5px 10px}
 .pc-stage-line .route-stage-toggle{width:auto;flex:1 1 14rem;padding:4px 0;gap:6px 12px;flex-wrap:wrap}
 .pc-stage-line .route-stage-toggle strong{font-size:1rem;overflow-wrap:anywhere}
-.pc-stage-line .route-stage-toggle span{font-size:.82rem;color:var(--muted)}
+.pc-stage-line .route-stage-toggle>span{font-size:.82rem;color:var(--muted)}
+.pc-stage-state{display:inline-block;margin-inline-start:4px;font-weight:600;font-size:.75rem;white-space:nowrap}
 .pc-route-manage .route-pagination{justify-content:flex-end;gap:5px;padding:0;font-size:.8rem}
 .pc-route-manage .route-pagination .btn{padding:4px 7px;min-height:32px}
 .pc-route-manage .route-pagination.pc-line-pages{justify-content:center;padding:0}
@@ -401,7 +412,9 @@ onMounted(readRoutes);
 .pc-route-manage .mainline-step h3{margin:0 0 4px;font-size:1rem}
 .pc-route-manage .mainline-step .button-row{flex-wrap:wrap;max-width:15rem;justify-content:flex-end}
 .pc-route-manage .mainline-step .btn{min-height:34px;padding:4px 8px}
-.pc-route-manage .pc-step-recycle{flex:0 0 100%;margin-top:3px;padding:5px 0 0;border-top:1px solid var(--line);text-align:right}
+.pc-step-tools{flex:0 0 100%;display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:5px 10px;min-width:0}
+.button-row:has(>.primary)>.pc-step-tools{padding-top:5px;border-top:1px solid var(--line)}
+.pc-step-recycle{border-inline-start:1px solid var(--line);padding-inline-start:10px}
 .pc-route-manage .route-editor{gap:12px}
 .pc-route-form :is(p,.helper-text){margin:0}
 .pc-route-form label{display:grid;gap:5px;font-size:.85rem;font-weight:650}
@@ -410,7 +423,7 @@ onMounted(readRoutes);
 .pc-step-state[data-step-status=PARTIAL]{background:#fff1d8;color:#71470a}
 .pc-step-state[data-step-status=PENDING]{background:#eef0f4;color:#455266}
 @media(max-width:900px){.pc-route-manage .mainline-layout{grid-template-columns:minmax(0,1fr)}.pc-route-manage .mainline-step{grid-template-columns:2rem minmax(0,1fr)}.pc-route-manage .mainline-step>.button-row{grid-column:2;max-width:none;justify-content:flex-start}}
-@media(max-width:600px){.pc-route-manage .pc-step-recycle{text-align:left}}
+@media(max-width:900px){.pc-step-tools{justify-content:flex-start}}
 @media(max-width:950px){.pc-line-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:430px){.pc-line-choices{grid-template-columns:minmax(0,1fr)}}
 </style>
