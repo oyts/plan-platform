@@ -6,6 +6,7 @@ import type { Mainline } from '@/types';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
 const lines = ref<Mainline[]>([]); const error = ref(''); const summary = computed(() => routeSummary(lines.value));
 const desk = computed(isSimplePlanDesktop);
+const completedRoutes = computed(() => lines.value.filter(line => line.total > 0 && line.completed === line.total).length);
 const loading = ref(true), readingCache = ref(false), page = ref(1), pageSize = 5;
 const pageCount = computed(() => Math.max(1, Math.ceil(lines.value.length / pageSize)));
 const rows = computed(() => lines.value.slice((page.value - 1) * pageSize, page.value * pageSize)
@@ -52,7 +53,7 @@ onMounted(load);
       </section>
       <template v-else>
         <dl class="pc-progress-summary" aria-label="进展概览">
-          <div><dt>目标路线</dt><dd>{{ summary.routes }}</dd></div>
+          <div class="pc-progress-route-total"><dt>目标路线</dt><dd>{{ summary.routes }}</dd><dd class="pc-progress-route-finished">已完成 {{ completedRoutes }} 条</dd></div>
           <div>
             <dt>完成步骤</dt>
             <dd class="pc-progress-steps">
@@ -108,6 +109,8 @@ onMounted(load);
 .pc-progress-summary > div + div { border-inline-start: 1px solid var(--line); }
 .pc-progress-summary dt { color: var(--muted); font-size: .82rem; }
 .pc-progress-summary dd { margin: 3px 0 0; font-size: 1.18rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pc-progress-route-total dd:first-of-type { font-size: 1.9rem; line-height: 1.12; color: var(--blue); }
+.pc-progress-route-total dd.pc-progress-route-finished { font-size: .8rem; font-weight: 500; color: var(--muted); }
 .pc-progress-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 12px; }
 .pc-progress-list-head h2, .pc-progress-message h2 { margin: 0; font-size: 1rem; }
 .pc-progress-list-head nav { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: .83rem; }
@@ -135,6 +138,7 @@ onMounted(load);
 @media (max-width: 430px) {
   .pc-progress-summary > div { padding: 8px; }
   .pc-progress-summary dd { font-size: .95rem; }
+  .pc-progress-route-total dd:first-of-type { font-size: 1.5rem; }
 }
 @media (max-width: 340px) {
   .pc-progress-row { grid-template-columns: minmax(0, 1fr); }

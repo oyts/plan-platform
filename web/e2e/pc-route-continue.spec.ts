@@ -380,10 +380,11 @@ test('PC route progress aligns recorded time and steps, with usable pagination a
  const state=await open(page,{data:[fixtures[0],fixtures[1],fixtures[3],fixtures[4],negative,extra]});
  await go(page,'/route-progress');
  const summary=page.locator('.pc-progress-summary'), rows=page.locator('.pc-progress-row');
- await expect(summary.locator('dd').nth(0)).toHaveText('6');
- await expect(summary.locator('dd').nth(1)).toContainText('2 / 9');
+ await expect(summary.locator('.pc-progress-route-total dd').first()).toHaveText('6');
+ await expect(summary.locator('.pc-progress-route-finished')).toHaveText('已完成 1 条');
+ await expect(summary.locator('.pc-progress-steps')).toContainText('2 / 9');
  await expect(summary.getByText('22%',{exact:true})).toBeVisible();
- await expect(summary.locator('dd').nth(2)).toHaveText('1 小时 15 分');
+ await expect(summary.locator('dd').last()).toHaveText('1 小时 15 分');
  await expect(page.getByRole('complementary',{name:'首次使用教学'})).toHaveClass(/learning-prompt-route-compact/);
  const [summaryBox,listBox]=await page.locator('.pc-progress-summary,.pc-progress-list').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
  expect(listBox.top-summaryBox.bottom).toBeGreaterThanOrEqual(12);
@@ -459,6 +460,7 @@ test('PC route progress preserves near-complete and zero-step boundaries, and sh
  const empty=await context.newPage();
  await open(empty,{data:[fixtures[4]]});await go(empty,'/route-progress');
  await expect(empty.locator('.pc-progress-summary')).toContainText('0 / 0');
+ await expect(empty.locator('.pc-progress-route-finished')).toHaveText('已完成 0 条');
  await expect(empty.getByText('尚未添加步骤',{exact:true})).toHaveCount(2);
  await expect(empty.getByRole('progressbar')).toHaveCount(0);
 });
