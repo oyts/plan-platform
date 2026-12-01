@@ -213,8 +213,13 @@ async function recycle(){
   }catch(e){recycleError.value=apiMessage(e).replace(/主线/g,'目标路线');}
   finally{recycling.value=false;}
 }
-function pageNumber(id: string, count: number) { return Math.min(pages[id] ?? 1, Math.max(1, Math.ceil(count / 10))); }
-function visibleItems(id: string, items: MainlineItem[]) { return items.slice((pageNumber(id, items.length) - 1) * 10, pageNumber(id, items.length) * 10); }
+const stagePageSize = computed(() => desk.value ? 5 : 10);
+function stagePages(count: number) { return Math.max(1, Math.ceil(count / stagePageSize.value)); }
+function pageNumber(id: string, count: number) { return Math.min(pages[id] ?? 1, stagePages(count)); }
+function visibleItems(id: string, items: MainlineItem[]) {
+  const start = (pageNumber(id, items.length) - 1) * stagePageSize.value;
+  return items.slice(start, start + stagePageSize.value);
+}
 function blockers(item: MainlineItem) { return (item.blockers ?? []).map(id => selected.value?.items.find(i => i.id === id)?.title ?? '已移除的前置步骤').join('、') || '前面的未完成步骤'; }
 watch([search, unfinishedOnly, selectedId], () => { Object.keys(pages).forEach(k => delete pages[k]);if(desk.value)Object.keys(collapsed).forEach(k=>delete collapsed[k]); });
 watch(() => route.query.line, id => { selectedId.value = typeof id === 'string' ? id : ''; });
@@ -275,7 +280,7 @@ onMounted(readRoutes);
     <section v-for="group in groups" :key="group.id" class="route-stage" :aria-label="group.name">
       <header class="route-stage-header">
         <div class="pc-stage-line"><button class="route-stage-toggle" :aria-expanded="!folded(group.id)" @click="collapsed[group.id] = !folded(group.id)"><strong>{{ group.name }} <span v-if="desk" class="pc-line-state pc-stage-state" :data-tone="stageStates.get(group.id)?.tone">{{ stageStates.get(group.id)?.label }}</span></strong><span>{{ group.completed }} / {{ group.total }} 完成 · {{ folded(group.id) ? '展开' : '收起' }}</span></button>
-        <nav v-if="desk&&!folded(group.id)&&group.items.length>10" class="route-pagination" :aria-label="group.name+'步骤分页'"><button class="btn" :disabled="pageNumber(group.id,group.items.length)===1" @click="pages[group.id]=pageNumber(group.id,group.items.length)-1">上一页</button><span role="status">{{pageNumber(group.id,group.items.length)}} / {{Math.ceil(group.items.length/10)}}</span><button class="btn" :disabled="pageNumber(group.id,group.items.length)>=Math.ceil(group.items.length/10)" @click="pages[group.id]=pageNumber(group.id,group.items.length)+1">下一页</button></nav></div>
+        <nav v-if="desk&&!folded(group.id)&&stagePages(group.items.length)>1" class="route-pagination" :aria-label="group.name+'步骤分页'"><button class="btn" :disabled="pageNumber(group.id,group.items.length)===1" @click="pages[group.id]=pageNumber(group.id,group.items.length)-1">上一页</button><span role="status">{{pageNumber(group.id,group.items.length)}} / {{stagePages(group.items.length)}}</span><button class="btn" :disabled="pageNumber(group.id,group.items.length)>=stagePages(group.items.length)" @click="pages[group.id]=pageNumber(group.id,group.items.length)+1">下一页</button></nav></div>
         <p v-if="!desk||!folded(group.id)" class="helper-text">阶段参考 {{ group.effort.total }} 分钟 · 未完成步骤 {{ group.effort.remaining }} 分钟</p>
         <details v-if="desk&&group.description&&!folded(group.id)" class="pc-route-notes"><summary>阶段说明</summary><p>{{group.description}}</p></details>
         <p v-else-if="!desk&&group.description" class="helper-text">{{ group.description }}</p>
@@ -290,7 +295,7 @@ onMounted(readRoutes);
           </div><button v-else class="text-btn danger-text" :disabled="requiresConnection() || !!item.localState" @click="removeItem(item)">移入回收站</button></div>
         </article>
         <p v-if="!group.items.length" class="helper-text">没有符合筛选条件的步骤。</p>
-        <nav v-if="!desk&&group.items.length > 10" class="route-pagination" :aria-label="group.name + '步骤分页'"><button class="btn" :disabled="pageNumber(group.id, group.items.length) === 1" @click="pages[group.id] = pageNumber(group.id, group.items.length) - 1">上一页</button><span>{{ pageNumber(group.id, group.items.length) }} / {{ Math.ceil(group.items.length / 10) }} · 共 {{ group.items.length }} 步骤</span><button class="btn" :disabled="pageNumber(group.id, group.items.length) >= Math.ceil(group.items.length / 10)" @click="pages[group.id] = pageNumber(group.id, group.items.length) + 1">下一页</button></nav>
+        <nav v-if="!desk&&stagePages(group.items.length) > 1" class="route-pagination" :aria-label="group.name + '步骤分页'"><button class="btn" :disabled="pageNumber(group.id, group.items.length) === 1" @click="pages[group.id] = pageNumber(group.id, group.items.length) - 1">上一页</button><span>{{ pageNumber(group.id, group.items.length) }} / {{ stagePages(group.items.length) }} · 共 {{ group.items.length }} 步骤</span><button class="btn" :disabled="pageNumber(group.id, group.items.length) >= stagePages(group.items.length)" @click="pages[group.id] = pageNumber(group.id, group.items.length) + 1">下一页</button></nav>
       </div>
     </section>
     <p v-if="!desk" class="helper-text">阶段只负责整理步骤，不设截止日期。参考分钟用于估算练习投入，不代表每日配额。</p>

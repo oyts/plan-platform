@@ -215,7 +215,12 @@ test('PC route management locates deep links, pages stage steps and preserves it
  await expect(page.getByRole('dialog',{name:'添加步骤'}).getByLabel('步骤标题')).toBeVisible();
  await page.keyboard.press('Escape');
  const stagePages=group.getByRole('navigation',{name:'练习阶段步骤分页'});
+ await expect(group.locator('article')).toHaveCount(5);
+ await expect(stagePages).toContainText('1 / 3');
  await stagePages.getByRole('button',{name:'下一页'}).click();
+ await expect(group.getByRole('heading',{name:'步骤 10',exact:true})).toBeVisible();
+ await stagePages.getByRole('button',{name:'下一页'}).click();
+ await expect(group.locator('article')).toHaveCount(2);
  await expect(group.getByRole('heading',{name:'步骤 12',exact:true})).toBeVisible();
  await group.getByRole('button',{name:/练习阶段.*收起/}).click();await expect(stagePages).toBeHidden();
  await group.getByRole('button',{name:/练习阶段.*展开/}).press('Enter');
