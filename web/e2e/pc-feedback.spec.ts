@@ -11,10 +11,10 @@ function example(id:string,title:string,status:FeedbackStatus='OPEN'):FeedbackDe
 }
 async function open(page:Page,{theme='simple',id='10000000-0000-4000-8000-000000000001',admin=false,path='/feedback',history=false}={}){
  const user={id,role:admin?'ADMIN':'USER',email:'feedback@example.test',displayName:'反馈合成用户'},url='https://feedback.example.test';
- const fixture={submitted:[] as Omit<FeedbackDraft,'uncertain'>[],lose:false,listFail:false,detailFail:false,details:new Map<string,FeedbackDetail>(),listPages:[] as number[],otherWrites:[] as string[]};
+ const fixture={submitted:[] as Omit<FeedbackDraft,'uncertain'>[],lose:false,listFail:false,detailFail:false,detailHold:null as Promise<void>|null,replyConflict:false,details:new Map<string,FeedbackDetail>(),listPages:[] as number[],pageSizes:[] as number[],otherWrites:[] as string[]};
  if(history)for(let i=1;i<=11;i++)fixture.details.set(String(i),example(String(i),'合成记录 '+i,i===11?'IN_PROGRESS':'OPEN'));
  const response=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
- await page.exposeBinding('feedbackBridge',(_,cmd:string,args:{request?:{path:string;method:string;query:string|null;body:string|null}})=>{
+ await page.exposeBinding('feedbackBridge',async(_,cmd:string,args:{request?:{path:string;method:string;query:string|null;body:string|null}})=>{
   if(cmd==='desktop_info')return {version:'0.1.30',serverUrl:url,updatesEnabled:false};
   if(cmd==='reminder_status')return {enabled:false};
   if(cmd!=='desktop_request')return null;
@@ -40,16 +40,17 @@ async function open(page:Page,{theme='simple',id='10000000-0000-4000-8000-000000
     return fixture.lose?response({message:'合成返回中断'},500):response(item,201);
   }
   if(method==='POST'&&match[2]){
+    if(fixture.replyConflict)return response({message:'反馈已被更新'},409);
     const item=fixture.details.get(match[1])!;
     item.messages.push({id:'member-reply',authorKind:'MEMBER',body:JSON.parse(body!).body,createdAt});
     return response(item);
   }
-  if(match[1])return fixture.detailFail?response({message:'详情暂不可读'},503):response(fixture.details.get(match[1]));
-  const params=new URLSearchParams(query??''),index=Number(params.get('page')),status=params.get('status');
-  fixture.listPages.push(index);
+  if(match[1]){if(fixture.detailHold)await fixture.detailHold;return fixture.detailFail?response({message:'详情暂不可读'},503):response(fixture.details.get(match[1]));}
+  const params=new URLSearchParams(query??''),index=Number(params.get('page')),status=params.get('status'),size=Number(params.get('size'));
+  fixture.listPages.push(index);fixture.pageSizes.push(size);
   if(fixture.listFail)return response({message:'列表暂不可读'},503);
   const list=[...fixture.details.values()].map(item=>item.ticket).filter(item=>status==='ALL'||item.status===status);
-  return response({content:list.slice(index*10,index*10+10),page:index,size:10,totalElements:list.length,totalPages:Math.ceil(list.length/10)});
+  return response({content:list.slice(index*size,(index+1)*size),page:index,size,totalElements:list.length,totalPages:Math.ceil(list.length/size)});
  });
  await page.addInitScript(({url,id,theme})=>{
    localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(url)}:${encodeURIComponent(id)}`,JSON.stringify({version:1,chosen:true,theme,showIp:false}));
@@ -79,6 +80,9 @@ async function preview(page:Page){
 test('PC compact feedback requires preview and consent, invalidates edits, and shows the exact diagnostic',async({page},info)=>{
  const state=await open(page);
  await expect(inbox(page).getByText('这个列表还没有反馈。')).toBeVisible();
+ const category=page.getByRole('combobox',{name:'反馈分类'});
+ await category.press('Enter');await page.getByRole('option',{name:'使用困惑'}).click();
+ await expect(category).toHaveText('使用困惑');
  await expect(btn(page,'预览待发送内容')).toBeDisabled();
  await page.screenshot({path:info.outputPath('feedback-wide.png')});
  await fill(page);
@@ -99,6 +103,7 @@ test('PC compact feedback requires preview and consent, invalidates edits, and s
  await pane.getByLabel(confirmation).check();await btn(page,'确认发送反馈').click();
  await expect(page.getByRole('article',{name:'反馈详情'})).toBeVisible();
  expect(state.submitted).toHaveLength(1);expect(state.submitted[0].diagnostic).toEqual(diagnostic);
+ expect(state.submitted[0].category).toBe('USABILITY');
  expect(state.submitted[0].actualResult).toBe('填写后更新');expect(state.otherWrites).toEqual([]);
 });
 
@@ -119,44 +124,72 @@ test('PC draft is private and robust to offline mode and retry of a lost respons
  await expect(page.getByText(/上次发送结果尚未确认，内容已锁定/)).toBeVisible();
  await expect(page.getByLabel('问题摘要',{exact:true})).toBeDisabled();
  state.lose=false;await (await preview(page)).getByLabel(confirmation).check();await btn(page,'重试同一份反馈').click();
- await expect(page.getByText(/反馈已发送/)).toBeVisible();
+ await expect(page.getByRole('dialog',{name:'反馈详情'}).getByText('反馈已发送。',{exact:true})).toBeVisible();
  expect(state.submitted).toHaveLength(2);
  expect(state.submitted[0]).toEqual(state.submitted[1]);expect(state.details.size).toBe(1);
 });
 
 test('PC history distinguishes list and detail errors, filters and pages, and displays long replies in narrow windows',async({page},info)=>{
  const state=await open(page,{history:true});
- await expect(inbox(page).getByText(/第 1 \/ 2 页/)).toBeVisible();
+ await expect(inbox(page).getByText(/第 1 \/ 3 页/)).toBeVisible();
+ await expect(inbox(page).locator('[data-feedback-item]')).toHaveCount(5);
+ await expect(inbox(page).locator('header').getByRole('group',{name:'反馈记录分页'})).toBeVisible();
  await expect(btn(page,'上一页')).toBeDisabled();
  state.listFail=true;await btn(page,'下一页').click();
  await expect(inbox(page).getByRole('alert')).toContainText('未能读取反馈列表');
  await expect(inbox(page).getByText('这个列表还没有反馈。')).toHaveCount(0);
- state.listFail=false;await btn(page,'刷新列表').click();await expect(btn(page,'下一页')).toBeDisabled();
+ state.listFail=false;await btn(page,'刷新列表').click();await expect(inbox(page).getByText(/第 2 \/ 3 页/)).toBeVisible();
  expect(state.listPages.slice(-2)).toEqual([1,1]);
+ await btn(page,'下一页').click();await expect(btn(page,'下一页')).toBeDisabled();
+ expect(state.pageSizes.every(size=>size===5)).toBe(true);
+ await expect(inbox(page).locator('[data-feedback-item]')).toHaveCount(1);
  const record=inbox(page).getByRole('button',{name:/合成记录 11/});
+ const dialog=page.getByRole('dialog',{name:'反馈详情'});
+ await record.click();await expect(dialog.getByRole('heading',{name:'合成记录 11'})).toBeVisible();
+ const wide=await dialog.boundingBox();expect(wide!.x).toBeGreaterThan(600);
+ await page.screenshot({path:info.outputPath('feedback-detail-wide.png')});
+ await page.keyboard.press('Escape');await expect(record).toBeFocused();
+ await page.setViewportSize({width:430,height:730});
+ let release!:()=>void;state.detailHold=new Promise<void>(resolve=>{release=resolve;});
+ await record.scrollIntoViewIfNeeded();const scroll=await page.evaluate(()=>scrollY);
+ await record.press('Enter');await expect(dialog.getByText('正在读取反馈详情…')).toBeVisible();
+ await page.keyboard.press('Escape');await expect(dialog).toBeHidden();release();state.detailHold=null;
+ await expect(record).toBeFocused();
+ expect(await page.evaluate(()=>scrollY)).toBeCloseTo(scroll,0);
  await record.press('Enter');
  const detail=page.getByRole('article',{name:'反馈详情'});
  await expect(detail.getByRole('heading',{name:'合成记录 11'})).toBeVisible();
  state.detailFail=true;await btn(page,'读取最新记录（保留输入）').click();
- await expect(inbox(page).getByRole('alert')).toContainText('未能读取反馈详情');
+ await expect(dialog.getByRole('alert')).toContainText('未能读取反馈详情');
  state.detailFail=false;
  const long='管理员长回复：'+'W'.repeat(350);
  state.details.get('11')!.messages.push({id:'admin-reply',authorKind:'ADMIN',body:long,createdAt});
  await btn(page,'重试读取详情').click();await expect(detail.getByText(long,{exact:true})).toBeVisible();
- await page.setViewportSize({width:430,height:730});
  await detail.getByText(long,{exact:true}).scrollIntoViewIfNeeded();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:info.outputPath('feedback-detail-narrow.png')});
- await detail.getByLabel('补充信息').fill('合成补充');await btn(page,'发送补充').click();await expect(detail.getByText('合成补充')).toBeVisible();
- await inbox(page).getByLabel('处理状态').selectOption('RESOLVED');
+ await detail.getByLabel('补充信息').fill('合成补充');
+ await btn(page,'关闭面板').click();
+ await expect(record).toBeFocused();await record.press('Enter');
+ await expect(detail.getByLabel('补充信息')).toHaveValue('合成补充');
+ state.replyConflict=true;await btn(page,'发送补充').click();
+ await expect(dialog.getByRole('alert')).toContainText('当前文字仍保留');state.replyConflict=false;
+ await btn(page,'读取最新记录（保留输入）').click();await expect(detail.getByLabel('补充信息')).toHaveValue('合成补充');
+ await btn(page,'发送补充').click();await expect(detail.getByText('合成补充',{exact:true})).toBeVisible();
+ await btn(page,'关闭面板').click();
+ await expect(record).toBeFocused();
+ await inbox(page).getByRole('combobox',{name:'处理状态'}).press('Enter');
+ await page.getByRole('option',{name:'已解决'}).click();
  await expect(inbox(page).getByText('没有符合所选状态的反馈。')).toBeVisible();
+ expect(state.listPages.at(-1)).toBe(0);
 });
 
 test('stars and admin retain the legacy presentation and access conditions',async({page})=>{
- await open(page,{theme:'stars'});
+ const old=await open(page,{theme:'stars'});
  await expect(page.locator('.pc-feedback-page')).toHaveCount(0);
  await expect(page.getByText('一起改进计划舱')).toBeVisible();
  await expect(page.getByRole('link',{name:'前往管理中心处理反馈'})).toHaveCount(0);
+ await expect.poll(()=>old.pageSizes[0]).toBe(10);
  const admin=await page.context().newPage();await open(admin,{admin:true,id:'10000000-0000-4000-8000-000000000003',path:'/admin/feedback',history:true});
  await expect(admin.locator('.pc-feedback-page')).toHaveCount(0);
  await expect(admin.getByRole('heading',{name:'管理员处理'})).toBeVisible();
