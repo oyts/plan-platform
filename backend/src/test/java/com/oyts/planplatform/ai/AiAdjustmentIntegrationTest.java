@@ -50,6 +50,13 @@ class AiAdjustmentIntegrationTest {
     AiConversationService.Session save(AiConversationService.Session session,ObjectNode draft){return sessions.saveDraft(owner,session.id(),session.version(),draft.toString());}
     String real(AiConversationService.Session s,int i){return adjustments.decode(db.queryForObject("SELECT adjustment_json FROM ai_sessions WHERE id=?",String.class,s.id())).items().get(s.draft().items().get(i).localId());}
 
+    @Test void undatedTodoReturnsClearValidationRatherThanParsingNull() throws Exception {
+        String id=create("/todos",Map.of("title","尚未定日期的待办")).path("id").asText();
+        var failure=assertThrows(IllegalArgumentException.class,()->sessions.createAdjustment(owner,AiDrafts.Mode.TODO,id,true));
+        assertTrue(failure.getMessage().contains("请先手动安排日期"));
+        assertThrows(NotFoundException.class,()->sessions.createAdjustment(other,AiDrafts.Mode.TODO,id,true));
+    }
+
     @ParameterizedTest @EnumSource(AiDrafts.Mode.class)
     void updatesOnlySelectedObjectAndReplaysWithoutDuplicatingOrLosingMetadata(AiDrafts.Mode mode) throws Exception {
         String id=fixture(mode);var initial=sessions.createAdjustment(owner,mode,id,true);var proposal=draft(initial);

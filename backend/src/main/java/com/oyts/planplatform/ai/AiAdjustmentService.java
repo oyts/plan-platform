@@ -28,6 +28,8 @@ class AiAdjustmentService {
     Snapshot capture(String owner,AiDrafts.Mode mode,String id) {
         if(id==null || !id.matches("[a-f0-9-]{36}")) throw new IllegalArgumentException("请从具体计划、路线或待办进入 AI 调整。");
         Data data=load(owner,mode,id);
+        if(mode==AiDrafts.Mode.TODO && data.root.get("due_date")==null)
+            throw new IllegalArgumentException("此待办尚未设置日期。请先手动安排日期，再使用 AI 调整。");
         var live=data.items.stream().filter(row->mode==AiDrafts.Mode.TODO?!bool(row,"deleted"):row.get("deleted_at")==null)
             .sorted(Comparator.<Map<String,Object>>comparingInt(row->mode==AiDrafts.Mode.TODO?0:integer(row,"sort_order")).thenComparing(row->text(row,"id"))).toList();
         if(live.size()>100 || data.stages.size()>30) throw new IllegalArgumentException("此对象超过 AI 单次调整范围（100项、30阶段），请先手动拆分；不会截断或遗漏原内容。");

@@ -14,7 +14,7 @@ public class Todo extends BaseEntity {
     private UserAccount owner;
     @Column(nullable = false, length = 180) private String title;
     @Column(nullable = false, length = 2000) private String note = "";
-    @Column(name = "due_date", nullable = false) private LocalDate dueDate;
+    @Column(name = "due_date") private LocalDate dueDate;
     @Column(nullable = false) private boolean done;
     @Column(nullable = false) private boolean deleted;
     @Column(name = "completed_at") private Instant completedAt;

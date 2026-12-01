@@ -16,9 +16,13 @@ class TodoController {
     TodoController(TodoService service) { this.service = service; }
     @GetMapping
     List<TodoDtos.Response> list(@AuthenticationPrincipal Jwt jwt,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-        @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+        @RequestParam(required = false) String scope,
         @RequestParam(defaultValue = "false") boolean deleted) {
+        if ("INBOX".equals(scope) && from == null && to == null) return service.inbox(jwt.getSubject(), deleted);
+        if (scope != null || from == null || to == null)
+            throw new IllegalArgumentException("请同时选择起止日期，或单独查询全部待办。");
         return service.list(jwt.getSubject(), from, to, deleted);
     }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)

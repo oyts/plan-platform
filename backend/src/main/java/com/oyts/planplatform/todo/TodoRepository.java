@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface TodoRepository extends JpaRepository<Todo, String>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<Todo> {
     Optional<Todo> findByIdAndOwnerId(String id, String ownerId);
+    List<Todo> findByOwnerIdAndDeletedOrderByCreatedAtDescIdDesc(String ownerId, boolean deleted);
     List<Todo> findTop2001ByOwnerIdAndDeletedAndDueDateBetweenOrderByDueDateAscCreatedAtAscIdAsc(
         String ownerId, boolean deleted, LocalDate from, LocalDate to);
 }

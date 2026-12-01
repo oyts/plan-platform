@@ -19,6 +19,10 @@ public class TodoService {
         this.todos = todos; this.users = users; this.em = em;
     }
     @Transactional(readOnly = true)
+    public List<TodoDtos.Response> inbox(String owner, boolean deleted) {
+        return todos.findByOwnerIdAndDeletedOrderByCreatedAtDescIdDesc(owner, deleted).stream().map(this::response).toList();
+    }
+    @Transactional(readOnly = true)
     public List<TodoDtos.Response> list(String owner, LocalDate from, LocalDate to, boolean deleted) {
         if (from.isAfter(to) || ChronoUnit.DAYS.between(from, to) > 30)
             throw new IllegalArgumentException("待办一次最多查询连续 31 天，请缩小日期范围。");

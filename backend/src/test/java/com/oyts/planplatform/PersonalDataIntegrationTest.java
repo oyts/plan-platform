@@ -92,6 +92,21 @@ class PersonalDataIntegrationTest {
         mvc.perform(get("/api/data/backup").header("Authorization","Bearer "+a.token())).andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"));
         send(get("/api/data/backup"),null,null,401);
     }
+    @Test void undatedTodoRoundTripPreservesNullAndCsvLeavesDateBlank()throws Exception{
+        var source=account();var destination=account();
+        post(source,"/todos",Map.of("title","未安排备份事项"),201);
+        var file=backup(source);
+        var exported=file.path("records").path("todos").get(0);
+        assertThat(exported.path("due_date").isNull()).isTrue();
+        var csv=mvc.perform(get("/api/data/export/todos").header("Authorization","Bearer "+source.token()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(csv).contains("\n\"\",\"未安排备份事项\",").doesNotContain("null");
+        restore(destination,file);
+        var restored=backup(destination).path("records").path("todos").get(0);
+        assertThat(restored.path("id")).isNotEqualTo(exported.path("id"));
+        assertThat(restored.path("due_date").isNull()).isTrue();
+        assertThat(restored.path("title")).isEqualTo(exported.path("title"));
+    }
     @Test void repeatedAndConcurrentRestoresHaveOneBatchAndOneSetOfNewRows()throws Exception{
         var a=account();var b=account();post(a,"/todos",Map.of("title","防重测试","dueDate","2026-10-18"),201);var file=backup(a);String checksum=preview(b,file).path("checksum").asText(),key=UUID.randomUUID().toString();
         try(var pool=Executors.newFixedThreadPool(3)){var futures=new ArrayList<Future<JsonNode>>();for(int i=0;i<3;i++)futures.add(pool.submit(()->post(b,"/data/restore",restoreBody(file,checksum,key),200)));String first=futures.getFirst().get().path("batchId").asText();for(var f:futures)assertThat(f.get().path("batchId").asText()).isEqualTo(first);}

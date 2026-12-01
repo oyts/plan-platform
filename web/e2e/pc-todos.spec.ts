@@ -7,7 +7,9 @@ const url='https://todos.example.test', user={id:'01900000-0000-4000-8000-000000
 const group=(page:Page,title:string)=>page.getByRole('region',{name:new RegExp('^'+title)});
 const statusSwitch=(page:Page,title:string)=>page.getByRole('group',{name:'待办分组'}).getByRole('button',{name:new RegExp('^'+title)});
 const hash=(page:Page,query='')=>page.evaluate(path=>{location.hash=path;},'/todos?date='+date+query);
+const inbox=(page:Page,focus='')=>page.evaluate(path=>{location.hash=path;},focus?'/todos?focus='+focus:'/todos');
 async function fixture(page:Page, data:Todo[], theme='simple') {
+ await page.clock.setFixedTime(new Date('2026-12-01T12:00:00+08:00'));
  const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null};
  const reply=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  await page.exposeBinding('todoBridge',async(_,cmd:string, args:{request?:{path:string;method:string;query?:string;body?:string}})=>{
@@ -25,7 +27,7 @@ async function fixture(page:Page, data:Todo[], theme='simple') {
    const q=Object.fromEntries(new URLSearchParams(query));state.reads.push(q);
    if(state.hold)await state.hold;
    if(state.readFail)return reply({message:'合成读取失败'},503);
-   return reply(state.data.filter(row=>row.dueDate>=q.from&&row.dueDate<=q.to&&row.deleted===(q.deleted==='true')));
+   return reply(state.data.filter(row=>(q.scope==='INBOX'||(row.dueDate!==null&&row.dueDate>=q.from&&row.dueDate<=q.to))&&row.deleted===(q.deleted==='true')));
   }
   const input=JSON.parse(body??'{}') as Partial<Todo>;state.writes.push({method,path,body:input});
   if(method==='POST'){
@@ -52,18 +54,23 @@ async function selectRange(page:Page,label:string){
  await page.getByRole('option',{name:label,exact:true}).click();
 }
 
-test('PC quick capture and the detailed sheet preserve exact dates, notes and cancellation',async({page},info)=>{
- const f=await fixture(page,[record('read','阅读资料')]);
- await hash(page);
+test('PC inbox records without a date by default and the sheet can set or clear the date',async({page},info)=>{
+ const f=await fixture(page,[record('read','阅读资料'),record('previous','很久以前的待办',{dueDate:'2026-09-01'}),record('later','未来的待办',{dueDate:'2027-01-01'}),record('untimed','另一个无日期',{dueDate:null})]);
+ await inbox(page);
  const quick=page.getByRole('textbox',{name:'快速记录'});
  const prompt=page.getByRole('complementary',{name:'首次使用教学'});
  await expect(prompt.getByText('4 步练习，使用示例数据。')).toBeVisible();
  await expect(prompt).toHaveCSS('padding-top','6px');
  await expect(page.getByRole('button',{name:'记一件事'})).toHaveClass(/primary/);
+ await expect(group(page,'待完成').getByRole('heading',{name:'很久以前的待办'})).toBeVisible();
+ await expect(group(page,'待完成').getByRole('heading',{name:'未来的待办'})).toBeVisible();
+ await expect(page.getByRole('button',{name:/查看日期/})).toHaveCount(0);
+ expect(f.reads.at(-1)).toEqual({scope:'INBOX',deleted:'false'});
  await quick.fill('合成速记'); await quick.press('Enter');
  await expect(group(page,'待完成').getByRole('heading',{name:'合成速记'})).toBeVisible();
  await expect(quick).toHaveValue('');
- expect(f.writes[0].body).toEqual({title:'合成速记',note:'',dueDate:date});
+ expect(f.writes[0].body).toEqual({title:'合成速记',note:'',dueDate:null});
+ await expect(group(page,'待完成').locator('article').filter({hasText:'合成速记'})).toContainText('未安排日期');
  const create=page.getByRole('button',{name:'添加待办',exact:true});
  await create.press('Enter');
  const sheet=page.getByRole('dialog',{name:'添加待办'});
@@ -72,7 +79,7 @@ test('PC quick capture and the detailed sheet preserve exact dates, notes and ca
  await title.fill('带日期的合成待办');
  await sheet.getByRole('textbox',{name:'备注'}).fill('只保存合成备注。');
  await sheet.getByRole('button',{name:/安排日期/}).click();
- await page.getByRole('dialog',{name:'选择安排日期'}).locator('[data-day="2026-12-02"]').click();
+ await page.getByRole('dialog',{name:'选择安排日期（选填）'}).locator('[data-day="2026-12-02"]').click();
  await page.screenshot({path:info.outputPath('todos-sheet.png')});
  await sheet.getByRole('button',{name:'保存待办'}).click();
  await expect(sheet).toBeHidden();
@@ -80,9 +87,19 @@ test('PC quick capture and the detailed sheet preserve exact dates, notes and ca
  expect(f.writes[1].body).toMatchObject({title:'带日期的合成待办',note:'只保存合成备注。',dueDate:'2026-12-02'});
  await expect(page.getByRole('link',{name:'查询更早的待办历史'})).toHaveAttribute('href','#/organize');
  await expect(page.getByRole('link',{name:'使用 AI 构建今日待办'})).toHaveAttribute('href','#/ai?mode=TODO');
+ const newRow=group(page,'待完成').locator('article').filter({hasText:'带日期的合成待办'});
+ await expect(newRow.getByRole('link',{name:'AI 调整'})).toBeVisible();
+ await newRow.getByRole('button',{name:'编辑'}).click();
+ const edit=page.getByRole('dialog',{name:'编辑待办'});
+ await edit.getByRole('button',{name:'清除日期'}).click();
+ await expect(edit.getByText(/使用 AI 调整，请先安排日期/)).toBeVisible();
+ await edit.getByRole('button',{name:'保存待办'}).click();
+ await expect(edit).toBeHidden();
+ expect(f.writes[2].body).toMatchObject({dueDate:null,note:'只保存合成备注。',version:1});
+ await expect(newRow.getByRole('link',{name:'AI 调整'})).toHaveCount(0);
  await create.click();await title.fill('取消不保存');await page.keyboard.press('Escape');
  await expect(sheet).toBeHidden();
- expect(f.writes).toHaveLength(2);
+ expect(f.writes).toHaveLength(3);
  await page.screenshot({path:info.outputPath('todos-wide.png')});
 });
 
@@ -142,15 +159,15 @@ test('PC independent pagination, grouped search, recent range, and trash keep th
  await search.clear();await openSwitch.press('Enter');await expect(open.locator('article')).toHaveCount(6);
  await selectRange(page,'截至此日的近 31 天');
  await expect.poll(()=>f.reads.at(-1)).toEqual({from,to:date,deleted:'false'});
- await selectRange(page,'近 31 天回收站');
+ await selectRange(page,'回收站');
  const trash=group(page,'待办回收站');
  await expect(trash.getByRole('heading',{name:'回收项'})).toBeVisible();
  await expect(page.getByRole('group',{name:'待办分组'})).toHaveCount(0);
  await expect(page.getByRole('textbox',{name:'快速记录'})).toHaveCount(0);
  await trash.getByRole('button',{name:'恢复待办'}).click();
- await expect(trash.getByText('此日期范围没有已删除的待办。')).toBeVisible();
+ await expect(trash.getByText('回收站为空。')).toBeVisible();
  expect(f.writes.at(-1)?.body).toMatchObject({deleted:false,version:1});
- await selectRange(page,'当天');await page.setViewportSize({width:390,height:720});
+ await selectRange(page,'指定日期');await page.setViewportSize({width:390,height:720});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await expect(openSwitch).toBeInViewport({ratio:1});
  await expect(doneSwitch).toBeInViewport({ratio:1});
@@ -159,11 +176,11 @@ test('PC independent pagination, grouped search, recent range, and trash keep th
  await page.screenshot({path:info.outputPath('todos-narrow.png')});
 });
 
-test('PC separates loading, recovery, deep-link editing and the real offline queue',async({page})=>{
- const state=await fixture(page,[record('offline','本机练习',{note:'旧备注'})]);
+test('PC separates loading, recovery, undated deep links and the real offline queue',async({page})=>{
+ const state=await fixture(page,[record('offline','本机练习',{note:'旧备注',dueDate:null})]);
  let release!:()=>void;
  state.hold=new Promise<void>(done=>{release=done;});state.readFail=true;
- await hash(page,'&focus=offline');
+ await inbox(page,'offline');
  await expect(page.getByText('正在读取待办…')).toBeVisible();
  await expect(page.getByText('没有待完成的待办。')).toHaveCount(0);
  release();state.hold=null;
@@ -177,6 +194,11 @@ test('PC separates loading, recovery, deep-link editing and the real offline que
  await group(page,'待完成').getByRole('checkbox',{name:'完成 本机练习'}).press('Space');
  await expect(page.getByText('改动已保存在本机，联网后可在同步中心提交。')).toBeVisible();
  await expect(page.getByText('正在查看本机缓存。')).toBeVisible();
+ const quick=page.getByRole('textbox',{name:'快速记录'});
+ await quick.fill('离线速记');await quick.press('Enter');
+ const local=group(page,'待完成').locator('article').filter({hasText:'离线速记'});
+ await expect(local).toContainText('未安排日期');
+ await expect(local.getByRole('link',{name:'本地修改 · 待同步'})).toBeVisible();
  const done=group(page,'已完成');await statusSwitch(page,'已完成').click();
  await expect(done.getByRole('link',{name:'本地修改 · 待同步'})).toHaveAttribute('href','#/sync');
  await expect(done.getByRole('checkbox',{name:'重新打开 本机练习'})).toBeDisabled();

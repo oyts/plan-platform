@@ -13,23 +13,35 @@ import { isSimplePlanDesktop } from '@/pcPlanFields';
 import { validScheduleDate } from '@/scheduleWindow';
 
 const route=useRoute();
-const date = ref(typeof route.query.date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.date) ? route.query.date : localDate()); const range = ref('DAY'); const filter = ref('OPEN'); const query = ref('');
+function dateLink() { return typeof route.query.date==='string' && validScheduleDate(route.query.date) ? route.query.date : ''; }
+const date = ref(dateLink() || localDate()); const filter = ref('OPEN'); const query = ref('');
 const rows = ref<Todo[]>([]); const loading = ref(false); const busy = ref(false); const error = ref('');
 const quickTitle = ref(''); const page = ref(0); const pageSize = 10;
 const desk = computed(isSimplePlanDesktop);
+const selectedRange = ref<string>();
+const range = computed({
+  get:() => selectedRange.value ?? (dateLink() ? 'DAY' : (desk.value || typeof route.query.focus === 'string' ? 'INBOX' : 'DAY')),
+  set:(value:string) => { selectedRange.value = value; },
+});
 const message = ref(''), readError = ref(''), readingCache = ref(false);
 const pcStatus = ref<'open' | 'done'>('open'), pcList = ref<HTMLElement>();
 const rangeOptions = [
-  { value:'DAY', label:'当天' },
+  { value:'INBOX', label:'全部日期（含未安排）' },
+  { value:'DAY', label:'指定日期' },
   { value:'RECENT', label:'截至此日的近 31 天' },
-  { value:'TRASH', label:'近 31 天回收站' },
+  { value:'TRASH', label:'回收站' },
 ];
 const groupPageSize = 6, groupPages = reactive<Record<'open' | 'done' | 'trash', number>>({ open:0, done:0, trash:0 });
 const editorOpen = ref(false); const editing = ref<Todo | null>(null);
 const draft = reactive({ title: '', note: '', dueDate: localDate(), done: false });
 let requestNumber = 0;
 let pendingFocus = typeof route.query.focus==='string' ? route.query.focus : '';
-const params = computed(() => ({ from: range.value === 'DAY' ? date.value : shiftDate(date.value, -30), to: date.value, deleted: range.value === 'TRASH' }));
+const period = computed(() => ({
+  from:range.value === 'DAY' ? date.value : shiftDate(date.value,-30), to:date.value,
+}));
+const params = computed(() => range.value === 'INBOX' || (desk.value && range.value === 'TRASH')
+  ? {scope:'INBOX',deleted:range.value === 'TRASH'}
+  : {...period.value,deleted:range.value === 'TRASH'});
 const filtered = computed(() => rows.value.filter(row =>
   (filter.value === 'ALL' || (filter.value === 'DONE' ? row.done : !row.done)) &&
   `${row.title} ${row.note}`.toLowerCase().includes(query.value.trim().toLowerCase())));
@@ -62,13 +74,25 @@ async function load() {
       rows.value = response.data;
       readingCache.value = Boolean(response.headers['x-plan-local-cache']);
       const focus=rows.value.find(item=>item.id===pendingFocus);
-      if(focus && !editorOpen.value){pendingFocus='';openEditor(focus);}
+      if(focus && !editorOpen.value){
+        pendingFocus='';
+        if(desk.value && range.value!=='TRASH') pcStatus.value=focus.done?'done':'open';
+        openEditor(focus);
+      }
     }
   }
   catch (e) { if (request === requestNumber) { readError.value = apiMessage(e); if (!desk.value) error.value = readError.value; } }
   finally { if (request === requestNumber) loading.value = false; }
 }
-watch([date, range], () => { page.value = 0; rows.value = []; void load(); }, { immediate: true });
+watch(params, () => { page.value = 0; rows.value = []; void load(); }, { immediate: true });
+watch(() => [route.query.date,route.query.focus], () => {
+  if (route.path !== '/todos') return;
+  const before = params.value;
+  pendingFocus = typeof route.query.focus === 'string' ? route.query.focus : '';
+  date.value = dateLink() || localDate();
+  selectedRange.value = undefined;
+  if (pendingFocus && params.value === before) void load();
+});
 async function mutate(action: () => Promise<unknown>, feedback = ''): Promise<boolean> {
   if (busy.value) return false;
   busy.value = true; error.value = ''; message.value = '';
@@ -80,20 +104,23 @@ async function mutate(action: () => Promise<unknown>, feedback = ''): Promise<bo
 }
 async function quickAdd() {
   if (!quickTitle.value.trim() || range.value === 'TRASH') return;
-  if (await mutate(() => api.post('/todos', { title: quickTitle.value.trim(), note: '', dueDate: date.value }), '已记录待办。')) quickTitle.value = '';
+  const feedback = desk.value && range.value !== 'INBOX' ? '已记录待办。切换到全部日期可查看。' :
+    desk.value && pcStatus.value === 'done' ? '已记录待办。切换到待完成可查看。' : '已记录待办。';
+  if (await mutate(() => api.post('/todos', { title: quickTitle.value.trim(), note: '', dueDate: desk.value ? null : date.value }), feedback)) quickTitle.value = '';
 }
 function openEditor(row?: Todo) {
   if (row?.localState || row?.localOnly) return;
   if (desk.value) error.value = '';
   editing.value = row ?? null;
-  Object.assign(draft, row ? { title: row.title, note: row.note, dueDate: row.dueDate, done: row.done } : { title: '', note: '', dueDate: date.value, done: false });
+  Object.assign(draft, row ? { title: row.title, note: row.note, dueDate: row.dueDate ?? '', done: row.done } : { title: '', note: '', dueDate: desk.value ? '' : date.value, done: false });
   editorOpen.value = true;
 }
 async function save() {
   const row = editing.value;
-  if (desk.value && (!draft.title.trim() || !validScheduleDate(draft.dueDate))) return;
-  const response = row ? '已保存待办。' : draft.dueDate === date.value ? '已添加待办。' : `已添加待办，安排在 ${draft.dueDate}。`;
-  if (await mutate(() => row ? api.put(`/todos/${row.id}`, { ...draft, deleted: false, version: row.version }) : api.post('/todos', draft), response)) editorOpen.value = false;
+  if (desk.value && (!draft.title.trim() || (draft.dueDate && !validScheduleDate(draft.dueDate)))) return;
+  const payload = { ...draft, dueDate:draft.dueDate || null };
+  const response = row ? '已保存待办。' : payload.dueDate ? `已添加待办，安排在 ${payload.dueDate}。` : '已添加待办，未安排日期。';
+  if (await mutate(() => row ? api.put(`/todos/${row.id}`, { ...payload, deleted: false, version: row.version }) : api.post('/todos', payload), response)) editorOpen.value = false;
 }
 async function update(row: Todo, change: Partial<Todo>) {
   if (row.localOnly || row.localState) return false;
@@ -117,7 +144,7 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
 <template><div class="page todos-page" :class="{'pc-todos':desk}">
   <template v-if="desk">
     <header class="pc-todo-head">
-      <div><h1>今日待办</h1><p>随手记一件事，也可以安排日期和备注。</p></div>
+      <div><h1>今日待办</h1><p>随手记一件事，日期和备注都可以以后再补。</p></div>
       <nav aria-label="待办工具">
         <router-link class="btn" to="/organize">查询更早的待办历史</router-link>
         <router-link class="btn" to="/ai?mode=TODO">使用 AI 构建今日待办</router-link>
@@ -129,12 +156,12 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
         <button class="btn primary" :disabled="busy || !quickTitle.trim()">记一件事</button>
         <button class="btn" type="button" :disabled="busy" @click="openEditor()">添加待办</button>
       </form>
-      <div class="pc-todo-controls">
-        <ScheduleDatePicker v-model="date" label="查看日期" :disabled="busy" required/>
+      <div class="pc-todo-controls" :class="{'pc-todo-controls--no-date':range==='INBOX' || range==='TRASH'}">
         <ScheduleSelect v-model="range" label="日期范围" :options="rangeOptions" :disabled="busy"/>
+        <ScheduleDatePicker v-if="range === 'DAY' || range === 'RECENT'" v-model="date" label="查看日期" :disabled="busy" required/>
         <label>搜索<input v-model="query" type="search" placeholder="标题或备注"/></label>
       </div>
-      <p v-if="params.from !== params.to" class="pc-todo-scope">{{params.from}} 至 {{params.to}}</p>
+      <p v-if="range === 'RECENT'" class="pc-todo-scope">{{period.from}} 至 {{period.to}}</p>
     </section>
     <div ref="pcList" class="pc-todo-lists">
       <p v-if="error && !editorOpen" class="error-text" role="alert">{{ error }}</p>
@@ -164,19 +191,19 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
             <article v-for="row in pcGroup.visible" :key="row.id" class="pc-todo-item" :class="{'pc-todo-item--done':row.done,'pc-todo-item--deleted':row.deleted}">
               <input v-if="!row.deleted" type="checkbox" :checked="row.done" :aria-label="`${row.done ? '重新打开' : '完成'} ${row.title}`" :disabled="busy || row.localOnly || !!row.localState" @change="toggle(row,$event)"/>
               <div class="pc-todo-copy">
-                <h3>{{row.title}}</h3><small>{{row.dueDate}}</small><LocalBadge :state="row.localState"/>
+                <h3>{{row.title}}</h3><small>{{row.dueDate ?? '未安排日期'}}</small><LocalBadge :state="row.localState"/>
                 <details v-if="row.note"><summary>备注</summary><p>{{row.note}}</p></details>
               </div>
               <div class="pc-todo-actions">
                 <template v-if="!row.deleted">
                   <button class="btn" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="openEditor(row)">编辑</button>
-                  <router-link v-if="!row.done && !row.localOnly && !row.localState" class="btn" :to="{path:'/ai',query:{mode:'TODO',target:row.id}}">AI 调整</router-link>
+                  <router-link v-if="row.dueDate && !row.done && !row.localOnly && !row.localState" class="btn" :to="{path:'/ai',query:{mode:'TODO',target:row.id}}">AI 调整</router-link>
                   <button class="btn danger" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="remove(row)">移入回收站</button>
                 </template>
                 <button v-else class="btn" type="button" :disabled="busy || !!row.localState" @click="update(row,{deleted:false})">恢复待办</button>
               </div>
             </article>
-            <p v-if="!pcGroup.count" class="pc-todo-empty">{{query.trim() ? '没有匹配的待办。' : pcGroup.id === 'trash' ? '此日期范围没有已删除的待办。' : pcGroup.id === 'done' ? '还没有已完成的待办。' : '没有待完成的待办。'}}</p>
+            <p v-if="!pcGroup.count" class="pc-todo-empty">{{query.trim() ? '没有匹配的待办。' : pcGroup.id === 'trash' ? '回收站为空。' : pcGroup.id === 'done' ? '还没有已完成的待办。' : '没有待完成的待办。'}}</p>
           </div>
         </section>
       </template>
@@ -187,20 +214,20 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
   <router-link class="btn" to="/ai?mode=TODO">使用 AI 构建今日待办</router-link>
   <header class="page-head"><div><h1>今日待办</h1><p>临时想到的事，记下来就可以开始。不需要创建计划或路线。</p></div><button class="btn primary" :disabled="busy || range === 'TRASH'" @click="openEditor()">添加待办</button></header>
   <section class="section">
-    <div class="todo-controls"><label>查看日期<input v-model="date" type="date" required/></label><label>日期范围<select v-model="range" aria-label="日期范围"><option value="DAY">当天</option><option value="RECENT">截至此日的近 31 天</option><option value="TRASH">近 31 天回收站</option></select></label><label>状态<select v-model="filter" aria-label="状态"><option value="OPEN">未完成</option><option value="DONE">已完成</option><option value="ALL">全部</option></select></label><label>搜索<input v-model="query" type="search" placeholder="标题或备注"/></label></div>
+    <div class="todo-controls"><label>查看日期<input v-model="date" type="date" required/></label><label>日期范围<select v-model="range" aria-label="日期范围"><option v-if="range === 'INBOX'" value="INBOX">全部日期</option><option value="DAY">当天</option><option value="RECENT">截至此日的近 31 天</option><option value="TRASH">近 31 天回收站</option></select></label><label>状态<select v-model="filter" aria-label="状态"><option value="OPEN">未完成</option><option value="DONE">已完成</option><option value="ALL">全部</option></select></label><label>搜索<input v-model="query" type="search" placeholder="标题或备注"/></label></div>
     <form v-if="range !== 'TRASH'" class="todo-quick" @submit.prevent="quickAdd"><label class="todo-quick-title">快速记录<input v-model="quickTitle" maxlength="180" placeholder="今天需要做什么？" required/></label><button class="btn primary" :disabled="busy || !quickTitle.trim()">记一件事</button></form>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p><p v-if="loading" class="loading">正在读取待办…</p>
     <p class="helper-text">{{ rows.filter(row => row.done).length }} / {{ rows.length }} 项完成 · 每页 10 项。离线操作保存在当前设备，联网后到同步中心提交。</p>
     <article v-for="row in visible" :key="row.id" class="todo-row" :class="{ 'todo-row--done': row.done }">
       <input v-if="!row.deleted" type="checkbox" :checked="row.done" :aria-label="`完成 ${row.title}`" :disabled="busy || row.localOnly || !!row.localState" @change="toggle(row, $event)"/>
-      <div class="todo-copy"><h2>{{ row.title }}</h2><p v-if="row.note">{{ row.note }}</p><small>{{ row.dueDate }} · {{ row.done ? '已完成' : '未完成' }}</small><LocalBadge :state="row.localState"/></div>
-      <div class="button-row"><template v-if="!row.deleted"><button class="btn" :disabled="busy || row.localOnly || !!row.localState" @click="openEditor(row)">编辑</button><router-link v-if="!row.done && !row.localOnly && !row.localState" class="btn" :to="{ path: '/ai', query: { mode: 'TODO', target: row.id } }">AI 调整</router-link><button class="btn danger" :disabled="busy || row.localOnly || !!row.localState" @click="remove(row)">删除</button></template><button v-else class="btn" :disabled="busy || !!row.localState" @click="update(row, { deleted: false })">恢复待办</button></div>
+      <div class="todo-copy"><h2>{{ row.title }}</h2><p v-if="row.note">{{ row.note }}</p><small>{{ row.dueDate ?? '未安排日期' }} · {{ row.done ? '已完成' : '未完成' }}</small><LocalBadge :state="row.localState"/></div>
+      <div class="button-row"><template v-if="!row.deleted"><button class="btn" :disabled="busy || row.localOnly || !!row.localState" @click="openEditor(row)">编辑</button><router-link v-if="row.dueDate && !row.done && !row.localOnly && !row.localState" class="btn" :to="{ path: '/ai', query: { mode: 'TODO', target: row.id } }">AI 调整</router-link><button class="btn danger" :disabled="busy || row.localOnly || !!row.localState" @click="remove(row)">删除</button></template><button v-else class="btn" :disabled="busy || !!row.localState" @click="update(row, { deleted: false })">恢复待办</button></div>
     </article>
     <p v-if="!loading && !filtered.length && !error" class="empty">{{ range === 'TRASH' ? '此日期范围没有已删除的待办。' : '没有匹配的待办。可以随手记一件事，或切换状态与日期查看。' }}</p>
     <div v-if="filtered.length" class="pagination-bar" aria-label="待办分页"><span>{{ page + 1 }} / {{ pages }} 页 · {{ filtered.length }} 项</span><div class="button-row"><button class="btn" :disabled="page === 0" @click="page--">上一页</button><button class="btn" :disabled="page + 1 >= pages" @click="page++">下一页</button></div></div>
   </section>
   </template>
-  <AppSheet :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><ScheduleDatePicker v-if="desk" v-model="draft.dueDate" label="安排日期" :disabled="busy" required/><label v-else>安排日期<input v-model="draft.dueDate" type="date" required/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
+  <AppSheet :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><div v-if="desk" class="pc-todo-date-editor"><ScheduleDatePicker v-model="draft.dueDate" label="安排日期（选填）" :disabled="busy"/><button v-if="draft.dueDate" type="button" class="btn" :disabled="busy" @click="draft.dueDate=''">清除日期</button><p v-if="editing && !draft.dueDate && !editing.done" class="helper-text">待办无需日期；如要使用 AI 调整，请先安排日期。</p></div><label v-else>安排日期<input v-model="draft.dueDate" type="date" :required="!editing || editing.dueDate !== null"/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !!draft.dueDate && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
 </div></template>
 <style scoped>
 .todos-page .section{padding:20px}.todo-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.todo-controls label,.todo-quick-title{display:grid;gap:8px;font-size:14px;color:#667085}.todo-quick{display:flex;align-items:end;gap:16px;border-bottom:1px solid #ddd;padding:24px 0}.todo-quick-title{flex:1}.todo-row{display:flex;align-items:center;gap:20px;border-bottom:1px solid #ddd;padding:24px 0}.todo-row>input{width:24px;height:24px;min-height:24px;flex-shrink:0;accent-color:#002fa7}.todo-copy{min-width:0;flex:1}.todo-copy h2{font-size:19px;overflow-wrap:anywhere;margin:0 0 8px}.todo-copy p{white-space:pre-wrap;overflow-wrap:anywhere}.todo-row--done h2{text-decoration:line-through;color:#666}.todo-copy small{color:#666}.todo-copy .local-badge{margin-left:12px}
@@ -217,6 +244,7 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
 .pc-todo-quick,.pc-todo-controls{display:grid;gap:5px 8px;align-items:end}
 .pc-todo-quick{grid-template-columns:minmax(0,1fr) auto auto;padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid var(--line)}
 .pc-todo-controls{grid-template-columns:minmax(8rem,.75fr) minmax(9rem,.85fr) minmax(0,1.4fr)}
+.pc-todo-controls--no-date{grid-template-columns:minmax(9rem,.75fr) minmax(0,2.25fr)}
 .pc-todo-workspace label{display:grid;gap:4px;min-width:0;font-size:.83rem}
 .pc-todo-workspace input,.pc-todo-workspace :deep(.calendar-trigger),.pc-todo-workspace :deep(.select-trigger){min-width:0;width:100%;height:36px;min-height:36px;padding:5px 8px}
 .pc-todo-workspace .btn{min-height:36px;white-space:nowrap}
@@ -246,10 +274,13 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
 .pc-todo-copy details p{white-space:pre-wrap;margin:4px 0 0}
 .pc-todo-actions .danger{margin-inline-start:5px;color:var(--danger)}
 .pc-todo-editor{display:grid;gap:10px}
+.pc-todo-date-editor{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 9px;align-items:end}
+.pc-todo-date-editor p{grid-column:1/-1;margin:0}
 .pc-todo-editor .sheet-actions{justify-content:flex-end}
 @media(max-width:680px){
   .pc-todo-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pc-todo-controls>label{grid-column:1/-1}
+  .pc-todo-controls--no-date>label{grid-column:auto}
   .pc-todo-item{grid-template-columns:1.4rem minmax(0,1fr)}
   .pc-todo-item--deleted{grid-template-columns:minmax(0,1fr)}
   .pc-todo-item:not(.pc-todo-item--deleted) .pc-todo-actions{grid-column:2}

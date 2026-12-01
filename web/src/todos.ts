@@ -10,6 +10,8 @@ export function shiftDate(value: string, days: number): string {
 export function projectTodos(data: unknown, operations: OfflineOperation[], params?: unknown): unknown {
   if (!Array.isArray(data)) return data;
   const rows = structuredClone(data) as Todo[];
+  const query = (params ?? {}) as { from?: string; to?: string; deleted?: boolean | string; scope?: string };
+  const deleted = query.deleted === true || query.deleted === 'true';
   for (const op of operations) {
     if (!op.data || typeof op.data !== 'object') continue;
     const payload = op.data as Partial<Todo>;
@@ -21,10 +23,11 @@ export function projectTodos(data: unknown, operations: OfflineOperation[], para
       }
     }
     if (op.method === 'POST' && op.url === '/todos' && op.status === 'PENDING') {
-      rows.push({ id: `local:${op.id}`, title: payload.title?.trim() ?? '', note: payload.note?.trim() ?? '', dueDate: payload.dueDate!, done: false, deleted: false, version: 0, updatedAt: op.createdAt, localOnly: true, localState: 'PENDING' });
+      const draft: Todo = { id: `local:${op.id}`, title: payload.title?.trim() ?? '', note: payload.note?.trim() ?? '', dueDate: payload.dueDate ?? null, done: false, deleted: false, version: 0, updatedAt: op.createdAt, localOnly: true, localState: 'PENDING' };
+      if (query.scope === 'INBOX') rows.unshift(draft);
+      else rows.push(draft);
     }
   }
-  const query = (params ?? {}) as { from?: string; to?: string; deleted?: boolean | string };
-  const deleted = query.deleted === true || query.deleted === 'true';
-  return rows.filter(row => row.deleted === deleted && (!query.from || row.dueDate >= query.from) && (!query.to || row.dueDate <= query.to));
+  return rows.filter(row => row.deleted === deleted && (!(query.from || query.to) ||
+    (row.dueDate != null && (!query.from || row.dueDate >= query.from) && (!query.to || row.dueDate <= query.to))));
 }
