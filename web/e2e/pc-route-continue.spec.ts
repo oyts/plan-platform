@@ -158,3 +158,50 @@ test('browser keeps the legacy route card layout',async({page})=>{
  await expect(page.locator('.pc-route-continue')).toHaveCount(0);
  await expect(page.locator('.route-card').filter({hasText:'正在推进的路线'}).getByRole('link')).toHaveAttribute('href','/mainlines?line=running');
 });
+
+test('PC route management locates deep links, pages stage steps and preserves its editors',async({page},info)=>{
+ const stage={id:'stage',name:'练习阶段',description:'阶段长说明',sortOrder:0,version:0};
+ const target=line('target','第七条路线',Array.from({length:12},(_,i)=>({
+   ...item('step'+i,'步骤 '+(i+1),i===0?'PARTIAL':i===1?'COMPLETED':'PENDING',i!==2,i),
+   stageId:stage.id,description:i===0?'步骤长说明':'',blockers:i===2?['step0']:[],
+ })),{description:'路线长说明',stages:[stage]});
+ const state=await open(page,{data:[...fixtures.slice(0,6),target]});await go(page,'/mainlines?line=target');
+ const sidebar=page.getByRole('complementary',{name:'路线列表'}),group=page.getByRole('region',{name:'练习阶段'});
+ await expect(sidebar.getByRole('button',{name:/第七条路线/})).toHaveAttribute('aria-current','true');
+ await expect(sidebar.getByRole('navigation',{name:'路线列表分页'})).toContainText('2 / 2');
+ await expect(page.getByRole('link',{name:'使用 AI 调整此目标路线'})).toHaveAttribute('href','#/ai?mode=ROUTE&target=target');
+ await expect(group.getByText('部分完成 · 20 分钟参考')).toBeVisible();
+ await expect(group.getByText('前置未完成：步骤 1')).toBeVisible();
+ await expect(group.getByText('步骤长说明',{exact:true})).toBeHidden();
+ await page.getByRole('button',{name:'添加步骤',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'添加步骤'}).getByLabel('步骤标题')).toBeVisible();
+ await page.keyboard.press('Escape');
+ const stagePages=group.getByRole('navigation',{name:'练习阶段步骤分页'});
+ await stagePages.getByRole('button',{name:'下一页'}).click();
+ await expect(group.getByRole('heading',{name:'步骤 12',exact:true})).toBeVisible();
+ await group.getByRole('button',{name:/练习阶段.*收起/}).click();await expect(stagePages).toBeHidden();
+ await group.getByRole('button',{name:/练习阶段.*展开/}).press('Enter');
+ await page.getByLabel('搜索步骤').fill('步骤 1');
+ await expect(stagePages).toBeHidden();
+ await page.getByLabel('只看未完成').check();
+ await expect(group.getByRole('heading',{name:'步骤 1',exact:true})).toBeVisible();
+ await page.screenshot({path:info.outputPath('route-manage-wide.png')});
+ await page.setViewportSize({width:430,height:720});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(state.mutations).toBe(0);
+});
+
+test('PC route management distinguishes loading, failure and empty; stars keeps the original layout',async({page,context})=>{
+ const state=await open(page,{data:[]});
+ let release!:()=>void;state.hold=new Promise<void>(resolve=>{release=resolve;});state.fail=true;
+ await go(page,'/mainlines');
+ try{await expect(page.getByText('正在读取目标路线…')).toBeVisible();await expect(page.getByText('先创建一条目标路线。')).toBeHidden();}
+ finally{release();state.hold=null;}
+ await expect(page.getByRole('alert')).toContainText('合成路线读取失败');
+ state.fail=false;await page.getByRole('button',{name:'重新读取路线'}).click();
+ await expect(page.getByText('先创建一条目标路线。')).toBeVisible();
+ const stars=await context.newPage();await open(stars,{theme:'stars'});await go(stars,'/mainlines?line=running');
+ await expect(stars.getByRole('heading',{name:'正在推进的路线'})).toBeVisible();
+ await expect(stars.locator('.pc-route-manage')).toHaveCount(0);
+ await stars.close();
+});
