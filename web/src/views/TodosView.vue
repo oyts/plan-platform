@@ -1,16 +1,30 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, apiMessage, OfflineQueuedError } from '@/api/client';
 import { localDate, shiftDate } from '@/todos';
 import type { Todo } from '@/types';
 import AppSheet from '@/components/AppSheet.vue';
 import LocalBadge from '@/components/LocalBadge.vue';
+import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
+import ScheduleSelect from '@/components/ScheduleSelect.vue';
+import PlanGrowText from '@/components/PlanGrowText.vue';
+import { isSimplePlanDesktop } from '@/pcPlanFields';
+import { validScheduleDate } from '@/scheduleWindow';
 
 const route=useRoute();
 const date = ref(typeof route.query.date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(route.query.date) ? route.query.date : localDate()); const range = ref('DAY'); const filter = ref('OPEN'); const query = ref('');
 const rows = ref<Todo[]>([]); const loading = ref(false); const busy = ref(false); const error = ref('');
 const quickTitle = ref(''); const page = ref(0); const pageSize = 10;
+const desk = computed(isSimplePlanDesktop);
+const message = ref(''), readError = ref(''), readingCache = ref(false);
+const doneExpanded = ref(false), pcList = ref<HTMLElement>();
+const rangeOptions = [
+  { value:'DAY', label:'当天' },
+  { value:'RECENT', label:'截至此日的近 31 天' },
+  { value:'TRASH', label:'近 31 天回收站' },
+];
+const groupPageSize = 6, groupPages = reactive<Record<'open' | 'done' | 'trash', number>>({ open:0, done:0, trash:0 });
 const editorOpen = ref(false); const editing = ref<Todo | null>(null);
 const draft = reactive({ title: '', note: '', dueDate: localDate(), done: false });
 let requestNumber = 0;
@@ -21,51 +35,148 @@ const filtered = computed(() => rows.value.filter(row =>
   `${row.title} ${row.note}`.toLowerCase().includes(query.value.trim().toLowerCase())));
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize)));
 const visible = computed(() => filtered.value.slice(page.value * pageSize, (page.value + 1) * pageSize));
+const pcGroups = computed(() => {
+  const needle = query.value.trim().toLowerCase();
+  const matches = rows.value.filter(row => `${row.title} ${row.note}`.toLowerCase().includes(needle));
+  function group(id: keyof typeof groupPages, title: string, data: Todo[], expanded = true) {
+    const pages = Math.max(1, Math.ceil(data.length / groupPageSize));
+    const page = Math.min(groupPages[id], pages - 1);
+    return { id, title, count:data.length, pages, page, expanded, visible:data.slice(page * groupPageSize, (page + 1) * groupPageSize) };
+  }
+  return range.value === 'TRASH' ? [group('trash','待办回收站',matches)] : [
+    group('open','待完成',matches.filter(row => !row.done)),
+    group('done','已完成',matches.filter(row => row.done),doneExpanded.value || Boolean(needle)),
+  ];
+});
+watch(pcGroups, groups => { for (const group of groups) groupPages[group.id] = group.page; });
+watch([query, date, range], () => { Object.assign(groupPages,{open:0,done:0,trash:0}); message.value=''; });
 watch([filter, query], () => { page.value = 0; });
 watch(pages, count => { page.value = Math.min(page.value, count - 1); });
 async function load() {
-  const request = ++requestNumber; loading.value = true; error.value = '';
-  try { const data = (await api.get<Todo[]>('/todos', { params: params.value })).data; if (request === requestNumber) { rows.value = data; const focus=data.find(item=>item.id===pendingFocus); if(focus && !editorOpen.value){pendingFocus='';openEditor(focus);} } }
-  catch (e) { if (request === requestNumber) error.value = apiMessage(e); }
+  const request = ++requestNumber; loading.value = true; error.value = ''; readError.value = ''; readingCache.value = false;
+  try {
+    const response = await api.get<Todo[]>('/todos', { params: params.value });
+    if (request === requestNumber) {
+      if (!Array.isArray(response.data)) throw new Error('未能读取待办，请重试。');
+      rows.value = response.data;
+      readingCache.value = Boolean(response.headers['x-plan-local-cache']);
+      const focus=rows.value.find(item=>item.id===pendingFocus);
+      if(focus && !editorOpen.value){pendingFocus='';openEditor(focus);}
+    }
+  }
+  catch (e) { if (request === requestNumber) { readError.value = apiMessage(e); if (!desk.value) error.value = readError.value; } }
   finally { if (request === requestNumber) loading.value = false; }
 }
 watch([date, range], () => { page.value = 0; rows.value = []; void load(); }, { immediate: true });
-async function mutate(action: () => Promise<unknown>): Promise<boolean> {
+async function mutate(action: () => Promise<unknown>, feedback = ''): Promise<boolean> {
   if (busy.value) return false;
-  busy.value = true; error.value = '';
-  try { await action(); await load(); return true; }
+  busy.value = true; error.value = ''; message.value = '';
+  try { await action(); await load(); message.value = feedback; return true; }
   catch (e) {
-    if (e instanceof OfflineQueuedError) { await load(); return true; }
+    if (e instanceof OfflineQueuedError) { await load(); message.value = '改动已保存在本机，联网后可在同步中心提交。'; return true; }
     error.value = apiMessage(e); return false;
   } finally { busy.value = false; }
 }
 async function quickAdd() {
   if (!quickTitle.value.trim() || range.value === 'TRASH') return;
-  if (await mutate(() => api.post('/todos', { title: quickTitle.value.trim(), note: '', dueDate: date.value }))) quickTitle.value = '';
+  if (await mutate(() => api.post('/todos', { title: quickTitle.value.trim(), note: '', dueDate: date.value }), '已记录待办。')) quickTitle.value = '';
 }
 function openEditor(row?: Todo) {
   if (row?.localState || row?.localOnly) return;
+  if (desk.value) error.value = '';
   editing.value = row ?? null;
   Object.assign(draft, row ? { title: row.title, note: row.note, dueDate: row.dueDate, done: row.done } : { title: '', note: '', dueDate: date.value, done: false });
   editorOpen.value = true;
 }
 async function save() {
   const row = editing.value;
-  if (await mutate(() => row ? api.put(`/todos/${row.id}`, { ...draft, deleted: false, version: row.version }) : api.post('/todos', draft))) editorOpen.value = false;
+  if (desk.value && (!draft.title.trim() || !validScheduleDate(draft.dueDate))) return;
+  const response = row ? '已保存待办。' : draft.dueDate === date.value ? '已添加待办。' : `已添加待办，安排在 ${draft.dueDate}。`;
+  if (await mutate(() => row ? api.put(`/todos/${row.id}`, { ...draft, deleted: false, version: row.version }) : api.post('/todos', draft), response)) editorOpen.value = false;
 }
 async function update(row: Todo, change: Partial<Todo>) {
   if (row.localOnly || row.localState) return false;
-  return mutate(() => api.put(`/todos/${row.id}`, { title: row.title, note: row.note, dueDate: row.dueDate, done: row.done, deleted: row.deleted, version: row.version, ...change }));
+  const feedback = change.deleted !== undefined ? (change.deleted ? '已移入待办回收站。' : '已恢复待办。') : (change.done ? '已完成待办。' : '已重新打开待办。');
+  return mutate(() => api.put(`/todos/${row.id}`, { title: row.title, note: row.note, dueDate: row.dueDate, done: row.done, deleted: row.deleted, version: row.version, ...change }), feedback);
 }
 async function toggle(row: Todo, event: Event) {
   const checkbox = event.target as HTMLInputElement;
   const done = checkbox.checked;
   // Revert the native checkbox if neither the server nor the offline queue accepted it.
-  if (!await update(row, { done })) checkbox.checked = row.done;
+  const accepted = await update(row, { done });
+  if (!accepted) checkbox.checked = row.done;
+  if (desk.value && (document.activeElement === document.body || document.activeElement === checkbox)) {
+    await nextTick();
+    if (accepted || !checkbox.isConnected) pcList.value?.querySelector<HTMLElement>(`[data-group-focus="${accepted && done ? 'done' : 'open'}"]`)?.focus({ preventScroll:true });
+  }
 }
 async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待办回收站？`)) await update(row, { deleted: true }); }
 </script>
-<template><div class="page todos-page">
+<template><div class="page todos-page" :class="{'pc-todos':desk}">
+  <template v-if="desk">
+    <header class="pc-todo-head">
+      <div><h1>今日待办</h1><p>随手记一件事，也可以安排日期和备注。</p></div>
+      <nav aria-label="待办工具">
+        <router-link class="btn" to="/organize">查询更早的待办历史</router-link>
+        <router-link class="btn" to="/ai?mode=TODO">使用 AI 构建今日待办</router-link>
+      </nav>
+    </header>
+    <section class="pc-todo-workspace" aria-label="记录和筛选待办">
+      <form v-if="range !== 'TRASH'" class="pc-todo-quick" @submit.prevent="quickAdd">
+        <label>快速记录<input v-model="quickTitle" maxlength="180" placeholder="输入待办标题" :disabled="busy" required/></label>
+        <button class="btn primary" :disabled="busy || !quickTitle.trim()">记一件事</button>
+        <button class="btn" type="button" :disabled="busy" @click="openEditor()">添加待办</button>
+      </form>
+      <div class="pc-todo-controls">
+        <ScheduleDatePicker v-model="date" label="查看日期" :disabled="busy" required/>
+        <ScheduleSelect v-model="range" label="日期范围" :options="rangeOptions" :disabled="busy"/>
+        <label>搜索<input v-model="query" type="search" placeholder="标题或备注"/></label>
+      </div>
+      <p v-if="params.from !== params.to" class="pc-todo-scope">{{params.from}} 至 {{params.to}}</p>
+    </section>
+    <div ref="pcList" class="pc-todo-lists">
+      <p v-if="error && !editorOpen" class="error-text" role="alert">{{ error }}</p>
+      <p class="pc-todo-update" role="status">{{ message }}</p>
+      <p v-if="loading && !rows.length" class="pc-todo-state" role="status">正在读取待办…</p>
+      <section v-else-if="readError" class="pc-todo-state" aria-label="读取待办失败">
+        <p class="error-text" role="alert">{{readError}}</p>
+        <button class="btn" type="button" :disabled="busy" @click="load">重新读取待办</button>
+      </section>
+      <template v-else>
+        <p v-if="readingCache" class="pc-todo-scope" role="status">正在查看本机缓存。</p>
+        <section v-for="group in pcGroups" :key="group.id" class="pc-todo-group" :aria-labelledby="`todo-group-${group.id}`">
+          <header class="pc-todo-group-head">
+            <h2 v-if="group.id === 'done' && !query.trim()" :id="`todo-group-${group.id}`"><button class="pc-todo-fold" type="button" data-group-focus="done" :aria-expanded="group.expanded" aria-controls="pc-todo-done-rows" @click="doneExpanded=!doneExpanded">已完成 <span>{{group.count}} 项 · {{group.expanded ? '收起' : '展开'}}</span></button></h2>
+            <h2 v-else :id="`todo-group-${group.id}`" :data-group-focus="group.id" tabindex="-1">{{group.title}} <span>{{group.count}} 项</span></h2>
+            <nav v-if="group.expanded && group.pages > 1" :aria-label="`${group.title}分页`">
+              <button class="btn" type="button" :disabled="group.page === 0 || loading" @click="groupPages[group.id]=group.page-1">上一页</button>
+              <span role="status">{{group.page+1}} / {{group.pages}} 页</span>
+              <button class="btn" type="button" :disabled="group.page+1 >= group.pages || loading" @click="groupPages[group.id]=group.page+1">下一页</button>
+            </nav>
+          </header>
+          <div v-show="group.expanded" :id="`pc-todo-${group.id}-rows`">
+            <article v-for="row in group.visible" :key="row.id" class="pc-todo-item" :class="{'pc-todo-item--done':row.done,'pc-todo-item--deleted':row.deleted}">
+              <input v-if="!row.deleted" type="checkbox" :checked="row.done" :aria-label="`${row.done ? '重新打开' : '完成'} ${row.title}`" :disabled="busy || row.localOnly || !!row.localState" @change="toggle(row,$event)"/>
+              <div class="pc-todo-copy">
+                <h3>{{row.title}}</h3><small>{{row.dueDate}}</small><LocalBadge :state="row.localState"/>
+                <details v-if="row.note"><summary>备注</summary><p>{{row.note}}</p></details>
+              </div>
+              <div class="pc-todo-actions">
+                <template v-if="!row.deleted">
+                  <button class="btn" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="openEditor(row)">编辑</button>
+                  <router-link v-if="!row.done && !row.localOnly && !row.localState" class="btn" :to="{path:'/ai',query:{mode:'TODO',target:row.id}}">AI 调整</router-link>
+                  <button class="btn danger" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="remove(row)">移入回收站</button>
+                </template>
+                <button v-else class="btn" type="button" :disabled="busy || !!row.localState" @click="update(row,{deleted:false})">恢复待办</button>
+              </div>
+            </article>
+            <p v-if="!group.count" class="pc-todo-empty">{{query.trim() ? '没有匹配的待办。' : group.id === 'trash' ? '此日期范围没有已删除的待办。' : group.id === 'done' ? '还没有已完成的待办。' : '没有待完成的待办。'}}</p>
+          </div>
+        </section>
+      </template>
+    </div>
+  </template>
+  <template v-else>
   <router-link class="btn" to="/organize">查询更早的待办历史</router-link>
   <router-link class="btn" to="/ai?mode=TODO">使用 AI 构建今日待办</router-link>
   <header class="page-head"><div><h1>今日待办</h1><p>临时想到的事，记下来就可以开始。不需要创建计划或路线。</p></div><button class="btn primary" :disabled="busy || range === 'TRASH'" @click="openEditor()">添加待办</button></header>
@@ -82,9 +193,62 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
     <p v-if="!loading && !filtered.length && !error" class="empty">{{ range === 'TRASH' ? '此日期范围没有已删除的待办。' : '没有匹配的待办。可以随手记一件事，或切换状态与日期查看。' }}</p>
     <div v-if="filtered.length" class="pagination-bar" aria-label="待办分页"><span>{{ page + 1 }} / {{ pages }} 页 · {{ filtered.length }} 项</span><div class="button-row"><button class="btn" :disabled="page === 0" @click="page--">上一页</button><button class="btn" :disabled="page + 1 >= pages" @click="page++">下一页</button></div></div>
   </section>
-  <AppSheet :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" @close="editorOpen = false"><form class="sheet-form" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" required maxlength="180"/></label><label>安排日期<input v-model="draft.dueDate" type="date" required/></label><label>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim()">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
+  </template>
+  <AppSheet :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><ScheduleDatePicker v-if="desk" v-model="draft.dueDate" label="安排日期" :disabled="busy" required/><label v-else>安排日期<input v-model="draft.dueDate" type="date" required/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
 </div></template>
 <style scoped>
 .todos-page .section{padding:20px}.todo-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.todo-controls label,.todo-quick-title{display:grid;gap:8px;font-size:14px;color:#667085}.todo-quick{display:flex;align-items:end;gap:16px;border-bottom:1px solid #ddd;padding:24px 0}.todo-quick-title{flex:1}.todo-row{display:flex;align-items:center;gap:20px;border-bottom:1px solid #ddd;padding:24px 0}.todo-row>input{width:24px;height:24px;min-height:24px;flex-shrink:0;accent-color:#002fa7}.todo-copy{min-width:0;flex:1}.todo-copy h2{font-size:19px;overflow-wrap:anywhere;margin:0 0 8px}.todo-copy p{white-space:pre-wrap;overflow-wrap:anywhere}.todo-row--done h2{text-decoration:line-through;color:#666}.todo-copy small{color:#666}.todo-copy .local-badge{margin-left:12px}
 @media(max-width:700px){.todo-controls{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.todo-controls>label{min-width:0}.todo-controls>label:first-child,.todo-controls>label:last-child{grid-column:1/-1}.todo-controls input,.todo-controls select{min-width:0;width:100%;max-width:100%}.todo-controls input[type=date]{min-height:48px;font-variant-numeric:tabular-nums}.todo-quick{gap:10px}.todo-row{display:grid;grid-template-columns:24px minmax(0,1fr);gap:14px}.todo-row>input{align-self:start;margin-top:3px}.todo-copy{grid-column:2}.todo-row>.button-row{grid-column:2;flex-wrap:wrap}.todo-copy h2{font-size:17px}}
+</style>
+<style scoped>
+.pc-todo-head,.pc-todo-workspace,.pc-todo-group,.pc-todo-state{background:var(--paper);border:1px solid var(--line);border-radius:8px}
+.pc-todo-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;padding:10px 13px;margin-bottom:10px}
+.pc-todo-head h1{margin:0;font-size:1.26rem}
+.pc-todo-head p{margin:3px 0;color:var(--muted);font-size:.86rem}
+.pc-todo-head nav,.pc-todo-actions,.pc-todo-group-head nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.pc-todos .btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:34px;padding:5px 9px;text-align:center}
+.pc-todo-workspace{padding:11px 13px}
+.pc-todo-quick,.pc-todo-controls{display:grid;gap:7px 10px;align-items:end}
+.pc-todo-quick{grid-template-columns:minmax(0,1fr) auto auto;padding-bottom:10px;margin-bottom:9px;border-bottom:1px solid var(--line)}
+.pc-todo-controls{grid-template-columns:minmax(8rem,.75fr) minmax(9rem,.85fr) minmax(0,1.4fr)}
+.pc-todo-workspace label{display:grid;gap:5px;min-width:0;font-size:.83rem}
+.pc-todo-workspace input{min-width:0;width:100%;padding:6px 9px;min-height:36px}
+.pc-todo-workspace .btn{min-height:44px;white-space:nowrap}
+.pc-todo-scope{font-size:.78rem;color:var(--muted);margin:7px 0 0;font-variant-numeric:tabular-nums}
+.pc-todo-lists{display:grid;gap:9px;margin-top:10px}
+.pc-todo-update{margin:0;color:var(--blue);font-size:.85rem}
+.pc-todo-update:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.pc-todo-state,.pc-todo-empty{margin:0;padding:10px 13px}
+.pc-todo-empty{color:var(--muted);font-size:.86rem}
+.pc-todo-group-head{display:flex;justify-content:space-between;align-items:center;gap:5px 10px;flex-wrap:wrap;padding:7px 12px;border-bottom:1px solid var(--line)}
+.pc-todo-group-head h2,.pc-todo-group-head h2 button{font-size:1rem;margin:0}
+.pc-todo-group-head span{font-size:.8rem;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.pc-todo-fold{display:inline-flex;align-items:center;gap:7px;background:transparent;border:0;color:var(--ink);font-weight:700;min-height:30px;padding:2px 0;cursor:pointer}
+.pc-todo-fold:hover{color:var(--blue)}
+.pc-todo-item{display:grid;grid-template-columns:1.4rem minmax(0,1fr) auto;align-items:start;gap:5px 9px;padding:8px 12px}
+.pc-todo-item+.pc-todo-item{border-top:1px solid var(--line)}
+.pc-todo-item--deleted{grid-template-columns:minmax(0,1fr) auto}
+.pc-todo-item>input{width:19px;height:19px;min-height:19px;margin:4px 0 0;accent-color:var(--blue)}
+.pc-todo-copy{min-width:0;overflow-wrap:anywhere}
+.pc-todo-copy h3{margin:0;font-size:.96rem}
+.pc-todo-item--done h3{color:var(--muted)}
+.pc-todo-copy small{color:var(--muted);font-variant-numeric:tabular-nums;margin-inline-end:8px}
+.pc-todo-copy details{font-size:.83rem;margin-top:4px}
+.pc-todo-copy summary{color:var(--blue);cursor:pointer}
+.pc-todo-copy details p{white-space:pre-wrap;margin:4px 0 0}
+.pc-todo-actions .danger{margin-inline-start:5px;color:var(--danger)}
+.pc-todo-editor{display:grid;gap:10px}
+.pc-todo-editor .sheet-actions{justify-content:flex-end}
+@media(max-width:680px){
+  .pc-todo-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pc-todo-controls>label{grid-column:1/-1}
+  .pc-todo-item{grid-template-columns:1.4rem minmax(0,1fr)}
+  .pc-todo-item--deleted{grid-template-columns:minmax(0,1fr)}
+  .pc-todo-item:not(.pc-todo-item--deleted) .pc-todo-actions{grid-column:2}
+}
+@media(max-width:420px){
+  .pc-todo-quick{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pc-todo-quick label{grid-column:1/-1}
+  .pc-todo-controls{grid-template-columns:minmax(0,1fr)}
+}
 </style>

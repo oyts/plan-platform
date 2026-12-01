@@ -1,0 +1,186 @@
+import {expect,test,type Page} from '@playwright/test';
+import type {Todo} from '../src/types';
+
+const date='2026-12-01', from='2026-11-01';
+const record=(id:string,title:string,options:Partial<Todo>={}):Todo=>({id,title,note:'',dueDate:date,done:false,deleted:false,version:1,updatedAt:date+'T07:00:00Z',...options});
+const url='https://todos.example.test', user={id:'01900000-0000-4000-8000-000000000011',role:'USER',email:'todos@example.test',displayName:'待办合成验收'};
+const group=(page:Page,title:string)=>page.getByRole('region',{name:new RegExp('^'+title)});
+const hash=(page:Page,query='')=>page.evaluate(path=>{location.hash=path;},'/todos?date='+date+query);
+async function fixture(page:Page, data:Todo[], theme='simple') {
+ const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null};
+ const reply=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ await page.exposeBinding('todoBridge',async(_,cmd:string, args:{request?:{path:string;method:string;query?:string;body?:string}})=>{
+  if(cmd==='desktop_info')return {serverUrl:url,version:'0.1.30',updatesEnabled:false};
+  if(cmd==='reminder_status')return {enabled:false};
+  if(cmd!=='desktop_request')return null;
+  const {path,method,query,body}=args.request!;
+  if(path==='/api/auth/config')return reply({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false});
+  if(path==='/api/auth/refresh')return reply({accessToken:'synthetic-todo-session',user});
+  if(path==='/api/auth/me')return reply(user);
+  if(path==='/api/daily/reminders')return reply({enabled:false});
+  if(path==='/api/reflection/guides/claim')return reply(null);
+  if(!/^\/api\/todos(?:\/|$)/.test(path))return reply([]);
+  if(method==='GET'){
+   const q=Object.fromEntries(new URLSearchParams(query));state.reads.push(q);
+   if(state.hold)await state.hold;
+   if(state.readFail)return reply({message:'合成读取失败'},503);
+   return reply(state.data.filter(row=>row.dueDate>=q.from&&row.dueDate<=q.to&&row.deleted===(q.deleted==='true')));
+  }
+  const input=JSON.parse(body??'{}') as Partial<Todo>;state.writes.push({method,path,body:input});
+  if(method==='POST'){
+   const row=record('new-'+state.writes.length,input.title!,input);state.data=[row,...state.data];return reply(row,201);
+  }
+  const previous=state.data.find(row=>row.id===path.split('/').at(-1));
+  if(state.conflict||!previous||input.version!==previous.version)return reply({message:'版本已变化，请重新读取。'},409);
+  const next={...previous,...input,version:previous.version+1};
+  state.data=state.data.map(row=>row.id===next.id?next:row);
+  return reply(next);
+ });
+ await page.addInitScript(({id,url,theme})=>{
+  localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(url)}:${encodeURIComponent(id)}`,JSON.stringify({version:1,chosen:true,theme,showIp:false}));
+  localStorage.setItem('plan-platform:release-highlights-seen',JSON.stringify([JSON.stringify(['native','0.1.30',''])]));
+  const win=window as unknown as {todoBridge:(cmd:string,args:unknown)=>unknown};
+  Object.assign(win,{isTauri:true,__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>win.todoBridge(cmd,args)}});
+ },{id:user.id,url,theme});
+ await page.goto('/#/help');
+ await expect(page.getByRole('link',{name:'反馈与诊断',exact:true})).toBeVisible();
+ return state;
+}
+async function selectRange(page:Page,label:string){
+ await page.getByRole('combobox',{name:'日期范围'}).click();
+ await page.getByRole('option',{name:label,exact:true}).click();
+}
+
+test('PC quick capture and the detailed sheet preserve exact dates, notes and cancellation',async({page},info)=>{
+ const f=await fixture(page,[record('read','阅读资料')]);
+ await hash(page);
+ const quick=page.getByRole('textbox',{name:'快速记录'});
+ await quick.fill('合成速记'); await quick.press('Enter');
+ await expect(group(page,'待完成').getByRole('heading',{name:'合成速记'})).toBeVisible();
+ await expect(quick).toHaveValue('');
+ expect(f.writes[0].body).toEqual({title:'合成速记',note:'',dueDate:date});
+ const create=page.getByRole('button',{name:'添加待办',exact:true});
+ await create.press('Enter');
+ const sheet=page.getByRole('dialog',{name:'添加待办'});
+ const title=sheet.getByRole('textbox',{name:'待办标题'});
+ await expect(title).toBeFocused();
+ await title.fill('带日期的合成待办');
+ await sheet.getByRole('textbox',{name:'备注'}).fill('只保存合成备注。');
+ await sheet.getByRole('button',{name:/安排日期/}).click();
+ await page.getByRole('dialog',{name:'选择安排日期'}).locator('[data-day="2026-12-02"]').click();
+ await page.screenshot({path:info.outputPath('todos-sheet.png')});
+ await sheet.getByRole('button',{name:'保存待办'}).click();
+ await expect(sheet).toBeHidden();
+ await expect(page.getByText('已添加待办，安排在 2026-12-02。')).toBeVisible();
+ expect(f.writes[1].body).toMatchObject({title:'带日期的合成待办',note:'只保存合成备注。',dueDate:'2026-12-02'});
+ await expect(page.getByRole('link',{name:'查询更早的待办历史'})).toHaveAttribute('href','#/organize');
+ await expect(page.getByRole('link',{name:'使用 AI 构建今日待办'})).toHaveAttribute('href','#/ai?mode=TODO');
+ await create.click();await title.fill('取消不保存');await page.keyboard.press('Escape');
+ await expect(sheet).toBeHidden();
+ expect(f.writes).toHaveLength(2);
+ await page.screenshot({path:info.outputPath('todos-wide.png')});
+});
+
+test('PC completion and reopening use the correct versions, clear grouping and honest failure feedback',async({page})=>{
+ const f=await fixture(page,[record('one','合成练习',{version:7})]);await hash(page);
+ const open=group(page,'待完成'),done=group(page,'已完成');
+ const complete=open.getByRole('checkbox',{name:'完成 合成练习'});
+ const fold=done.getByRole('button',{name:/已完成/});
+ await expect(fold).toHaveAttribute('aria-expanded','false');
+ f.conflict=true;await complete.press('Space');
+ await expect(page.getByRole('alert')).toContainText('版本已变化');
+ await expect(complete).not.toBeChecked();
+ await expect(fold).toContainText('0 项');
+ f.conflict=false;await complete.press('Space');
+ await expect(page.getByText('已完成待办。')).toBeVisible();
+ await expect(open.getByRole('heading',{name:'合成练习'})).toHaveCount(0);
+ await expect(fold).toContainText('1 项');await expect(fold).toBeFocused();
+ await fold.press('Enter');
+ await done.getByRole('checkbox',{name:'重新打开 合成练习'}).press('Space');
+ await expect(page.getByText('已重新打开待办。')).toBeVisible();
+ await expect(complete).not.toBeChecked();
+ expect(f.writes.map(entry=>[entry.body.version,entry.body.done])).toEqual([[7,true],[7,true],[8,false]]);
+});
+
+test('PC independent pagination, folded search, recent range, and trash keep their actions in a narrow window',async({page},info)=>{
+ const data=[...Array.from({length:8},(_,i)=>record('open'+i,'待办 '+i)),
+  ...Array.from({length:8},(_,i)=>record('done'+i,'完成 '+i,{done:true,note:i===7?'唯一笔记':''})),
+  record('earlier','更早的待办',{dueDate:'2026-11-06'}),record('trash','回收项',{deleted:true})];
+ const f=await fixture(page,data);await hash(page);
+ const open=group(page,'待完成'),done=group(page,'已完成');
+ await expect(open.locator('article')).toHaveCount(6);
+ await expect(done.getByRole('button',{name:/8 项.*展开/})).toBeVisible();
+ await expect(done.getByRole('heading',{name:'完成 0'})).toHaveCount(0);
+ await open.getByRole('button',{name:'下一页'}).press('Enter');
+ await expect(open.locator('article')).toHaveCount(2);
+ await done.getByRole('button',{name:/8 项.*展开/}).click();
+ await expect(done.locator('article')).toHaveCount(6);
+ await done.getByRole('button',{name:'下一页'}).click();
+ await expect(done.getByRole('heading',{name:'完成 7'})).toBeVisible();
+ const search=page.getByRole('searchbox',{name:'搜索'});
+ await search.fill('唯一笔记');
+ await expect(done.getByRole('heading',{name:'完成 7'})).toBeVisible();
+ await expect(done.getByRole('navigation')).toHaveCount(0);
+ await search.clear();await expect(open.locator('article')).toHaveCount(6);
+ await selectRange(page,'截至此日的近 31 天');
+ await expect.poll(()=>f.reads.at(-1)).toEqual({from,to:date,deleted:'false'});
+ await selectRange(page,'近 31 天回收站');
+ const trash=group(page,'待办回收站');
+ await expect(trash.getByRole('heading',{name:'回收项'})).toBeVisible();
+ await expect(page.getByRole('textbox',{name:'快速记录'})).toHaveCount(0);
+ await trash.getByRole('button',{name:'恢复待办'}).click();
+ await expect(trash.getByText('此日期范围没有已删除的待办。')).toBeVisible();
+ expect(f.writes.at(-1)?.body).toMatchObject({deleted:false,version:1});
+ await selectRange(page,'当天');await page.setViewportSize({width:390,height:720});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('todos-narrow.png')});
+});
+
+test('PC separates loading, recovery, deep-link editing and the real offline queue',async({page})=>{
+ const state=await fixture(page,[record('offline','本机练习',{note:'旧备注'})]);
+ let release!:()=>void;
+ state.hold=new Promise<void>(done=>{release=done;});state.readFail=true;
+ await hash(page,'&focus=offline');
+ await expect(page.getByText('正在读取待办…')).toBeVisible();
+ await expect(page.getByText('没有待完成的待办。')).toHaveCount(0);
+ release();state.hold=null;
+ await expect(page.getByText('合成读取失败')).toBeVisible();
+ state.readFail=false;await page.getByRole('button',{name:'重新读取待办'}).click();
+ const sheet=page.getByRole('dialog',{name:'编辑待办'});
+ await expect(sheet.getByRole('textbox',{name:'待办标题'})).toHaveValue('本机练习');
+ await page.keyboard.press('Escape');await expect(sheet).toBeHidden();
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ const reads=state.reads.length;
+ await group(page,'待完成').getByRole('checkbox',{name:'完成 本机练习'}).press('Space');
+ await expect(page.getByText('改动已保存在本机，联网后可在同步中心提交。')).toBeVisible();
+ await expect(page.getByText('正在查看本机缓存。')).toBeVisible();
+ const done=group(page,'已完成');await done.getByRole('button',{name:/1 项.*展开/}).click();
+ await expect(done.getByRole('link',{name:'本地修改 · 待同步'})).toHaveAttribute('href','#/sync');
+ await expect(done.getByRole('checkbox',{name:'重新打开 本机练习'})).toBeDisabled();
+ expect(state.writes).toHaveLength(0);expect(state.reads).toHaveLength(reads);
+});
+
+test('star theme keeps the original single-list state control and native input',async({page})=>{
+ await fixture(page,[record('old','原版待办')],'stars');await hash(page);
+ await expect(page.getByRole('heading',{name:'原版待办'})).toBeVisible();
+ await expect(page.getByRole('combobox',{name:'状态'})).toHaveValue('OPEN');
+ await expect(page.locator('input[type=date]').first()).toHaveValue(date);
+ await expect(page.locator('.pc-todos')).toHaveCount(0);
+});
+
+test('ordinary web keeps the original controls and edit-on-arrival link',async({page})=>{
+ await page.route('**/api/**',request=>{
+  const path=new URL(request.request().url()).pathname;
+  const data:Record<string,unknown>={'/api/auth/config':{apiVersion:1,serverVersion:'0.1.26'},
+   '/api/auth/refresh':{accessToken:'synthetic-web-todo',user},'/api/auth/me':user,
+   '/api/todos':[record('web','网页合成待办',{note:'沿用原备注'})]};
+  return request.fulfill({json:data[path]??[]});
+ });
+ await page.goto('/todos?date='+date+'&focus=web');
+ const sheet=page.getByRole('dialog',{name:'编辑待办'});
+ await expect(sheet.getByLabel('待办标题')).toHaveValue('网页合成待办');
+ await expect(sheet.getByLabel('安排日期')).toHaveValue(date);
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('combobox',{name:'状态'})).toHaveValue('OPEN');
+ await expect(page.locator('.pc-todos')).toHaveCount(0);
+});
