@@ -23,7 +23,7 @@ async function fixture(page:Page,{theme='simple',mixedTrash=false}={}){
   trashItem('MILESTONE','typed-milestone','合成里程碑'),trashItem('TEMPLATE','typed-template','合成模板'),
   trashItem('TAG','typed-tag','合成标签'),
   trashItem('FUTURE_TYPE' as TrashItem['type'],'typed-future','用于验证窄窗能读清完整名称的未知类型合成名称'),
-  trashItem('MAINLINE','route-bin','不属于周期计划的路线'),
+  trashItem('MAINLINE','route-bin','不属于周期计划的路线'),trashItem('MAINLINE_ITEM','route-step-bin','合成路线步骤'),
  ];
  const ledgerReads:URLSearchParams[]=[],exports:URLSearchParams[]=[],mutations:Request[]=[],files:{fileName:string;body:string}[]=[];
  const holds=new Map<string,Promise<void>>();
@@ -230,6 +230,21 @@ test('star theme and the dedicated route records keep the original layout and sc
  await expect(page.getByText('暂存路线')).toBeVisible();
  await expect(page.getByText('暂存计划')).toHaveCount(0);
  expect(f.ledgerReads).toHaveLength(reads);
+});
+
+test('simple route records show distinct route and step pills and keep their actions',async({page},info)=>{
+ const f=await fixture(page,{mixedTrash:true});await f.open();
+ await page.evaluate(()=>{location.hash='/route-records';});
+ await expect(page.getByRole('heading',{name:'路线记录与恢复'})).toBeVisible();
+ const rows=page.locator('.trash-row'),pills=rows.locator('.plan-tag-pill');
+ await expect(pills).toHaveText(['目标路线','路线步骤']);
+ expect(new Set(await pills.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).getPropertyValue('--tag-accent').trim()))).size).toBe(2);
+ await expect(rows.getByRole('button',{name:'恢复'})).toHaveCount(2);
+ await expect(rows.getByRole('button',{name:'永久删除'})).toHaveCount(2);
+ await page.setViewportSize({width:385,height:680});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('route-recycle-types.png')});
+ expect(f.mutations).toHaveLength(0);
 });
 
 test('recycle bin displays distinct category pills and a neutral fallback',async({page},info)=>{
