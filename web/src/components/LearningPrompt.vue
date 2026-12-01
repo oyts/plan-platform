@@ -10,15 +10,15 @@ const route = useRoute(); const auth = useAuthStore();
 watch(() => auth.user?.id, id => { if (id) void bindLearning(); else resetLearning(); }, { immediate: true });
 const lesson = computed(() => lessons.find(item => item.id === lessonForPath(route.path)));
 const visible = computed(() => auth.user && learning.ready && lesson.value && !requiredClientUpdate() && !learning.progress[lesson.value.id].dismissed && !learning.progress[lesson.value.id].completed);
-const compactRoutePrompt=computed(()=>lesson.value?.id==='route'&&isSimplePlanDesktop());
+const compactPrompt=computed(()=>(lesson.value?.id==='route'||route.path==='/todos')&&isSimplePlanDesktop());
 </script>
 <template>
-  <aside v-if="visible && lesson" class="learning-prompt" :class="{'learning-prompt-route-compact':compactRoutePrompt}" aria-label="首次使用教学">
+  <aside v-if="visible && lesson" class="learning-prompt" :class="{'learning-prompt-route-compact':compactPrompt}" aria-label="首次使用教学">
     <div class="learning-copy">
       <strong>第一次使用{{ lesson.title }}？</strong>
-      <p v-if="compactRoutePrompt">{{lesson.steps.length}} 步练习，使用示例数据。</p>
+      <p v-if="compactPrompt">{{lesson.steps.length}} 步练习，使用示例数据。</p>
       <p v-else>用“{{ lesson.example }}”练习 {{ lesson.steps.length }} 步，不会改变真实数据。</p>
-      <small v-if="!compactRoutePrompt">随时从“使用教学”重新打开。</small>
+      <small v-if="!compactPrompt">随时从“使用教学”重新打开。</small>
     </div>
     <div class="learning-actions"><router-link class="btn primary" :to="`/learn/${lesson.id}`">开始教学</router-link><button type="button" class="btn" @click="dismissLesson(lesson.id)">稍后再看</button></div>
   </aside>

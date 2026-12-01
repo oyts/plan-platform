@@ -18,7 +18,7 @@ const rows = ref<Todo[]>([]); const loading = ref(false); const busy = ref(false
 const quickTitle = ref(''); const page = ref(0); const pageSize = 10;
 const desk = computed(isSimplePlanDesktop);
 const message = ref(''), readError = ref(''), readingCache = ref(false);
-const doneExpanded = ref(false), pcList = ref<HTMLElement>();
+const pcStatus = ref<'open' | 'done'>('open'), pcList = ref<HTMLElement>();
 const rangeOptions = [
   { value:'DAY', label:'当天' },
   { value:'RECENT', label:'截至此日的近 31 天' },
@@ -38,16 +38,17 @@ const visible = computed(() => filtered.value.slice(page.value * pageSize, (page
 const pcGroups = computed(() => {
   const needle = query.value.trim().toLowerCase();
   const matches = rows.value.filter(row => `${row.title} ${row.note}`.toLowerCase().includes(needle));
-  function group(id: keyof typeof groupPages, title: string, data: Todo[], expanded = true) {
+  function group(id: keyof typeof groupPages, title: string, data: Todo[]) {
     const pages = Math.max(1, Math.ceil(data.length / groupPageSize));
     const page = Math.min(groupPages[id], pages - 1);
-    return { id, title, count:data.length, pages, page, expanded, visible:data.slice(page * groupPageSize, (page + 1) * groupPageSize) };
+    return { id, title, count:data.length, pages, page, visible:data.slice(page * groupPageSize, (page + 1) * groupPageSize) };
   }
   return range.value === 'TRASH' ? [group('trash','待办回收站',matches)] : [
     group('open','待完成',matches.filter(row => !row.done)),
-    group('done','已完成',matches.filter(row => row.done),doneExpanded.value || Boolean(needle)),
+    group('done','已完成',matches.filter(row => row.done)),
   ];
 });
+const pcGroup = computed(() => pcGroups.value.find(group => group.id === pcStatus.value) ?? pcGroups.value[0]!);
 watch(pcGroups, groups => { for (const group of groups) groupPages[group.id] = group.page; });
 watch([query, date, range], () => { Object.assign(groupPages,{open:0,done:0,trash:0}); message.value=''; });
 watch([filter, query], () => { page.value = 0; });
@@ -107,7 +108,8 @@ async function toggle(row: Todo, event: Event) {
   if (!accepted) checkbox.checked = row.done;
   if (desk.value && (document.activeElement === document.body || document.activeElement === checkbox)) {
     await nextTick();
-    if (accepted || !checkbox.isConnected) pcList.value?.querySelector<HTMLElement>(`[data-group-focus="${accepted && done ? 'done' : 'open'}"]`)?.focus({ preventScroll:true });
+    if (accepted || !checkbox.isConnected) pcList.value?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll:true });
+    else if (document.activeElement === document.body) checkbox.focus({ preventScroll:true });
   }
 }
 async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待办回收站？`)) await update(row, { deleted: true }); }
@@ -144,18 +146,22 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
       </section>
       <template v-else>
         <p v-if="readingCache" class="pc-todo-scope" role="status">正在查看本机缓存。</p>
-        <section v-for="group in pcGroups" :key="group.id" class="pc-todo-group" :aria-labelledby="`todo-group-${group.id}`">
+        <section class="pc-todo-group" :aria-label="pcGroup.title">
           <header class="pc-todo-group-head">
-            <h2 v-if="group.id === 'done' && !query.trim()" :id="`todo-group-${group.id}`"><button class="pc-todo-fold" type="button" data-group-focus="done" :aria-expanded="group.expanded" aria-controls="pc-todo-done-rows" @click="doneExpanded=!doneExpanded">已完成 <span>{{group.count}} 项 · {{group.expanded ? '收起' : '展开'}}</span></button></h2>
-            <h2 v-else :id="`todo-group-${group.id}`" :data-group-focus="group.id" tabindex="-1">{{group.title}} <span>{{group.count}} 项</span></h2>
-            <nav v-if="group.expanded && group.pages > 1" :aria-label="`${group.title}分页`">
-              <button class="btn" type="button" :disabled="group.page === 0 || loading" @click="groupPages[group.id]=group.page-1">上一页</button>
-              <span role="status">{{group.page+1}} / {{group.pages}} 页</span>
-              <button class="btn" type="button" :disabled="group.page+1 >= group.pages || loading" @click="groupPages[group.id]=group.page+1">下一页</button>
+            <h2 v-if="range === 'TRASH'">待办回收站 <span>{{pcGroup.count}} 项</span></h2>
+            <div v-else class="pc-todo-status-switch" role="group" aria-label="待办分组">
+              <button v-for="status in pcGroups" :key="status.id" class="btn" type="button" :aria-pressed="pcGroup.id === status.id" aria-controls="pc-todo-result" @click="pcStatus=status.id === 'done' ? 'done' : 'open'">
+                {{status.title}} <span>{{status.count}} 项</span>
+              </button>
+            </div>
+            <nav v-if="pcGroup.pages > 1" :aria-label="`${pcGroup.title}分页`">
+              <button class="btn" type="button" :disabled="pcGroup.page === 0 || loading" @click="groupPages[pcGroup.id]=pcGroup.page-1">上一页</button>
+              <span role="status">{{pcGroup.page+1}} / {{pcGroup.pages}} 页</span>
+              <button class="btn" type="button" :disabled="pcGroup.page+1 >= pcGroup.pages || loading" @click="groupPages[pcGroup.id]=pcGroup.page+1">下一页</button>
             </nav>
           </header>
-          <div v-show="group.expanded" :id="`pc-todo-${group.id}-rows`">
-            <article v-for="row in group.visible" :key="row.id" class="pc-todo-item" :class="{'pc-todo-item--done':row.done,'pc-todo-item--deleted':row.deleted}">
+          <div id="pc-todo-result">
+            <article v-for="row in pcGroup.visible" :key="row.id" class="pc-todo-item" :class="{'pc-todo-item--done':row.done,'pc-todo-item--deleted':row.deleted}">
               <input v-if="!row.deleted" type="checkbox" :checked="row.done" :aria-label="`${row.done ? '重新打开' : '完成'} ${row.title}`" :disabled="busy || row.localOnly || !!row.localState" @change="toggle(row,$event)"/>
               <div class="pc-todo-copy">
                 <h3>{{row.title}}</h3><small>{{row.dueDate}}</small><LocalBadge :state="row.localState"/>
@@ -170,7 +176,7 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
                 <button v-else class="btn" type="button" :disabled="busy || !!row.localState" @click="update(row,{deleted:false})">恢复待办</button>
               </div>
             </article>
-            <p v-if="!group.count" class="pc-todo-empty">{{query.trim() ? '没有匹配的待办。' : group.id === 'trash' ? '此日期范围没有已删除的待办。' : group.id === 'done' ? '还没有已完成的待办。' : '没有待完成的待办。'}}</p>
+            <p v-if="!pcGroup.count" class="pc-todo-empty">{{query.trim() ? '没有匹配的待办。' : pcGroup.id === 'trash' ? '此日期范围没有已删除的待办。' : pcGroup.id === 'done' ? '还没有已完成的待办。' : '没有待完成的待办。'}}</p>
           </div>
         </section>
       </template>
@@ -202,18 +208,18 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
 </style>
 <style scoped>
 .pc-todo-head,.pc-todo-workspace,.pc-todo-group,.pc-todo-state{background:var(--paper);border:1px solid var(--line);border-radius:8px}
-.pc-todo-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 14px;padding:10px 13px;margin-bottom:10px}
+.pc-todo-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:7px 12px;padding:8px 12px;margin-bottom:8px}
 .pc-todo-head h1{margin:0;font-size:1.26rem}
 .pc-todo-head p{margin:3px 0;color:var(--muted);font-size:.86rem}
 .pc-todo-head nav,.pc-todo-actions,.pc-todo-group-head nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .pc-todos .btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:34px;padding:5px 9px;text-align:center}
-.pc-todo-workspace{padding:11px 13px}
-.pc-todo-quick,.pc-todo-controls{display:grid;gap:7px 10px;align-items:end}
-.pc-todo-quick{grid-template-columns:minmax(0,1fr) auto auto;padding-bottom:10px;margin-bottom:9px;border-bottom:1px solid var(--line)}
+.pc-todo-workspace{padding:9px 12px}
+.pc-todo-quick,.pc-todo-controls{display:grid;gap:5px 8px;align-items:end}
+.pc-todo-quick{grid-template-columns:minmax(0,1fr) auto auto;padding-bottom:7px;margin-bottom:7px;border-bottom:1px solid var(--line)}
 .pc-todo-controls{grid-template-columns:minmax(8rem,.75fr) minmax(9rem,.85fr) minmax(0,1.4fr)}
-.pc-todo-workspace label{display:grid;gap:5px;min-width:0;font-size:.83rem}
-.pc-todo-workspace input{min-width:0;width:100%;padding:6px 9px;min-height:36px}
-.pc-todo-workspace .btn{min-height:44px;white-space:nowrap}
+.pc-todo-workspace label{display:grid;gap:4px;min-width:0;font-size:.83rem}
+.pc-todo-workspace input,.pc-todo-workspace :deep(.calendar-trigger),.pc-todo-workspace :deep(.select-trigger){min-width:0;width:100%;height:36px;min-height:36px;padding:5px 8px}
+.pc-todo-workspace .btn{min-height:36px;white-space:nowrap}
 .pc-todo-scope{font-size:.78rem;color:var(--muted);margin:7px 0 0;font-variant-numeric:tabular-nums}
 .pc-todo-lists{display:grid;gap:9px;margin-top:10px}
 .pc-todo-update{margin:0;color:var(--blue);font-size:.85rem}
@@ -221,10 +227,12 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
 .pc-todo-state,.pc-todo-empty{margin:0;padding:10px 13px}
 .pc-todo-empty{color:var(--muted);font-size:.86rem}
 .pc-todo-group-head{display:flex;justify-content:space-between;align-items:center;gap:5px 10px;flex-wrap:wrap;padding:7px 12px;border-bottom:1px solid var(--line)}
-.pc-todo-group-head h2,.pc-todo-group-head h2 button{font-size:1rem;margin:0}
+.pc-todo-group-head h2{font-size:1rem;margin:0}
 .pc-todo-group-head span{font-size:.8rem;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
-.pc-todo-fold{display:inline-flex;align-items:center;gap:7px;background:transparent;border:0;color:var(--ink);font-weight:700;min-height:30px;padding:2px 0;cursor:pointer}
-.pc-todo-fold:hover{color:var(--blue)}
+.pc-todo-status-switch{display:flex;gap:5px;max-width:100%}
+.pc-todo-status-switch .btn{gap:5px;white-space:nowrap}
+.pc-todo-status-switch [aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft);color:var(--blue)}
+.pc-todo-status-switch [aria-pressed=true] span{color:inherit}
 .pc-todo-item{display:grid;grid-template-columns:1.4rem minmax(0,1fr) auto;align-items:start;gap:5px 9px;padding:8px 12px}
 .pc-todo-item+.pc-todo-item{border-top:1px solid var(--line)}
 .pc-todo-item--deleted{grid-template-columns:minmax(0,1fr) auto}
@@ -249,6 +257,8 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
 @media(max-width:420px){
   .pc-todo-quick{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pc-todo-quick label{grid-column:1/-1}
+}
+@media(max-width:330px){
   .pc-todo-controls{grid-template-columns:minmax(0,1fr)}
 }
 </style>

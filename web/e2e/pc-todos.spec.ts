@@ -5,6 +5,7 @@ const date='2026-12-01', from='2026-11-01';
 const record=(id:string,title:string,options:Partial<Todo>={}):Todo=>({id,title,note:'',dueDate:date,done:false,deleted:false,version:1,updatedAt:date+'T07:00:00Z',...options});
 const url='https://todos.example.test', user={id:'01900000-0000-4000-8000-000000000011',role:'USER',email:'todos@example.test',displayName:'待办合成验收'};
 const group=(page:Page,title:string)=>page.getByRole('region',{name:new RegExp('^'+title)});
+const statusSwitch=(page:Page,title:string)=>page.getByRole('group',{name:'待办分组'}).getByRole('button',{name:new RegExp('^'+title)});
 const hash=(page:Page,query='')=>page.evaluate(path=>{location.hash=path;},'/todos?date='+date+query);
 async function fixture(page:Page, data:Todo[], theme='simple') {
  const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null};
@@ -55,6 +56,10 @@ test('PC quick capture and the detailed sheet preserve exact dates, notes and ca
  const f=await fixture(page,[record('read','阅读资料')]);
  await hash(page);
  const quick=page.getByRole('textbox',{name:'快速记录'});
+ const prompt=page.getByRole('complementary',{name:'首次使用教学'});
+ await expect(prompt.getByText('4 步练习，使用示例数据。')).toBeVisible();
+ await expect(prompt).toHaveCSS('padding-top','6px');
+ await expect(page.getByRole('button',{name:'记一件事'})).toHaveClass(/primary/);
  await quick.fill('合成速记'); await quick.press('Enter');
  await expect(group(page,'待完成').getByRole('heading',{name:'合成速记'})).toBeVisible();
  await expect(quick).toHaveValue('');
@@ -85,54 +90,72 @@ test('PC completion and reopening use the correct versions, clear grouping and h
  const f=await fixture(page,[record('one','合成练习',{version:7})]);await hash(page);
  const open=group(page,'待完成'),done=group(page,'已完成');
  const complete=open.getByRole('checkbox',{name:'完成 合成练习'});
- const fold=done.getByRole('button',{name:/已完成/});
- await expect(fold).toHaveAttribute('aria-expanded','false');
+ const doneSwitch=statusSwitch(page,'已完成'),openSwitch=statusSwitch(page,'待完成');
+ await expect(openSwitch).toHaveAttribute('aria-pressed','true');
+ await expect(doneSwitch).toHaveAttribute('aria-pressed','false');
  f.conflict=true;await complete.press('Space');
  await expect(page.getByRole('alert')).toContainText('版本已变化');
  await expect(complete).not.toBeChecked();
- await expect(fold).toContainText('0 项');
+ await expect(doneSwitch).toContainText('0 项');
  f.conflict=false;await complete.press('Space');
  await expect(page.getByText('已完成待办。')).toBeVisible();
  await expect(open.getByRole('heading',{name:'合成练习'})).toHaveCount(0);
- await expect(fold).toContainText('1 项');await expect(fold).toBeFocused();
- await fold.press('Enter');
+ await expect(doneSwitch).toContainText('1 项');await expect(openSwitch).toBeFocused();
+ await doneSwitch.press('Enter');
  await done.getByRole('checkbox',{name:'重新打开 合成练习'}).press('Space');
  await expect(page.getByText('已重新打开待办。')).toBeVisible();
+ await expect(doneSwitch).toBeFocused();
+ await expect(openSwitch).toContainText('1 项');
+ await openSwitch.press('Enter');
  await expect(complete).not.toBeChecked();
  expect(f.writes.map(entry=>[entry.body.version,entry.body.done])).toEqual([[7,true],[7,true],[8,false]]);
 });
 
-test('PC independent pagination, folded search, recent range, and trash keep their actions in a narrow window',async({page},info)=>{
+test('PC independent pagination, grouped search, recent range, and trash keep their actions in a narrow window',async({page},info)=>{
  const data=[...Array.from({length:8},(_,i)=>record('open'+i,'待办 '+i)),
   ...Array.from({length:8},(_,i)=>record('done'+i,'完成 '+i,{done:true,note:i===7?'唯一笔记':''})),
   record('earlier','更早的待办',{dueDate:'2026-11-06'}),record('trash','回收项',{deleted:true})];
  const f=await fixture(page,data);await hash(page);
  const open=group(page,'待完成'),done=group(page,'已完成');
  await expect(open.locator('article')).toHaveCount(6);
- await expect(done.getByRole('button',{name:/8 项.*展开/})).toBeVisible();
+ const openSwitch=statusSwitch(page,'待完成'),doneSwitch=statusSwitch(page,'已完成');
+ await expect(doneSwitch).toContainText('8 项');
  await expect(done.getByRole('heading',{name:'完成 0'})).toHaveCount(0);
  await open.getByRole('button',{name:'下一页'}).press('Enter');
  await expect(open.locator('article')).toHaveCount(2);
- await done.getByRole('button',{name:/8 项.*展开/}).click();
+ await doneSwitch.press('Enter');
  await expect(done.locator('article')).toHaveCount(6);
  await done.getByRole('button',{name:'下一页'}).click();
  await expect(done.getByRole('heading',{name:'完成 7'})).toBeVisible();
+ await openSwitch.press('Enter');
+ await expect(open.getByRole('navigation')).toContainText('2 / 2 页');
+ await doneSwitch.press('Enter');
+ await expect(done.getByRole('navigation')).toContainText('2 / 2 页');
  const search=page.getByRole('searchbox',{name:'搜索'});
  await search.fill('唯一笔记');
+ await expect(doneSwitch).toContainText('1 项');
+ await expect(openSwitch).toContainText('0 项');
  await expect(done.getByRole('heading',{name:'完成 7'})).toBeVisible();
  await expect(done.getByRole('navigation')).toHaveCount(0);
- await search.clear();await expect(open.locator('article')).toHaveCount(6);
+ await openSwitch.press('Enter');await expect(open.getByText('没有匹配的待办。')).toBeVisible();
+ await doneSwitch.press('Enter');await expect(done.getByRole('heading',{name:'完成 7'})).toBeVisible();
+ await search.clear();await openSwitch.press('Enter');await expect(open.locator('article')).toHaveCount(6);
  await selectRange(page,'截至此日的近 31 天');
  await expect.poll(()=>f.reads.at(-1)).toEqual({from,to:date,deleted:'false'});
  await selectRange(page,'近 31 天回收站');
  const trash=group(page,'待办回收站');
  await expect(trash.getByRole('heading',{name:'回收项'})).toBeVisible();
+ await expect(page.getByRole('group',{name:'待办分组'})).toHaveCount(0);
  await expect(page.getByRole('textbox',{name:'快速记录'})).toHaveCount(0);
  await trash.getByRole('button',{name:'恢复待办'}).click();
  await expect(trash.getByText('此日期范围没有已删除的待办。')).toBeVisible();
  expect(f.writes.at(-1)?.body).toMatchObject({deleted:false,version:1});
  await selectRange(page,'当天');await page.setViewportSize({width:390,height:720});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await expect(openSwitch).toBeInViewport({ratio:1});
+ await expect(doneSwitch).toBeInViewport({ratio:1});
+ const bounds=await page.getByRole('group',{name:'待办分组'}).getByRole('button').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+ expect(bounds[0].top).toBeCloseTo(bounds[1].top);
  await page.screenshot({path:info.outputPath('todos-narrow.png')});
 });
 
@@ -154,7 +177,7 @@ test('PC separates loading, recovery, deep-link editing and the real offline que
  await group(page,'待完成').getByRole('checkbox',{name:'完成 本机练习'}).press('Space');
  await expect(page.getByText('改动已保存在本机，联网后可在同步中心提交。')).toBeVisible();
  await expect(page.getByText('正在查看本机缓存。')).toBeVisible();
- const done=group(page,'已完成');await done.getByRole('button',{name:/1 项.*展开/}).click();
+ const done=group(page,'已完成');await statusSwitch(page,'已完成').click();
  await expect(done.getByRole('link',{name:'本地修改 · 待同步'})).toHaveAttribute('href','#/sync');
  await expect(done.getByRole('checkbox',{name:'重新打开 本机练习'})).toBeDisabled();
  expect(state.writes).toHaveLength(0);expect(state.reads).toHaveLength(reads);
@@ -166,6 +189,7 @@ test('star theme keeps the original single-list state control and native input',
  await expect(page.getByRole('combobox',{name:'状态'})).toHaveValue('OPEN');
  await expect(page.locator('input[type=date]').first()).toHaveValue(date);
  await expect(page.locator('.pc-todos')).toHaveCount(0);
+ await expect(page.getByRole('complementary',{name:'首次使用教学'})).not.toHaveClass(/learning-prompt-route-compact/);
 });
 
 test('ordinary web keeps the original controls and edit-on-arrival link',async({page})=>{
