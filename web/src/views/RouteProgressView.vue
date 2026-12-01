@@ -10,6 +10,15 @@ const loading = ref(true), readingCache = ref(false), page = ref(1), pageSize = 
 const pageCount = computed(() => Math.max(1, Math.ceil(lines.value.length / pageSize)));
 const rows = computed(() => lines.value.slice((page.value - 1) * pageSize, page.value * pageSize)
   .map(line => ({ line, seconds: routeSummary([line]).seconds })));
+function progressPercent(completed: number, total: number) {
+  if (!total) return '';
+  return `${completed >= total ? 100 : Math.min(99, Math.round(completed / total * 100))}%`;
+}
+function compactDuration(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  return hours ? (rest ? `${hours} 小时 ${rest} 分` : `${hours} 小时`) : `${minutes} 分`;
+}
 let reading = false;
 async function load() {
   if (reading) return;
@@ -44,8 +53,15 @@ onMounted(load);
       <template v-else>
         <dl class="pc-progress-summary" aria-label="进展概览">
           <div><dt>目标路线</dt><dd>{{ summary.routes }}</dd></div>
-          <div><dt>完成步骤</dt><dd>{{ summary.completed }} / {{ summary.total }}</dd></div>
-          <div><dt>已记录投入</dt><dd>{{ routeDuration(summary.seconds) }}</dd></div>
+          <div>
+            <dt>完成步骤</dt>
+            <dd class="pc-progress-steps">
+              <span class="pc-progress-count"><span>{{ summary.completed }} / {{ summary.total }}</span><strong v-if="summary.total">{{ progressPercent(summary.completed, summary.total) }}</strong></span>
+              <progress v-if="summary.total" :value="summary.completed" :max="summary.total" aria-label="总体完成进度"/>
+              <small v-else>尚未添加步骤</small>
+            </dd>
+          </div>
+          <div><dt>已记录投入</dt><dd>{{ compactDuration(summary.seconds) }}</dd></div>
         </dl>
         <section class="pc-progress-list" aria-labelledby="route-progress-list">
           <header class="pc-progress-list-head">
@@ -60,11 +76,11 @@ onMounted(load);
           <article v-for="{line, seconds} in rows" :key="line.id" class="pc-progress-row">
             <h3 :title="line.name"><i :style="{background:line.color}" aria-hidden="true"/><span>{{ line.name }}</span></h3>
             <div class="pc-progress-steps">
-              <span v-if="line.total">{{ line.completed }} / {{ line.total }} 步骤</span>
+              <span v-if="line.total" class="pc-progress-count"><span>{{ line.completed }} / {{ line.total }} 步骤</span><strong>{{ progressPercent(line.completed, line.total) }}</strong></span>
               <span v-else>尚未添加步骤</span>
               <progress v-if="line.total" :value="line.completed" :max="line.total" :aria-label="`${line.name}完成进度`"/>
             </div>
-            <span class="pc-progress-time"><span class="pc-progress-time-label">投入 </span>{{ routeDuration(seconds) }}</span>
+            <span class="pc-progress-time"><span class="pc-progress-time-label">投入 </span>{{ compactDuration(seconds) }}</span>
             <router-link class="btn" :aria-label="`查看路线：${line.name}`" :to="{path:'/mainlines',query:{line:line.id}}">查看路线</router-link>
           </article>
         </section>
@@ -81,13 +97,13 @@ onMounted(load);
   </template>
 </div></template>
 <style scoped>
-.pc-route-progress { gap: 10px; }
 .pc-route-progress .page-head { margin: 0; padding: 10px 12px; }
 .pc-route-progress .page-head h1 { font-size: 1.27rem; }
 .pc-route-progress .page-head p, .pc-route-progress > .helper-text { margin: 4px 0 0; }
 .pc-progress-message, .pc-progress-summary, .pc-progress-list { margin: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
 .pc-progress-message { display: grid; justify-items: start; gap: 8px; padding: 14px; }
 .pc-progress-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pc-progress-summary + .pc-progress-list { margin-block-start: 12px; }
 .pc-progress-summary > div { padding: 10px 14px; min-width: 0; }
 .pc-progress-summary > div + div { border-inline-start: 1px solid var(--line); }
 .pc-progress-summary dt { color: var(--muted); font-size: .82rem; }
@@ -102,15 +118,18 @@ onMounted(load);
 .pc-progress-row h3 span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .pc-progress-row i { flex: 0 0 4px; height: 12px; border-radius: 2px; }
 .pc-progress-steps { display: grid; gap: 4px; color: var(--ink); font-size: .85rem; }
-.pc-progress-steps progress { appearance: none; border: 0; width: 100%; height: 7px; border-radius: 8px; background: var(--canvas); }
-.pc-progress-steps progress::-webkit-progress-bar { background: var(--canvas); border-radius: inherit; }
+.pc-progress-count { display: flex; align-items: baseline; justify-content: space-between; gap: 2px 6px; flex-wrap: wrap; }
+.pc-progress-count strong { color: var(--blue); font-size: .82rem; white-space: nowrap; }
+.pc-progress-steps small { color: var(--muted); font-size: .78rem; font-weight: normal; }
+.pc-progress-steps progress { appearance: none; border: 0; width: 100%; height: 11px; border-radius: 8px; background: var(--blue-soft); }
+.pc-progress-steps progress::-webkit-progress-bar { background: var(--blue-soft); border-radius: inherit; }
 .pc-progress-steps progress::-webkit-progress-value { background: var(--blue); border-radius: inherit; }
 .pc-progress-steps progress::-moz-progress-bar { background: var(--blue); border-radius: inherit; }
 .pc-progress-time { font-size: .85rem; white-space: nowrap; }
 .pc-progress-time-label { display: none; }
 @media (max-width: 800px) {
   .pc-progress-column-head { display: none; }
-  .pc-progress-row { grid-template-columns: minmax(0, 1fr) auto; gap: 7px 12px; }
+  .pc-progress-row { grid-template-columns: minmax(0, 1fr) minmax(6rem, auto); gap: 7px 12px; }
   .pc-progress-time-label { display: inline; }
 }
 @media (max-width: 430px) {

@@ -375,13 +375,23 @@ test('PC route progress aligns recorded time and steps, with usable pagination a
  const state=await open(page,{data:[fixtures[0],fixtures[1],fixtures[3],fixtures[4],negative,extra]});
  await go(page,'/route-progress');
  const summary=page.locator('.pc-progress-summary'), rows=page.locator('.pc-progress-row');
- await expect(summary.locator('dd')).toHaveText(['6','2 / 9','1 小时 15 分']);
+ await expect(summary.locator('dd').nth(0)).toHaveText('6');
+ await expect(summary.locator('dd').nth(1)).toContainText('2 / 9');
+ await expect(summary.getByText('22%',{exact:true})).toBeVisible();
+ await expect(summary.locator('dd').nth(2)).toHaveText('1 小时 15 分');
+ await expect(page.getByRole('complementary',{name:'首次使用教学'})).toHaveClass(/learning-prompt-route-compact/);
+ const [summaryBox,listBox]=await page.locator('.pc-progress-summary,.pc-progress-list').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+ expect(listBox.top-summaryBox.bottom).toBeGreaterThanOrEqual(12);
  await expect(rows).toHaveCount(5);
  await expect(rows.filter({hasText:'尚未拆分的路线'})).toContainText('尚未添加步骤');
- await expect(rows.filter({hasText:'累计边界'})).toContainText('0 小时 0 分');
+ await expect(rows.filter({hasText:'累计边界'})).toContainText('0 分');
+ await expect(rows.filter({hasText:'已完成的路线'})).toContainText('100%');
+ await expect(rows.filter({hasText:'正在推进的路线'})).toContainText('33%');
+ await expect(rows.filter({hasText:'正在推进的路线'})).toContainText('6 分');
  const bar=rows.filter({hasText:'正在推进的路线'}).getByRole('progressbar');
  await expect(bar).toHaveAttribute('value','1');
  await expect(bar).toHaveAttribute('max','3');
+ await expect(bar).toHaveCSS('height','11px');
  const nav=page.getByRole('navigation',{name:'各路线进度分页'});
  const prev=nav.getByRole('button',{name:'上一页'}),next=nav.getByRole('button',{name:'下一页'});
  await expect(prev).toBeDisabled();
@@ -435,10 +445,24 @@ test('PC route progress distinguishes reading, failure, empty and real cached da
  expect(cached.reads).toBe(1);
 });
 
+test('PC route progress preserves near-complete and zero-step boundaries, and shortens exact hours',async({page,context})=>{
+ const almost=line('almost','只差一步',Array.from({length:200},(_,i)=>({...item('s'+i,'练习 '+i,i===199?'PENDING':'COMPLETED'),accumulatedSeconds:i===0?3600:0})));
+ await open(page,{data:[almost]});await go(page,'/route-progress');
+ await expect(page.getByText('99%',{exact:true})).toHaveCount(2);
+ await expect(page.locator('.pc-progress-summary dd').last()).toHaveText('1 小时');
+ await expect(page.locator('.pc-progress-time')).toHaveText('1 小时',{useInnerText:true});
+ const empty=await context.newPage();
+ await open(empty,{data:[fixtures[4]]});await go(empty,'/route-progress');
+ await expect(empty.locator('.pc-progress-summary')).toContainText('0 / 0');
+ await expect(empty.getByText('尚未添加步骤',{exact:true})).toHaveCount(2);
+ await expect(empty.getByRole('progressbar')).toHaveCount(0);
+});
+
 test('stars retains original route progress cards and totals',async({page})=>{
  await open(page,{theme:'stars'});await go(page,'/route-progress');
  await expect(page.locator('.route-card')).toHaveCount(fixtures.length);
  await expect(page.locator('.pc-route-progress')).toHaveCount(0);
+ await expect(page.getByRole('complementary',{name:'首次使用教学'})).not.toHaveClass(/learning-prompt-route-compact/);
  await expect(page.getByText('只统计目标路线，不包含周期计划任务，也不计算每日达标率。')).toBeVisible();
  await expect(page.locator('.route-card').first().getByRole('link')).toHaveAttribute('href','#/mainlines?line=pending');
 });
