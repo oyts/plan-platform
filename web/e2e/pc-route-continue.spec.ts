@@ -1,5 +1,6 @@
 import {expect,test,type Page} from '@playwright/test';
 import type {Mainline,MainlineItem} from '../src/types';
+import {defaultTagPalette,tagPaletteKey} from '../src/tagPalette';
 const long='长说明内容'.repeat(80);
 function item(id:string,title:string,status='PENDING',unlocked=true,sortOrder=1):MainlineItem{
  return {id,title,description:'',acceptance:[],plannedMinutes:20,sortOrder,status,unlocked,accumulatedSeconds:120,note:'',startedAt:null,completedAt:null,version:1};
@@ -18,14 +19,17 @@ const fixtures=[
  line('partial','部分完成的路线',[item('done32','上一项练习','COMPLETED',true,32),{...item('partial33','第 1 次小练习','PARTIAL',true,33),accumulatedSeconds:300}]),
 ];
 async function open(page:Page,{data=fixtures,theme='simple'}:{data?:Mainline[];theme?:string}={}){
- const state={data,reads:0,mutations:0,fail:false,hold:null as Promise<void>|null};
+ const state={data,reads:0,mutations:0,fail:false,hold:null as Promise<void>|null,writes:[] as {path:string;body:unknown}[]};
  const url='https://route.example.test',user={id:'01000000-0000-4000-8000-000000000001',role:'USER',email:'route@example.test',displayName:'路线合成验收'};
  const response=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
- await page.exposeBinding('routeBridge',async(_,command:string,args:{request?:{path:string;method:string}})=>{
+ await page.exposeBinding('routeBridge',async(_,command:string,args:{request?:{path:string;method:string;body?:string}})=>{
    if(command==='desktop_info')return {serverUrl:url,version:'0.1.30',updatesEnabled:false};
    if(command==='reminder_status')return {enabled:false};
    if(command!=='desktop_request')return null;
    const {path,method}=args.request!;
+   if(path.startsWith('/api/mainlines/')&&method==='PUT'){
+     state.writes.push({path,body:JSON.parse(args.request!.body??'{}')});return response({});
+   }
    switch(path){
     case '/api/auth/config':return response({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false});
     case '/api/auth/refresh':return response({accessToken:'synthetic-route-session',user});
@@ -47,6 +51,8 @@ async function open(page:Page,{data=fixtures,theme='simple'}:{data?:Mainline[];t
  },{id:user.id,url,theme});
  await page.goto('/#/help');
  await expect(page.getByRole('link',{name:'反馈与诊断',exact:true})).toBeVisible();
+ const palette=defaultTagPalette();palette[0]={color:'#123456',edited:true,used:1};
+ await page.evaluate(({key,palette})=>localStorage.setItem(key,JSON.stringify(palette)),{key:tagPaletteKey(url,user.id),palette});
  return state;
 }
 async function go(page:Page,path='/routes'){await page.evaluate(target=>{location.hash=target;},path);}
@@ -203,5 +209,69 @@ test('PC route management distinguishes loading, failure and empty; stars keeps 
  const stars=await context.newPage();await open(stars,{theme:'stars'});await go(stars,'/mainlines?line=running');
  await expect(stars.getByRole('heading',{name:'正在推进的路线'})).toBeVisible();
  await expect(stars.locator('.pc-route-manage')).toHaveCount(0);
+ await expect(stars.getByRole('complementary',{name:'首次使用教学'})).not.toHaveClass(/route-compact/);
+ await stars.getByRole('button',{name:'添加步骤',exact:true}).click();
+ await expect(stars.getByLabel('验收项（每行一项）')).toBeVisible();
  await stars.close();
+});
+
+test('PC route management prioritizes a running stage, resets on search and route changes, and keeps editor contracts',async({page},info)=>{
+ const stage=(id:string,name:string,sortOrder:number)=>({id,name,description:'',version:0,sortOrder});
+ const stages=[stage('first','准备阶段',0),stage('second','推进阶段',1)];
+ const data=[
+   line('focus','带进行中步骤的路线',[{...item('prep','准备材料'),stageId:'first'},{...item('record','当前步骤','RUNNING'),stageId:'second',acceptance:['原验收项'],version:7} ],{stages}),
+   line('fallback','没有进行中步骤的路线',[{...item('backup','可继续的常规步骤'),stageId:'first'}],{stages}),
+ ];
+ const state=await open(page,{data});await go(page,'/mainlines?line=focus');
+ const prompt=page.getByRole('complementary',{name:'首次使用教学'});
+ await expect(prompt.getByText('4 步练习，使用示例数据。')).toBeVisible();
+ await expect(page.getByRole('progressbar',{name:'路线步骤完成进度'})).toHaveCSS('height','10px');
+ const first=page.getByRole('region',{name:'准备阶段'}),second=page.getByRole('region',{name:'推进阶段'});
+ await expect(first.getByRole('button',{name:/准备阶段.*展开/})).toHaveAttribute('aria-expanded','false');
+ await expect(second.getByRole('heading',{name:'当前步骤'})).toBeVisible();
+ const step=second.locator('article');
+ const boxes=await step.locator('.btn.primary,.pc-step-recycle').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+ expect(boxes[1].top).toBeGreaterThan(boxes[0].bottom);
+ await page.getByRole('button',{name:'折叠全部',exact:true}).click();
+ await expect(second.getByRole('heading',{name:'当前步骤'})).toHaveCount(0);
+ await page.getByLabel('搜索步骤').fill('准备材料');
+ await expect(first.getByRole('heading',{name:'准备材料'})).toBeVisible();
+ await page.getByLabel('搜索步骤').fill('');
+ await expect(second.getByRole('heading',{name:'当前步骤'})).toBeVisible();
+ const list=page.getByRole('complementary',{name:'路线列表'});
+ await list.getByRole('button',{name:/没有进行中步骤的路线/}).click();
+ await expect(first.getByRole('heading',{name:'可继续的常规步骤'})).toBeVisible();
+ await list.getByRole('button',{name:/带进行中步骤的路线/}).click();
+ await expect(second.getByRole('heading',{name:'当前步骤'})).toBeVisible();
+ await second.getByRole('button',{name:'编辑步骤',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'编辑步骤'});
+ await expect(editor.getByLabel('验收项 1',{exact:true})).toHaveValue('原验收项');
+ await editor.getByRole('button',{name:'添加验收项'}).click();
+ await editor.getByLabel('验收项 2',{exact:true}).fill(' 合成验收项 ');
+ const prerequisite=editor.getByRole('combobox',{name:'前置条件'});
+ await prerequisite.press('Enter');await editor.getByRole('option',{name:'指定前置步骤'}).click();
+ await editor.getByRole('checkbox',{name:'准备材料'}).check();
+ await editor.getByRole('button',{name:'保存步骤'}).click();
+ await expect(editor).toBeHidden();
+ expect(state.writes[0]).toMatchObject({path:'/api/mainlines/items/record',body:{acceptance:['原验收项','合成验收项'],version:7,routing:{stageId:'second',dependencyMode:'EXPLICIT',prerequisiteIds:['prep']}}});
+ await page.getByRole('button',{name:'路线设置',exact:true}).click();
+ const settings=page.getByRole('dialog',{name:'路线设置'});
+ await expect(settings.getByRole('group',{name:'五个常用颜色'}).getByRole('button',{name:'使用 #123456'})).toBeVisible();
+ await settings.getByLabel('HEX',{exact:true}).fill('xyz');
+ await expect(settings.getByRole('button',{name:'保存路线设置'})).toBeDisabled();
+ await settings.getByLabel('HEX',{exact:true}).fill('#AABBCC');
+ await settings.getByRole('button',{name:'保存路线设置'}).click();
+ await expect(settings).toBeHidden();
+ expect(state.writes[1]).toMatchObject({path:'/api/mainlines/focus',body:{color:'#AABBCC',version:1}});
+ await list.locator('summary',{hasText:'新建目标路线'}).click();
+ await expect(list.getByRole('group',{name:'五个常用颜色'}).getByRole('button',{name:'使用 #AABBCC'})).toBeVisible();
+ await page.setViewportSize({width:430,height:690});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('route-manage-followup-narrow.png')});
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await expect(page.getByRole('button',{name:'添加步骤',exact:true})).toBeDisabled();
+ await second.getByRole('button',{name:'编辑步骤',exact:true}).click();
+ await expect(editor.getByRole('combobox',{name:'前置条件'})).toBeDisabled();
+ await expect(editor.getByLabel('步骤说明')).toBeEnabled();
+ expect(state.writes).toHaveLength(2);
 });

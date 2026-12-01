@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue';
 import { normalizeHex, hexToRgb, rgbToHex } from '@/colors';
-const p=defineProps<{slots:readonly {color:string}[];disabled?:boolean}>();
+const p=withDefaults(defineProps<{slots:readonly {color:string}[];disabled?:boolean;label?:string}>(),{label:'标签颜色'});
 const color=defineModel<string>({required:true});
 const emit=defineEmits<{validity:[valid:boolean]}>();
 const uid=useId(),hex=ref(''),rgb=ref<(string|number)[]>([]),mode=ref<'HEX'|'RGB'>('HEX');
@@ -15,8 +15,8 @@ function setRgb(index:number,value:string){mode.value='RGB';rgb.value[index]=val
 </script>
 <template>
   <fieldset class="tag-colors" :disabled="p.disabled" :aria-describedby="!valid?`${uid}-error`:undefined">
-    <legend>标签颜色</legend>
-    <div class="tag-color-top"><label>自定义<input type="color" :value="normalizeHex(color)??'#002FA7'" aria-label="自定义标签颜色" @input="apply(($event.target as HTMLInputElement).value.toUpperCase())"/></label><label>HEX<input :value="hex" maxlength="7" :aria-invalid="!valid&&mode==='HEX'" placeholder="#002FA7" @input="setHex(($event.target as HTMLInputElement).value)"/></label></div>
+    <legend>{{p.label}}</legend>
+    <div class="tag-color-top"><label>自定义<input type="color" :value="normalizeHex(color)??'#002FA7'" :aria-label="`自定义${p.label}`" @input="apply(($event.target as HTMLInputElement).value.toUpperCase())"/></label><label>HEX<input :value="hex" maxlength="7" :aria-invalid="!valid&&mode==='HEX'" placeholder="#002FA7" @input="setHex(($event.target as HTMLInputElement).value)"/></label></div>
     <div class="tag-rgb"><label v-for="(channel,index) in ['R','G','B']" :key="channel">{{ channel }}<input :value="rgb[index]" inputmode="numeric" maxlength="3" :aria-invalid="!valid&&mode==='RGB'" @input="setRgb(index,($event.target as HTMLInputElement).value)"/></label></div>
     <div class="tag-swatches" role="group" :aria-labelledby="`${uid}-basic`">
       <strong :id="`${uid}-basic`">基础颜色</strong>

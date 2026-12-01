@@ -10,7 +10,7 @@ const route = useRoute(); const auth = useAuthStore();
 watch(() => auth.user?.id, id => { if (id) void bindLearning(); else resetLearning(); }, { immediate: true });
 const lesson = computed(() => lessons.find(item => item.id === lessonForPath(route.path)));
 const visible = computed(() => auth.user && learning.ready && lesson.value && !requiredClientUpdate() && !learning.progress[lesson.value.id].dismissed && !learning.progress[lesson.value.id].completed);
-const compactRoutePrompt=computed(()=>route.path==='/routes'&&isSimplePlanDesktop());
+const compactRoutePrompt=computed(()=>['/routes','/mainlines'].includes(route.path)&&isSimplePlanDesktop());
 </script>
 <template>
   <aside v-if="visible && lesson" class="learning-prompt" :class="{'learning-prompt-route-compact':compactRoutePrompt}" aria-label="首次使用教学">
