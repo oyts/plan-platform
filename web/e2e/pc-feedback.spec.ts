@@ -190,7 +190,7 @@ test('stars and admin retain the legacy presentation and access conditions',asyn
  await expect(page.getByText('一起改进计划舱')).toBeVisible();
  await expect(page.getByRole('link',{name:'前往管理中心处理反馈'})).toHaveCount(0);
  await expect.poll(()=>old.pageSizes[0]).toBe(10);
- const admin=await page.context().newPage();await open(admin,{admin:true,id:'10000000-0000-4000-8000-000000000003',path:'/admin/feedback',history:true});
+ const admin=await page.context().newPage();await open(admin,{theme:'stars',admin:true,id:'10000000-0000-4000-8000-000000000003',path:'/admin/feedback',history:true});
  await expect(admin.locator('.pc-feedback-page')).toHaveCount(0);
  await expect(admin.getByRole('heading',{name:'管理员处理'})).toBeVisible();
  await expect(admin.getByLabel('问题摘要')).toBeHidden();
