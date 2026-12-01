@@ -20,8 +20,10 @@ public class AdminCenterFixture {
     };}
     public static void main(String[] args)throws Exception{
         if(args.length!=1)throw new IllegalArgumentException("An isolated directory required");Path out=Path.of(args[0]).toRealPath(),allowed=Path.of("acceptance-results/admin-center").toRealPath();if(!out.startsWith(allowed)||out.equals(allowed))throw new IllegalArgumentException("Expected isolated test directory");System.setProperty("plan.admin.fixture.directory",out.toString());
+        String port=System.getProperty("plan.admin.fixture.port","43180");
+        if(!Set.of("43180","43297").contains(port))throw new IllegalArgumentException("Expected an isolated admin fixture port");
         new SpringApplicationBuilder(PlanPlatformApplication.class,AdminCenterFixture.class).run(
-            "--server.address=127.0.0.1","--server.port=43180","--spring.profiles.active=acceptance",
+            "--server.address=127.0.0.1","--server.port="+port,"--spring.profiles.active=acceptance",
             "--spring.datasource.url=jdbc:h2:file:"+out.resolve("synthetic-db").toString().replace('\\','/')+";MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0",
             "--spring.datasource.driver-class-name=org.h2.Driver","--spring.datasource.username=sa","--spring.datasource.password=",
             "--app.security.registration-enabled=true","--app.security.email-verification-enabled=false","--app.security.refresh-cookie-secure=false","--app.security.refresh-cookie-name=plan_refresh","--app.security.refresh-cookie-same-site=Strict","--app.security.max-sessions=20","--app.security.bootstrap-admin-email=",
