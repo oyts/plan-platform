@@ -9,12 +9,13 @@ function line(id:string,name:string,items:MainlineItem[],options:Partial<Mainlin
 }
 const fixtures=[
  line('pending','先返回的路线',[item('second','排序较后','PENDING',true,4),item('first','排序优先','PENDING',true,2),item('locked-run','锁住的进行中','RUNNING',false,1)],{description:long}),
- line('running','正在推进的路线',[item('done','上一步','COMPLETED'),item('paused','已经暂停的步','PAUSED',true,2),item('run','当前进行的步骤','RUNNING',true,3)]),
+ line('running','正在推进的路线',[item('done','上一步','COMPLETED'),item('paused','已经暂停的步','PAUSED',true,2),{...item('run','当前进行的步骤','RUNNING',true,3),description:'这条步骤说明可展开。'}],{description:long}),
  line('paused','已暂停的路线',[item('hold','暂停前的步骤','RUNNING')],{paused:true}),
  line('done','已完成的路线',[item('end','已完成事项','COMPLETED')]),
  line('empty','尚未拆分的路线',[]),
  line('blocked','有前置条件的路线',[item('blocked','等待事项','PENDING',false)]),
  line('resumable','之前暂停的步骤',[item('again','可恢复的旧步骤','PAUSED',true,2),item('ready','待开始的步','PENDING',true,1)]),
+ line('partial','部分完成的路线',[item('done32','上一项练习','COMPLETED',true,32),{...item('partial33','第 1 次小练习','PARTIAL',true,33),accumulatedSeconds:300}]),
 ];
 async function open(page:Page,{data=fixtures,theme='simple'}:{data?:Mainline[];theme?:string}={}){
  const state={data,reads:0,mutations:0,fail:false,hold:null as Promise<void>|null};
@@ -57,18 +58,30 @@ test('PC continue prioritizes a running step, preserves recommendations and page
  const primary=feature(page), rest=list(page);
  await expect(primary.getByRole('heading',{name:'当前进行的步骤'})).toBeVisible();
  await expect(primary.getByText('完成步骤 1 / 3')).toBeVisible();
+ await expect(primary.getByRole('progressbar')).toHaveCSS('height','10px');
+ const prompt=page.getByRole('complementary',{name:'首次使用教学'});
+ await expect(prompt.getByText('4 步练习，使用示例数据。')).toBeVisible();
+ await expect(prompt).toHaveCSS('padding-top','6px');
  await expect(primary.getByRole('link',{name:'继续这条路线'})).toHaveAttribute('href','#/mainlines?line=running');
- for(const description of ['路线已暂停','路线已完成','尚未拆分步骤','等待前置步骤'])
+ for(const description of ['路线已暂停','路线已完成','尚未拆分步骤','待开始'])
    await expect(rest.getByText(description,{exact:true})).toBeVisible();
  await expect(rest.getByText('排序优先',{exact:false})).toBeVisible();
  await expect(rest.getByText('排序较后')).toHaveCount(0);
- await expect(rest.locator('article')).toHaveCount(5);
- await expect(rest.getByText(long,{exact:true})).toBeHidden();
+ await expect(rest.locator('article')).toHaveCount(4);
+ await expect(page.getByText(long,{exact:true})).toHaveCount(0);
+ await expect(primary.getByText('这条步骤说明可展开。')).toBeHidden();
+ await primary.locator('summary').press('Enter');
+ await expect(primary.getByText('这条步骤说明可展开。')).toBeVisible();
+ await primary.locator('summary').click();
+ const buttons=await rest.locator('article a').evaluateAll(links=>links.map(link=>link.getBoundingClientRect()).map(({x,width})=>({x,width})));
+ expect(buttons.every(({x,width})=>Math.abs(x-buttons[0].x)<1&&Math.abs(width-buttons[0].width)<1)).toBe(true);
  await page.screenshot({path:info.outputPath('route-continue-wide.png')});
  const next=rest.getByRole('button',{name:'下一页'});
  await expect(rest.getByRole('button',{name:'上一页'})).toBeDisabled();
  await next.press('Enter');
+ await expect(rest.getByText('等待前置步骤',{exact:true})).toBeVisible();
  await expect(rest.getByText('步骤已暂停',{exact:true})).toBeVisible();
+ await expect(rest.getByText('部分完成',{exact:true})).toHaveAttribute('data-tone','partial');
  await expect(rest.getByText('可恢复的旧步骤',{exact:false})).toBeVisible();
  await expect(next).toBeDisabled();
  await rest.getByRole('button',{name:'上一页'}).click();
@@ -78,6 +91,21 @@ test('PC continue prioritizes a running step, preserves recommendations and page
  await primary.getByRole('link',{name:'继续这条路线'}).press('Enter');
  await expect(page).toHaveURL(/#\/mainlines\?line=running$/);
  expect(state.mutations).toBe(0);
+});
+
+test('PC picks the first available route in API order without a timer and hides a single page pager',async({page})=>{
+ const data=[fixtures[2],fixtures[7],fixtures[0],fixtures[4],fixtures[5]];
+ await open(page,{data});await go(page);
+ await expect(feature(page).getByRole('heading',{name:'第 1 次小练习'})).toBeVisible();
+ await expect(feature(page).getByText('部分完成',{exact:true})).toHaveAttribute('data-tone','partial');
+ await expect(feature(page).getByText('已记录 0 小时 5 分')).toBeVisible();
+ await expect(feature(page).locator('summary')).toHaveCount(0);
+ await expect(list(page).locator('article')).toHaveCount(4);
+ await expect(list(page).getByRole('group',{name:'路线分页'})).toHaveCount(0);
+ await go(page,'/plans');
+ const prompt=page.getByRole('complementary',{name:'首次使用教学'});
+ await expect(prompt.getByText('随时从“使用教学”重新打开。')).toBeVisible();
+ await expect(prompt).not.toHaveClass(/learning-prompt-route-compact/);
 });
 
 test('PC separates pending read, failed retry and online empty state',async({page})=>{
@@ -108,8 +136,9 @@ test('PC uses the original route cache offline and marks its data clearly',async
 
 test('stars retains the original route cards and destinations',async({page})=>{
  await open(page,{theme:'stars'});await go(page);
- await expect(page.locator('.route-card')).toHaveCount(7);
+ await expect(page.locator('.route-card')).toHaveCount(8);
  await expect(page.locator('.pc-route-continue')).toHaveCount(0);
+ await expect(page.getByRole('complementary',{name:'首次使用教学'})).not.toHaveClass(/learning-prompt-route-compact/);
  await expect(page.locator('.route-card').filter({hasText:'正在推进的路线'}).getByRole('link')).toHaveAttribute('href','#/mainlines?line=running');
 });
 
@@ -125,7 +154,7 @@ test('browser keeps the legacy route card layout',async({page})=>{
   return route.fulfill({json:values[path]??[]});
  });
  await page.goto('/routes');
- await expect(page.locator('.route-card')).toHaveCount(7);
+ await expect(page.locator('.route-card')).toHaveCount(8);
  await expect(page.locator('.pc-route-continue')).toHaveCount(0);
  await expect(page.locator('.route-card').filter({hasText:'正在推进的路线'}).getByRole('link')).toHaveAttribute('href','/mainlines?line=running');
 });
