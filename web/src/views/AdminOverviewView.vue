@@ -5,10 +5,6 @@ import {isSimplePlanDesktop} from '@/pcPlanFields';
 interface Overview{observedAt:string;members:number;enabledMembers:number;activeInvitations:number;queuedAi:number;runningAi:number;openFeedback:number}
 const value=ref<Overview|null>(null),error=ref(''),busy=ref(false);
 const desk=computed(isSimplePlanDesktop);
-const entryGroups=[
-  {title:'成员与反馈',links:[adminNavigation[1],adminNavigation[4]]},
-  {title:'服务管理',links:[adminNavigation[2],adminNavigation[3]]},
-];
 async function load(){
   if(busy.value)return;
   busy.value=true;error.value='';
@@ -48,19 +44,14 @@ onMounted(load);
       </section>
     </div>
   </section>
-  <nav class="pc-admin-entry-panel" aria-labelledby="pc-admin-entry-title">
-    <header class="pc-admin-section-head"><h2 id="pc-admin-entry-title">管理入口</h2></header>
-    <div class="pc-admin-entry-groups">
-      <section v-for="group in entryGroups" :key="group.title">
-        <h3>{{group.title}}</h3>
-        <div class="pc-admin-entry-grid">
-          <router-link v-for="item in group.links" :key="item.path" :to="item.path">
-            <strong>{{item.label}}</strong><span>{{item.description}}</span>
-          </router-link>
-        </div>
-      </section>
+  <section v-if="value && !busy" class="pc-admin-actions" aria-labelledby="pc-admin-actions-title">
+    <h2 id="pc-admin-actions-title">当前事项</h2>
+    <div v-if="value.openFeedback || value.queuedAi || value.runningAi" class="pc-admin-action-links">
+      <router-link v-if="value.openFeedback" class="btn" to="/admin/feedback">处理反馈 <strong>{{value.openFeedback}} 条</strong></router-link>
+      <router-link v-if="value.queuedAi || value.runningAi" class="btn" to="/admin/ai">查看 AI 请求 <strong>{{value.queuedAi}} 等待 · {{value.runningAi}} 执行</strong></router-link>
     </div>
-  </nav>
+    <p v-else>当前没有待处理反馈或正在等待、执行的 AI 请求。</p>
+  </section>
   <GrowthMetricsPanel/>
 </div>
 <div v-else class="page"><header class="page-head"><div><h1>管理总览</h1><p>这里只汇总账号与服务元数据，不读取成员的私人计划、对话或备份正文。</p></div><button class="btn" :disabled="busy" @click="load">刷新总览</button></header><p v-if="error" role="alert">{{error}}</p><p v-if="busy" role="status">正在读取管理摘要…</p>
@@ -68,37 +59,45 @@ onMounted(load);
 <GrowthMetricsPanel/><div class="admin-entries"><router-link v-for="item in adminNavigation.slice(1)" :key="item.path" :to="item.path"><h2>{{item.label}}</h2><p>{{item.description}}</p></router-link></div></div></template>
 <style scoped>
 .page.pc-admin-home{display:block;max-width:1320px;padding:16px clamp(12px,2vw,26px) 36px}
-.pc-admin-heading,.pc-admin-summary,.pc-admin-entry-panel{background:var(--paper);border:1px solid var(--line);border-radius:8px;margin-block-end:10px}
-.pc-admin-heading,.pc-admin-section-head{display:flex;align-items:center;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;padding:8px 12px}
+.pc-admin-heading,.pc-admin-summary,.pc-admin-actions{background:var(--paper);border:1px solid var(--line);border-radius:8px;margin-block-end:8px}
+.pc-admin-heading,.pc-admin-section-head,.pc-admin-actions{display:flex;align-items:center;justify-content:space-between;gap:4px 10px;flex-wrap:wrap;padding:6px 10px}
 .pc-admin-heading h1{font-size:1.45rem;margin:0}
 .pc-admin-heading p,.pc-admin-section-head p{font-size:.82rem;color:var(--muted);margin:3px 0 0}
 .pc-admin-heading .btn{min-height:34px;padding:5px 9px}
-.pc-admin-section-head h2{font-size:1rem;margin:0}
+.pc-admin-section-head h2,.pc-admin-actions h2{font-size:.94rem;margin:0}
 .pc-admin-section-head time,.pc-admin-metric-grid dd{font-variant-numeric:tabular-nums}
-.pc-admin-metric-grid,.pc-admin-entry-groups{display:grid;border-block-start:1px solid var(--line)}
-.pc-admin-metric-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
-.pc-admin-metric-grid>section,.pc-admin-entry-groups>section{min-width:0;padding:8px 12px}
-.pc-admin-metric-grid>section+section,.pc-admin-entry-groups>section+section{border-inline-start:1px solid var(--line)}
-.pc-admin-metric-grid h3,.pc-admin-entry-groups h3{margin:0 0 5px;font-size:.87rem}
+.pc-admin-metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block-start:1px solid var(--line)}
+.pc-admin-metric-grid>section{min-width:0;padding:6px 10px}
+.pc-admin-metric-grid>section+section{border-inline-start:1px solid var(--line)}
+.pc-admin-metric-grid h3{margin:0 0 3px;color:var(--muted);font-size:.82rem}
 .pc-admin-metric-grid dl{display:flex;gap:6px 14px;flex-wrap:wrap;margin:0}
 .pc-admin-metric-grid dt{font-size:.75rem;color:var(--muted)}
-.pc-admin-metric-grid dd{color:var(--blue);font-size:1.5rem;margin:1px 0 0;line-height:1.2;font-weight:700}
+.pc-admin-metric-grid dd{color:var(--blue);font-size:1.55rem;margin:0;line-height:1.1;font-weight:750}
 .pc-admin-summary-error{margin:0 12px 10px}
-.pc-admin-entry-groups{grid-template-columns:repeat(2,minmax(0,1fr))}
-.pc-admin-entry-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
-.pc-admin-entry-grid a{display:grid;gap:3px;min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:6px;text-decoration:none;color:var(--ink)}
-.pc-admin-entry-grid a:hover,.pc-admin-entry-grid a:focus-visible{color:var(--blue);border-color:var(--blue);background:var(--blue-soft)}
-.pc-admin-entry-grid strong{font-size:.86rem;overflow-wrap:anywhere}
-.pc-admin-entry-grid span{color:var(--muted);font-size:.75rem;overflow-wrap:anywhere}
-.pc-admin-home :deep(.metrics){margin-block-start:12px}
+.pc-admin-actions p{margin:0;color:var(--muted);font-size:.82rem}
+.pc-admin-action-links{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
+.pc-admin-action-links a{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:4px 8px;text-decoration:none}
+.pc-admin-action-links strong{font-variant-numeric:tabular-nums}
+.pc-admin-home :deep(.metrics){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;gap:5px 10px;margin-block-start:8px;padding:12px}
+.pc-admin-home :deep(.metrics>*){grid-column:1/-1;min-width:0}
+.pc-admin-home :deep(.metrics>h2){font-size:1.12rem;margin:0 0 4px}
+.pc-admin-home :deep(.metrics>nav){grid-column:1;flex-wrap:wrap;gap:4px}
+.pc-admin-home :deep(.metrics>form){grid-column:2;gap:5px;flex-wrap:wrap;margin:0;width:auto}
+.pc-admin-home :deep(.metrics>form label){gap:3px;min-width:0}
+.pc-admin-home :deep(.metrics>form input),.pc-admin-home :deep(.metrics>nav .btn),.pc-admin-home :deep(.metrics>form .btn){min-height:32px;height:32px;padding:4px 7px}
+.pc-admin-home :deep(.metrics>dl){margin:4px 0}
+.pc-admin-home :deep(.metrics>dl>div){padding:8px}
+.pc-admin-home :deep(.metrics>dl dd){font-size:1.35rem;margin:3px 0 0}
+@media(max-width:800px){
+  .pc-admin-home :deep(.metrics>nav),.pc-admin-home :deep(.metrics>form){grid-column:1/-1}
+  .pc-admin-home :deep(.metrics>form){display:flex}
+}
 @media(max-width:680px){
-  /* The homepage already exposes all four destinations; keep the navigation on subpages. */
-  :global(.admin-body:has(>.admin-content>.pc-admin-home)>.admin-nav){display:none}
+  :global(.admin-body:has(>.admin-content>.pc-admin-home)>.admin-nav){grid-template-columns:repeat(2,minmax(0,1fr))}
+  :global(.admin-body:has(>.admin-content>.pc-admin-home)>.admin-nav>a){display:flex;align-items:center;gap:5px;min-height:38px;padding-block:5px}
   .pc-admin-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pc-admin-metric-grid>section:nth-child(odd){border-inline-start:0}
   .pc-admin-metric-grid>section:nth-child(n+3){border-block-start:1px solid var(--line)}
-  .pc-admin-entry-groups{grid-template-columns:minmax(0,1fr)}
-  .pc-admin-entry-groups>section+section{border-inline-start:0;border-block-start:1px solid var(--line)}
 }
 </style>
 <style scoped>.page-head p{margin:16px 0 0;color:var(--muted)}.admin-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:28px 0;border-top:1px solid var(--line);border-left:1px solid var(--line);background:#fff}.admin-metrics>div{padding:24px;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}dt{font-size:.85rem;color:var(--muted)}dd{margin:12px 0 0;color:#002fa7;font-size:2.4rem;font-weight:700;font-variant-numeric:tabular-nums}.admin-entries{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}.admin-entries a{padding:24px;background:#fff;border:1px solid var(--line);text-decoration:none;color:var(--ink)}.admin-entries h2{font-size:1.2rem}.admin-entries p{font-size:.85rem;color:var(--muted);margin:0}@media(max-width:700px){.admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-metrics>div{padding:16px}.admin-entries{grid-template-columns:1fr;gap:12px}.page-head{gap:16px;align-items:start}}</style>

@@ -3,14 +3,15 @@ import {readFile,writeFile} from 'node:fs/promises';
 
 const origin='http://127.0.0.1:43297';
 type Identity={email:string;password:string;id:string};
-type Role='admin'|'member';
+type Role='admin'|'member'|'secondAdmin';
 const handles=['/access','/overview','/invitations','/ai/runtime','/operations/status','/feedback','/metrics/growth?from=2026-12-01&to=2026-12-01'] as const;
 const destinations=[
   ['成员与邀请','/admin/members'],['反馈处理','/admin/feedback'],
   ['AI资源与用量','/admin/ai'],['运行与安全','/admin/operations'],
 ] as const;
 const locate=(page:Page,path:string)=>page.evaluate(dest=>{location.hash=dest;},path);
-const entries=(page:Page)=>page.getByRole('navigation',{name:'管理入口'});
+const entries=(page:Page)=>page.getByRole('navigation',{name:'管理导航'});
+const actions=(page:Page)=>page.getByRole('region',{name:'当前事项'});
 const summary=(page:Page)=>page.getByRole('region',{name:'当前概况'});
 
 async function setup(page:Page,role:Role,theme='simple') {
@@ -74,9 +75,13 @@ test('real administrator sees the desktop overview, live data, and four working 
  await expect(summary(page).locator('time')).toHaveAttribute('datetime',/T/);
  const growth=page.getByRole('region',{name:'注册增长与官网访问'});
  await expect(growth.getByText(/累计注册账号/)).toBeVisible();
- const entryBounds=(await entries(page).boundingBox())!,growthBounds=(await growth.boundingBox())!;
+ const entryBounds=(await actions(page).boundingBox())!,growthBounds=(await growth.boundingBox())!;
  expect(entryBounds.y+entryBounds.height).toBeLessThan(growthBounds.y);
- await expect(entries(page).getByRole('link')).toHaveCount(4);
+ await expect(actions(page).getByText(/当前没有待处理反馈/)).toBeVisible();
+ await expect(actions(page).getByRole('link')).toHaveCount(0);
+ await expect(entries(page).getByRole('link')).toHaveCount(5);
+ const [preset,dateInput]=await Promise.all([growth.getByRole('button',{name:'近7日'}).boundingBox(),growth.getByLabel('指标开始日期').boundingBox()]);
+ expect(Math.abs(preset!.y+preset!.height-dateInput!.y-dateInput!.height)).toBeLessThan(3);
  for(const [label,path] of destinations)await expect(entries(page).getByRole('link',{name:new RegExp('^'+label)})).toHaveAttribute('href','#'+path);
  await expect(entries(page).getByRole('link').last()).toBeInViewport({ratio:1});
  await page.screenshot({path:info.outputPath('admin-home-wide.png')});
@@ -86,11 +91,10 @@ test('real administrator sees the desktop overview, live data, and four working 
   await expect(page.getByRole('heading',{name:label,exact:true})).toBeVisible();
   expect(new URL(page.url()).hash).toBe('#'+path);
   const home=page.getByRole('navigation',{name:'管理导航'}).getByRole('link',{name:/^管理总览/});
-  await home.click();await expect(page).toHaveURL(/#\/admin$/);await expect(entries(page)).toBeVisible();
+  await home.click();await expect(page).toHaveURL(/#\/admin$/);await expect(summary(page)).toBeVisible();
  }
  await page.setViewportSize({width:410,height:730});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
- await expect(page.getByRole('navigation',{name:'管理导航'})).toBeHidden();
  for(const link of await entries(page).getByRole('link').all())await expect(link).toBeInViewport({ratio:1});
  await page.screenshot({path:info.outputPath('admin-home-narrow.png'),fullPage:true});
  const codes=Object.fromEntries(await Promise.all(handles.map(async path=>[path,(await f.api(path)).status()])));
@@ -107,7 +111,7 @@ test('real member gets no management shortcut, direct routes or admin API access
    await page.goto('/#'+path);
    await expect(page.getByRole('heading',{name:'管理中心暂不可访问',exact:true})).toBeVisible();
    await expect(page.getByRole('navigation',{name:'管理导航'})).toHaveCount(0);
-   await expect(entries(page)).toHaveCount(0);
+   await expect(actions(page)).toHaveCount(0);
  }
  const codes=Object.fromEntries(await Promise.all(handles.map(async path=>[path,(await f.api(path)).status()])));
  expect(Object.values(codes)).toEqual(handles.map(()=>403));
@@ -122,7 +126,8 @@ test('summary loading and offline failure stay distinct and retry independently 
  await locate(page,'/admin');
  await expect(summary(page).getByText('正在读取管理摘要…')).toBeVisible();
  await expect(summary(page).locator('dd')).toHaveCount(0);
- await expect(entries(page).getByRole('link')).toHaveCount(4);
+ await expect(entries(page).getByRole('link')).toHaveCount(5);
+ await expect(actions(page)).toHaveCount(0);
  await expect(page.getByRole('region',{name:'注册增长与官网访问'}).getByText(/累计注册账号/)).toBeVisible();
  release();f.live.hold=null;
  await expect(summary(page).getByRole('alert')).toContainText('合成服务暂不可用');
