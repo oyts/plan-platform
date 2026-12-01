@@ -30,6 +30,15 @@ const createOpen=ref(false), createError=ref(''), createTrigger=ref<HTMLButtonEl
 const recycleTarget=ref<{kind:'line'|'step';id:string;name:string}|null>(null), recycling=ref(false), recycleError=ref('');
 const selected = computed(() => lines.value.find(line => line.id === selectedId.value) ?? lines.value[0]);
 const desk=computed(isSimplePlanDesktop), loading=ref(true), readError=ref('');
+function choiceStatus(line: Mainline) {
+  if (line.paused) return { tone: 'paused', label: '已暂停' };
+  if (!line.total) return { tone: 'pending', label: '无步骤' };
+  if (line.completed >= line.total) return { tone: 'done', label: '已完成' };
+  if (line.items.some(item => item.unlocked && item.status === 'RUNNING' && item.startedAt)) return { tone: 'running', label: '计时中' };
+  if (line.completed || line.items.some(item => item.accumulatedSeconds > 0 || ['RUNNING', 'PAUSED', 'PARTIAL'].includes(item.status))) return { tone: 'started', label: '已推进' };
+  return { tone: 'pending', label: '未开始' };
+}
+const choiceStates = computed(() => new Map(lines.value.map(line => [line.id, choiceStatus(line)])));
 const linePage=ref(1), linePageSize=6;
 const linePages=computed(()=>Math.max(1,Math.ceil(lines.value.length/linePageSize)));
 const currentLinePage=computed(()=>Math.min(linePage.value,linePages.value));
@@ -227,7 +236,7 @@ onMounted(readRoutes);
       </header>
       <div v-if="shownLines.length" class="pc-line-choices">
         <button v-for="line in shownLines" :key="line.id" class="pc-line-choice" type="button" :aria-current="selected?.id===line.id?'true':undefined" @click="selectLine(line.id)">
-          <i :style="{background:line.color}" aria-hidden="true"/><strong>{{line.name}}</strong><span><span class="pc-line-done">完成 </span>{{line.completed}} / {{line.total}}</span>
+          <i :style="{background:line.color}" aria-hidden="true"/><strong>{{line.name}}</strong><span class="pc-line-choice-meta"><span class="pc-line-state" :data-tone="choiceStates.get(line.id)?.tone">{{choiceStates.get(line.id)?.label}}</span><span><span class="pc-line-done">完成 </span>{{line.completed}} / {{line.total}}</span></span>
         </button>
       </div>
       <p v-if="requiresConnection()" class="pc-line-note helper-text">离线时可查看已缓存路线，新建路线需联网。</p>
@@ -343,6 +352,12 @@ onMounted(readRoutes);
 .pc-line-choice i{width:4px;height:14px;border-radius:2px}
 .pc-line-choice strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.86rem}
 .pc-line-choice>span{color:var(--muted);font-size:.75rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pc-line-choice-meta{display:flex;align-items:center;gap:5px}
+.pc-line-state{border-radius:4px;padding:2px 4px;background:#eef0f4;color:#455266}
+.pc-line-state[data-tone=done],.pc-step-state[data-step-status=COMPLETED]{background:#e5f3e9;color:#195a38}
+.pc-line-state[data-tone=running]{background:var(--blue-soft);color:var(--blue)}
+.pc-line-state[data-tone=started]{background:#eef1fa;color:#394e7e}
+.pc-line-state[data-tone=paused],.pc-step-state[data-step-status=PAUSED]{background:#f0edf5;color:#564868}
 .pc-line-note{margin:6px 12px}
 .pc-line-head h2,.pc-title-line h2{margin:0;overflow-wrap:anywhere}
 .pc-line-head h2{font-size:1rem}
@@ -393,7 +408,7 @@ onMounted(readRoutes);
 .pc-route-form-actions{justify-content:flex-end;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
 .pc-step-state{display:inline-block;padding:3px 6px;border-radius:5px;background:var(--blue-soft);color:var(--blue);font-size:.8rem}
 .pc-step-state[data-step-status=PARTIAL]{background:#fff1d8;color:#71470a}
-.pc-route-manage .locked .pc-step-state{background:var(--canvas);color:var(--muted)}
+.pc-step-state[data-step-status=PENDING]{background:#eef0f4;color:#455266}
 @media(max-width:900px){.pc-route-manage .mainline-layout{grid-template-columns:minmax(0,1fr)}.pc-route-manage .mainline-step{grid-template-columns:2rem minmax(0,1fr)}.pc-route-manage .mainline-step>.button-row{grid-column:2;max-width:none;justify-content:flex-start}}
 @media(max-width:600px){.pc-route-manage .pc-step-recycle{text-align:left}}
 @media(max-width:950px){.pc-line-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}

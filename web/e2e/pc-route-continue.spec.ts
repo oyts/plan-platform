@@ -69,6 +69,28 @@ async function go(page:Page,path='/routes'){await page.evaluate(target=>{locatio
 const list=(page:Page)=>page.getByRole('region',{name:/其他目标路线|我的目标路线/});
 const feature=(page:Page)=>page.getByRole('region',{name:'接着做这一步'});
 
+test('PC route management differentiates status and only labels active timers as timing',async({page},info)=>{
+ const route=line('states','练习路线',[
+   item('complete','已完成练习','COMPLETED'),
+   {...item('timing','正在练习','RUNNING',true,2),startedAt:'2026-12-01T03:00:00Z'},
+   {...item('waiting','下一次练习','PENDING',false,3),accumulatedSeconds:0},
+   item('partial','部分练习','PARTIAL',true,4),
+ ]);
+ const untouched=line('untouched','新路线',[{...item('new','新步骤'),accumulatedSeconds:0}]);
+ await open(page,{data:[route,untouched,fixtures[6],fixtures[2],fixtures[3],fixtures[4]]});
+ await go(page,'/mainlines?line=states');
+ for(const status of ['计时中','未开始','已推进','已暂停','已完成','无步骤'])
+   await expect(page.locator('.pc-line-state').filter({hasText:status})).toBeVisible();
+ const badges=page.locator('[data-step-status]');
+ await expect(badges).toHaveCount(4);
+ for(const [value,label] of [['COMPLETED','已完成'],['RUNNING','进行中'],['PENDING','待开始'],['PARTIAL','部分完成']])
+   await expect(page.locator(`[data-step-status="${value}"]`)).toContainText(label);
+ const fills=await badges.evaluateAll(elements=>elements.map(el=>getComputedStyle(el).backgroundColor));
+ expect(new Set(fills).size).toBe(4);
+ await expect(page.locator('.mainline-step.locked')).toContainText('前置未完成');
+ await page.screenshot({path:info.outputPath('route-management-status.png')});
+});
+
 test('PC continue prioritizes a running step, preserves recommendations and pages routes',async({page},info)=>{
  const state=await open(page);await go(page);
  const primary=feature(page), rest=list(page);
