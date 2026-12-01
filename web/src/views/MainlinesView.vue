@@ -1,7 +1,11 @@
+<script lang="ts">
+// The shell remounts this page when the selected route in the URL changes.
+let createdRouteFocus:{id:string;owner:string;scope:string}|undefined;
+</script>
 <script setup lang="ts">
 import ColorPicker from '@/components/ColorPicker.vue';
 import { routeEffort } from '@/routeStages';
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, apiMessage, OfflineQueuedError, serverScope } from '@/api/client';
 import { requiresConnection } from '@/connectionState';
@@ -14,6 +18,7 @@ import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanChecklist from '@/components/PlanChecklist.vue';
 import PlanTagColor from '@/components/PlanTagColor.vue';
+import PlanConfirm from '@/components/PlanConfirm.vue';
 import {defaultTagPalette,readTagPalette,saveTagPalette} from '@/tagPalette';
 import { useAuthStore } from '@/stores/auth';
 import type { Mainline, MainlineItem, MainlineStage } from '@/types';
@@ -21,6 +26,8 @@ const route = useRoute(); const router = useRouter(); const auth=useAuthStore();
 const lines = ref<Mainline[]>([]); const selectedId = ref(typeof route.query.line === 'string' ? route.query.line : '');
 const error = ref(''); const notice = ref(''); const saving = ref(false);
 const creatingLine = ref(false);
+const createOpen=ref(false), createError=ref(''), createTrigger=ref<HTMLButtonElement>();
+const recycleTarget=ref<{kind:'line'|'step';id:string;name:string}|null>(null), recycling=ref(false), recycleError=ref('');
 const selected = computed(() => lines.value.find(line => line.id === selectedId.value) ?? lines.value[0]);
 const desk=computed(isSimplePlanDesktop), loading=ref(true), readError=ref('');
 const linePage=ref(1), linePageSize=6;
@@ -34,6 +41,7 @@ watch([()=>selected.value?.id,desk],([id])=>{
 const effort = computed(() => selected.value ? routeEffort(selected.value.items) : { total: 0, remaining: 0 });
 const lineDraft = reactive({ name: '', description: '', color: '#002FA7', executionMode: 'FLEXIBLE' });
 const lineEdit = reactive({ name: '', description: '', color: '#002FA7', executionMode: 'FLEXIBLE', version: 0 });
+const modeChoices=[{value:'FLEXIBLE',label:'自由推进'},{value:'SEQUENTIAL',label:'顺序推进'}];
 const palette=ref(defaultTagPalette()), newColorValid=ref(true), editColorValid=ref(true);
 watch([desk,()=>auth.user?.id],([simple,owner])=>{
   palette.value=simple&&owner?readTagPalette(localStorage,serverScope(),owner):defaultTagPalette();
@@ -72,11 +80,41 @@ async function readRoutes(){
   try{await load();}
   catch(e){readError.value=apiMessage(e).replace(/主线/g,'目标路线');if(!desk.value)showError(e);}
   finally{loading.value=false;}
+  const created=createdRouteFocus;
+  if(desk.value&&!readError.value&&created&&created.id===selected.value?.id&&created.owner===auth.user?.id&&created.scope===serverScope()){
+    createdRouteFocus=undefined;notice.value='目标路线已创建。';
+    await nextTick();createTrigger.value?.focus({preventScroll:true});
+  }
 }
 async function createLine() {
+  if(desk.value){await createDesktopLine();return;}
   if (creatingLine.value || (desk.value&&!newColorValid.value)) return; creatingLine.value = true;
   const owner=auth.user?.id,scope=serverScope();
   try { error.value = ''; const { data } = await api.post<Mainline>('/mainlines', lineDraft); rememberColor(lineDraft.color,owner,scope); lineDraft.name = ''; lineDraft.description = ''; selectedId.value = data.id; await load(); await selectLine(data.id); } catch (e) { showError(e); } finally { creatingLine.value = false; }
+}
+function openCreate(){
+  if(creatingLine.value||requiresConnection())return;
+  Object.assign(lineDraft,{name:'',description:'',color:'#002FA7',executionMode:'FLEXIBLE'});
+  createError.value='';newColorValid.value=true;createOpen.value=true;
+}
+async function closeCreate(){
+  if(creatingLine.value)return;
+  createOpen.value=false;createError.value='';
+  await nextTick();createTrigger.value?.focus({preventScroll:true});
+}
+async function createDesktopLine(){
+  if(!createOpen.value||creatingLine.value||requiresConnection()||!newColorValid.value||!lineDraft.name.trim())return;
+  creatingLine.value=true;createError.value='';error.value='';notice.value='';
+  const owner=auth.user?.id,scope=serverScope();
+  try{
+    const {data}=await api.post<Mainline>('/mainlines',{...lineDraft});
+    rememberColor(lineDraft.color,owner,scope);
+    if(!lines.value.some(line=>line.id===data.id))lines.value=[...lines.value,data];
+    if(owner&&owner===auth.user?.id&&scope===serverScope())createdRouteFocus={id:data.id,owner,scope};
+    creatingLine.value=false;await closeCreate();
+    await selectLine(data.id);
+  }catch(e){createError.value=apiMessage(e).replace(/主线/g,'目标路线');}
+  finally{creatingLine.value=false;}
 }
 function openStep(item: MainlineItem | null = null) {
   if (item?.localState || selected.value?.localState) return;
@@ -141,6 +179,24 @@ async function removeItem(item: MainlineItem) {
   if (!confirm('将步骤“' + item.title + '”移入回收站？')) return;
   try { await api.delete('/mainlines/items/' + item.id); await load(); } catch (e) { showError(e); }
 }
+function askRecycle(item?:MainlineItem){
+  if(!selected.value||requiresConnection()||item?.localState||recycling.value)return;
+  recycleError.value='';
+  recycleTarget.value=item?{kind:'step',id:item.id,name:item.title}:{kind:'line',id:selected.value.id,name:selected.value.name};
+}
+async function recycle(){
+  const target=recycleTarget.value;
+  if(!target||recycling.value||requiresConnection())return;
+  recycling.value=true;recycleError.value='';error.value='';
+  try{
+    await api.delete(target.kind==='step'?'/mainlines/items/'+target.id:'/mainlines/'+target.id);
+    if(target.kind==='line')selectedId.value='';
+    recycleTarget.value=null;
+    await load().catch(showError);
+    if(target.kind==='line'&&!selected.value)await router.replace('/mainlines');
+  }catch(e){recycleError.value=apiMessage(e).replace(/主线/g,'目标路线');}
+  finally{recycling.value=false;}
+}
 function pageNumber(id: string, count: number) { return Math.min(pages[id] ?? 1, Math.max(1, Math.ceil(count / 10))); }
 function visibleItems(id: string, items: MainlineItem[]) { return items.slice((pageNumber(id, items.length) - 1) * 10, pageNumber(id, items.length) * 10); }
 function blockers(item: MainlineItem) { return (item.blockers ?? []).map(id => selected.value?.items.find(i => i.id === id)?.title ?? '已移除的前置步骤').join('、') || '前面的未完成步骤'; }
@@ -156,17 +212,33 @@ onMounted(readRoutes);
   <p v-if="desk&&loading" class="pc-route-read" role="status">正在读取目标路线…</p>
   <div v-else-if="desk&&readError" class="pc-route-read"><p class="error-text" role="alert">{{readError}}</p><button class="btn" type="button" @click="readRoutes">重新读取路线</button></div>
   <div v-else class="mainline-layout"><aside class="line-list" aria-label="路线列表">
-    <header v-if="desk" class="pc-line-head"><h2>我的路线</h2><span>{{lines.length}} 条</span></header>
-    <button v-for="line in shownLines" :key="line.id" :class="{ active: selected?.id === line.id }" :aria-current="desk&&selected?.id===line.id?'true':undefined" @click="selectLine(line.id)"><i :style="{ background: line.color }"/><strong>{{ line.name }}</strong><span>{{ line.completed }}/{{ line.total }}</span></button>
-    <nav v-if="desk&&linePages>1" class="route-pagination pc-line-pages" aria-label="路线列表分页">
-      <button class="btn" type="button" :disabled="currentLinePage===1" @click="linePage=currentLinePage-1">上一页</button>
-      <span role="status">{{currentLinePage}} / {{linePages}}</span>
-      <button class="btn" type="button" :disabled="currentLinePage===linePages" @click="linePage=currentLinePage+1">下一页</button>
-    </nav>
-    <router-link class="btn" to="/ai?mode=ROUTE">使用 AI 构建目标路线</router-link>
-    <details class="route-create" :open="!lines.length"><summary>新建目标路线</summary>
-    <form @submit.prevent="createLine"><label>路线名称<input v-model="lineDraft.name" maxlength="120" placeholder="新路线名称" required/></label><label>路线说明<textarea v-model="lineDraft.description" maxlength="1000" placeholder="希望达成什么目标"/></label><div class="route-field"><label for="new-route-mode">推进方式</label><select id="new-route-mode" v-model="lineDraft.executionMode"><option value="FLEXIBLE">自由推进</option><option value="SEQUENTIAL">顺序推进</option></select></div><PlanTagColor v-if="desk" v-model="lineDraft.color" :slots="palette" label="路线颜色" :disabled="creatingLine" @validity="newColorValid=$event"/><ColorPicker v-else v-model="lineDraft.color" label="路线颜色"/><button class="btn primary" :disabled="requiresConnection() || creatingLine || (desk&&!newColorValid)">{{ creatingLine ? '创建中…' : '新建路线' }}</button><p class="helper-text">新建路线、阶段及依赖调整需联网；已缓存步骤可离线编辑内容。</p></form>
-    </details>
+    <template v-if="desk">
+      <header class="pc-line-head">
+        <div class="pc-line-heading"><h2>我的路线</h2><span>{{lines.length}} 条</span></div>
+        <div class="pc-line-tools">
+          <nav v-if="linePages>1" class="route-pagination pc-line-pages" aria-label="路线列表分页">
+            <button class="btn" type="button" :disabled="currentLinePage===1" @click="linePage=currentLinePage-1">上一页</button>
+            <span role="status">{{currentLinePage}} / {{linePages}}</span>
+            <button class="btn" type="button" :disabled="currentLinePage===linePages" @click="linePage=currentLinePage+1">下一页</button>
+          </nav>
+          <router-link class="btn" to="/ai?mode=ROUTE">使用 AI 构建目标路线</router-link>
+          <button ref="createTrigger" class="btn primary" type="button" :disabled="requiresConnection()" aria-haspopup="dialog" @click="openCreate">新建目标路线</button>
+        </div>
+      </header>
+      <div v-if="shownLines.length" class="pc-line-choices">
+        <button v-for="line in shownLines" :key="line.id" class="pc-line-choice" type="button" :aria-current="selected?.id===line.id?'true':undefined" @click="selectLine(line.id)">
+          <i :style="{background:line.color}" aria-hidden="true"/><strong>{{line.name}}</strong><span><span class="pc-line-done">完成 </span>{{line.completed}} / {{line.total}}</span>
+        </button>
+      </div>
+      <p v-if="requiresConnection()" class="pc-line-note helper-text">离线时可查看已缓存路线，新建路线需联网。</p>
+    </template>
+    <template v-else>
+      <button v-for="line in lines" :key="line.id" :class="{ active: selected?.id === line.id }" @click="selectLine(line.id)"><i :style="{ background: line.color }"/><strong>{{ line.name }}</strong><span>{{ line.completed }}/{{ line.total }}</span></button>
+      <router-link class="btn" to="/ai?mode=ROUTE">使用 AI 构建目标路线</router-link>
+      <details class="route-create" :open="!lines.length"><summary>新建目标路线</summary>
+        <form @submit.prevent="createLine"><label>路线名称<input v-model="lineDraft.name" maxlength="120" placeholder="新路线名称" required/></label><label>路线说明<textarea v-model="lineDraft.description" maxlength="1000" placeholder="希望达成什么目标"/></label><div class="route-field"><label for="new-route-mode">推进方式</label><select id="new-route-mode" v-model="lineDraft.executionMode"><option value="FLEXIBLE">自由推进</option><option value="SEQUENTIAL">顺序推进</option></select></div><ColorPicker v-model="lineDraft.color" label="路线颜色"/><button class="btn primary" :disabled="requiresConnection() || creatingLine">{{ creatingLine ? '创建中…' : '新建路线' }}</button><p class="helper-text">新建路线、阶段及依赖调整需联网；已缓存步骤可离线编辑内容。</p></form>
+      </details>
+    </template>
   </aside><section v-if="selected" class="section route-content">
     <router-link v-if="!desk&&!selected.localState" class="btn" :to="{ path: '/ai', query: { mode: 'ROUTE', target: selected.id } }">使用 AI 调整此目标路线</router-link>
     <header v-if="desk" class="pc-route-title">
@@ -178,12 +250,12 @@ onMounted(readRoutes);
         <button class="btn" :disabled="requiresConnection()||!!selected.localState" @click="openLine">路线设置</button>
         <button class="btn" :disabled="requiresConnection()" @click="openStages">管理阶段</button>
         <router-link v-if="!selected.localState" class="btn" :to="{path:'/ai',query:{mode:'ROUTE',target:selected.id}}">使用 AI 调整此目标路线</router-link>
-        <button class="text-btn danger-text pc-route-recycle" :disabled="requiresConnection()" @click="removeLine">移入回收站</button>
+        <button class="btn danger pc-route-recycle" type="button" :disabled="requiresConnection()" @click="askRecycle()"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6.5v4.5m2-4.5V11"/></svg>移入回收站</button>
       </div>
     </header>
     <header v-else class="section-title"><div><p class="helper-text">{{ selected.completed }} / {{ selected.total }} 步骤 · {{ selected.executionMode === 'FLEXIBLE' ? '自由推进' : '顺序推进' }}</p><h2>{{ selected.name }}</h2><p>{{ selected.description }}</p><LocalBadge :state="selected.localState"/></div><div class="button-row"><button class="btn" :disabled="requiresConnection() || !!selected.localState" @click="openLine">路线设置</button><button class="btn" :disabled="requiresConnection()" @click="openStages">管理阶段</button><button class="btn primary" :disabled="requiresConnection() || !!selected.localState" @click="openStep()">添加步骤</button><button class="text-btn danger-text" :disabled="requiresConnection()" @click="removeLine">移入回收站</button></div></header>
-    <div class="route-filters"><label>搜索步骤<input v-model="search" type="search" placeholder="标题或说明"/></label><label class="check-row"><input v-model="unfinishedOnly" type="checkbox"/>只看未完成</label><button class="text-btn" @click="groups.forEach(g => collapsed[g.id] = true)">折叠全部</button><button class="text-btn" @click="groups.forEach(g => collapsed[g.id] = false)">展开全部</button></div>
-    <p class="helper-text" aria-label="整条路线参考投入">整条路线参考投入 {{ effort.total }} 分钟 · 未完成步骤参考 {{ effort.remaining }} 分钟。按完整路线计算，不随搜索或分页改变；不是截止日期或实际剩余工时。</p>
+    <div class="route-filters"><label>搜索步骤<input v-model="search" type="search" placeholder="标题或说明"/></label><label class="check-row"><input v-model="unfinishedOnly" type="checkbox"/>只看未完成</label><template v-if="!desk"><button class="text-btn" @click="groups.forEach(g => collapsed[g.id] = true)">折叠全部</button><button class="text-btn" @click="groups.forEach(g => collapsed[g.id] = false)">展开全部</button></template></div>
+    <p class="helper-text" aria-label="整条路线参考投入">整条路线参考投入 {{ effort.total }} 分钟 · 未完成步骤参考 {{ effort.remaining }} 分钟<span v-if="!desk">。按完整路线计算，不随搜索或分页改变；不是截止日期或实际剩余工时。</span></p>
     <section v-for="group in groups" :key="group.id" class="route-stage" :aria-label="group.name">
       <header class="route-stage-header">
         <div class="pc-stage-line"><button class="route-stage-toggle" :aria-expanded="!folded(group.id)" @click="collapsed[group.id] = !folded(group.id)"><strong>{{ group.name }}</strong><span>{{ group.completed }} / {{ group.total }} 完成 · {{ folded(group.id) ? '展开' : '收起' }}</span></button>
@@ -196,14 +268,26 @@ onMounted(readRoutes);
         <article v-for="item in visibleItems(group.id, group.items)" :key="item.id" class="mainline-step" :class="{ locked: !item.unlocked }">
           <strong class="step-number">{{ String(item.sortOrder + 1).padStart(2, '0') }}</strong>
           <div class="route-step-body"><h3 v-if="desk">{{item.title}}</h3><span class="helper-text" :class="{'pc-step-state':desk}" :data-step-status="desk?item.status:undefined">{{ routeStatus(item.status) }} · {{ item.plannedMinutes }} 分钟参考</span><LocalBadge :state="item.localState"/><h3 v-if="!desk">{{ item.title }}</h3><details v-if="desk&&item.description" class="pc-route-notes"><summary>步骤说明</summary><p>{{item.description}}</p></details><p v-else-if="!desk">{{ item.description }}</p><p v-if="!item.unlocked && item.status !== 'COMPLETED'" class="helper-text">{{desk?'前置未完成：':'等待：'}}{{ blockers(item) }}</p></div>
-          <div class="button-row"><button class="btn" :disabled="!!item.localState" @click="openStep(item)">编辑步骤</button><button v-if="item.status !== 'RUNNING' && item.status !== 'COMPLETED'" class="btn" :disabled="!item.unlocked || !!item.localState || requiresConnection()" @click="action(item, 'start')">开始</button><button v-if="item.status === 'RUNNING'" class="btn" :disabled="requiresConnection() || !!item.localState" @click="action(item, 'pause')">暂停</button><button v-if="item.status !== 'COMPLETED'" class="btn primary" :disabled="!item.unlocked || !!item.localState || requiresConnection()" @click="action(item, 'complete')">完成</button><button class="text-btn danger-text" :class="{'pc-step-recycle':desk}" :disabled="requiresConnection() || !!item.localState" @click="removeItem(item)">移入回收站</button></div>
+          <div class="button-row"><button class="btn" :disabled="!!item.localState" @click="openStep(item)">编辑步骤</button><button v-if="item.status !== 'RUNNING' && item.status !== 'COMPLETED'" class="btn" :disabled="!item.unlocked || !!item.localState || requiresConnection()" @click="action(item, 'start')">开始</button><button v-if="item.status === 'RUNNING'" class="btn" :disabled="requiresConnection() || !!item.localState" @click="action(item, 'pause')">暂停</button><button v-if="item.status !== 'COMPLETED'" class="btn primary" :disabled="!item.unlocked || !!item.localState || requiresConnection()" @click="action(item, 'complete')">完成</button><div v-if="desk" class="pc-step-recycle"><button class="btn danger" type="button" :disabled="requiresConnection()||!!item.localState" @click="askRecycle(item)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M6 4V2h4v2M4 4l.6 10h6.8L12 4M7 6.5v4.5m2-4.5V11"/></svg>移入回收站</button></div><button v-else class="text-btn danger-text" :disabled="requiresConnection() || !!item.localState" @click="removeItem(item)">移入回收站</button></div>
         </article>
         <p v-if="!group.items.length" class="helper-text">没有符合筛选条件的步骤。</p>
         <nav v-if="!desk&&group.items.length > 10" class="route-pagination" :aria-label="group.name + '步骤分页'"><button class="btn" :disabled="pageNumber(group.id, group.items.length) === 1" @click="pages[group.id] = pageNumber(group.id, group.items.length) - 1">上一页</button><span>{{ pageNumber(group.id, group.items.length) }} / {{ Math.ceil(group.items.length / 10) }} · 共 {{ group.items.length }} 步骤</span><button class="btn" :disabled="pageNumber(group.id, group.items.length) >= Math.ceil(group.items.length / 10)" @click="pages[group.id] = pageNumber(group.id, group.items.length) + 1">下一页</button></nav>
       </div>
     </section>
-    <p class="helper-text">阶段只负责整理步骤，不设截止日期。参考分钟用于估算练习投入，不代表每日配额。</p>
+    <p v-if="!desk" class="helper-text">阶段只负责整理步骤，不设截止日期。参考分钟用于估算练习投入，不代表每日配额。</p>
   </section><section v-else class="empty section">先创建一条目标路线。</section></div>
+  <AppSheet v-if="desk" :open="createOpen" title="新建目标路线" title-id="pc-new-route-title" :busy="creatingLine" initial-focus="#pc-new-route-name" exact-backdrop @close="closeCreate">
+    <form class="route-editor pc-route-form" @submit.prevent="createLine">
+      <p v-if="createError" class="error-text" role="alert">{{createError}}</p>
+      <label>路线名称<input id="pc-new-route-name" v-model="lineDraft.name" maxlength="120" placeholder="新路线名称" required :disabled="creatingLine"/></label>
+      <PlanGrowText v-model="lineDraft.description" label="路线说明" :maxlength="1000" :disabled="creatingLine" placeholder="希望达成什么目标"/>
+      <ScheduleSelect v-model="lineDraft.executionMode" label="推进方式" :options="modeChoices" :disabled="creatingLine"/>
+      <PlanTagColor v-model="lineDraft.color" :slots="palette" label="路线颜色" :disabled="creatingLine" @validity="newColorValid=$event"/>
+      <p v-if="requiresConnection()" class="helper-text">新建路线需联网，恢复连接后可以保存。</p>
+      <div class="button-row pc-route-form-actions"><button class="btn" type="button" :disabled="creatingLine" @click="closeCreate">取消</button><button class="btn primary" :disabled="creatingLine||requiresConnection()||!newColorValid||!lineDraft.name.trim()">{{creatingLine?'创建中…':'创建路线'}}</button></div>
+    </form>
+  </AppSheet>
+  <PlanConfirm v-if="desk" :open="!!recycleTarget" :title="recycleTarget?.kind==='step'?'将步骤移入回收站？':'将路线移入回收站？'" :message="`「${recycleTarget?.name??''}」可在回收站中查看和恢复。`" action="移入回收站" :busy="recycling" :error="recycleError" @close="recycleTarget=null" @confirm="recycle"/>
   <AppSheet :open="sheet !== null" :title="sheet === 'step' ? (editingItem ? '编辑步骤' : '添加步骤') : sheet === 'line' ? '路线设置' : '管理阶段'" title-id="route-editor-title" :busy="saving" @close="sheet = null">
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <form v-if="sheet === 'step'" class="route-editor" @submit.prevent="saveStep">
@@ -211,7 +295,7 @@ onMounted(readRoutes);
       <fieldset :disabled="requiresConnection()"><legend>步骤组织与前置条件</legend><ScheduleSelect v-if="desk" v-model="itemDraft.stageId" label="所属阶段" :options="stageChoices" :disabled="saving||requiresConnection()"/><div v-else class="route-field"><label for="step-stage">所属阶段</label><select id="step-stage" v-model="itemDraft.stageId"><option value="">未分组</option><option v-for="stage in selected?.stages ?? []" :key="stage.id" :value="stage.id">{{ stage.name }}</option></select></div><ScheduleSelect v-if="desk" v-model="itemDraft.dependencyMode" label="前置条件" :options="dependencyChoices" :disabled="saving||requiresConnection()"/><div v-else class="route-field"><label for="step-dependency">前置条件</label><select id="step-dependency" v-model="itemDraft.dependencyMode"><option value="INHERIT">跟随路线推进方式</option><option value="NONE">无前置条件，可独立推进</option><option value="EXPLICIT">指定前置步骤</option></select></div><div v-if="itemDraft.dependencyMode === 'EXPLICIT'" class="route-prerequisites"><label v-for="candidate in candidates" :key="candidate.id" class="check-row"><input v-model="itemDraft.prerequisiteIds" type="checkbox" :value="candidate.id"/>{{ candidate.title }}</label><p v-if="!candidates.length" class="helper-text">先添加其他步骤，再设置前置条件。</p></div><p class="helper-text">指定前置步骤时，只需完成选中的步骤；阶段本身不会锁定进度。</p></fieldset>
       <p v-if="requiresConnection()" class="helper-text">离线时可修改内容，阶段与前置条件保持不变。</p><button class="btn primary" :disabled="saving">{{ saving ? '保存中…' : '保存步骤' }}</button>
     </form>
-    <form v-if="sheet === 'line'" class="route-editor" @submit.prevent="saveLine"><label>路线名称<input v-model="lineEdit.name" required maxlength="120"/></label><label>路线说明<textarea v-model="lineEdit.description" maxlength="1000" rows="4"/></label><PlanTagColor v-if="desk" v-model="lineEdit.color" :slots="palette" label="路线颜色" :disabled="saving" @validity="editColorValid=$event"/><ColorPicker v-else v-model="lineEdit.color" label="路线颜色"/><div class="route-field"><label for="edit-route-mode">推进方式</label><select id="edit-route-mode" v-model="lineEdit.executionMode"><option value="FLEXIBLE">自由推进</option><option value="SEQUENTIAL">顺序推进</option></select></div><p class="helper-text">顺序推进按步骤位置解锁；单个步骤仍可设置独立的前置条件。旧路线不会被自动改为自由推进。</p><button class="btn primary" :disabled="saving || requiresConnection() || (desk&&!editColorValid)">保存路线设置</button></form>
+    <form v-if="sheet === 'line'" class="route-editor" :class="{'pc-route-form':desk}" @submit.prevent="saveLine"><label>路线名称<input v-model="lineEdit.name" required maxlength="120"/></label><PlanGrowText v-if="desk" v-model="lineEdit.description" label="路线说明" :maxlength="1000" :disabled="saving"/><label v-else>路线说明<textarea v-model="lineEdit.description" maxlength="1000" rows="4"/></label><PlanTagColor v-if="desk" v-model="lineEdit.color" :slots="palette" label="路线颜色" :disabled="saving" @validity="editColorValid=$event"/><ColorPicker v-else v-model="lineEdit.color" label="路线颜色"/><ScheduleSelect v-if="desk" v-model="lineEdit.executionMode" label="推进方式" :options="modeChoices" :disabled="saving"/><div v-else class="route-field"><label for="edit-route-mode">推进方式</label><select id="edit-route-mode" v-model="lineEdit.executionMode"><option value="FLEXIBLE">自由推进</option><option value="SEQUENTIAL">顺序推进</option></select></div><p class="helper-text">顺序推进按步骤位置解锁；单个步骤仍可设置独立的前置条件。旧路线不会被自动改为自由推进。</p><button class="btn primary" :disabled="saving || requiresConnection() || (desk&&!editColorValid)">保存路线设置</button></form>
     <div v-if="sheet === 'stages'" class="route-editor"><div v-for="stage in selected?.stages ?? []" :key="stage.id" class="route-stage-row"><div><strong>{{ stage.name }}</strong><p>{{ stage.description }}</p></div><div class="button-row"><button class="btn" :disabled="saving" @click="editStage(stage)">编辑阶段</button><button class="text-btn danger-text" :disabled="saving || requiresConnection()" @click="removeStage(stage)">删除阶段</button></div></div><form class="route-editor" @submit.prevent="saveStage"><h3>{{ editingStage ? '编辑阶段' : '添加阶段' }}</h3><label>阶段名称<input v-model="stageDraft.name" required maxlength="120"/></label><label>阶段说明<textarea v-model="stageDraft.description" maxlength="1000" rows="3"/></label><label>阶段位置<input v-model.number="stageDraft.sortOrder" type="number" min="0" required/></label><div class="button-row"><button class="btn primary" :disabled="saving || requiresConnection()">{{ editingStage ? '保存阶段' : '添加阶段' }}</button><button v-if="editingStage" class="btn" type="button" @click="resetStage">取消编辑</button></div></form></div>
   </AppSheet>
 </div></template>
@@ -246,10 +330,20 @@ onMounted(readRoutes);
 .pc-route-manage a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
 .pc-route-manage :is(a,button,summary):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .pc-route-read{margin:12px 0;padding:14px;background:var(--paper);border:1px solid var(--line);border-radius:8px}
-.pc-route-manage .mainline-layout{grid-template-columns:minmax(12rem,16rem) minmax(0,1fr);align-items:start;gap:12px;margin-top:12px}
+.pc-route-manage.page{padding-top:16px}
+.pc-route-manage .mainline-layout{grid-template-columns:minmax(0,1fr);align-items:start;gap:10px;margin-top:10px}
 .pc-route-manage .line-list{min-width:0;border-color:var(--line);border-radius:8px;background:var(--paper)}
 .pc-line-head,.pc-title-line,.pc-route-count,.pc-stage-line{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap}
 .pc-line-head{padding:10px 12px;border-bottom:1px solid var(--line)}
+.pc-line-heading,.pc-line-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.pc-line-tools .btn{min-height:34px;padding-block:5px}
+.pc-line-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px 12px}
+.pc-line-choice{display:grid;grid-template-columns:4px minmax(0,1fr) auto;align-items:center;gap:6px;min-width:0;min-height:36px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);cursor:pointer;text-align:left}
+.pc-line-choice:hover{border-color:var(--blue)}
+.pc-line-choice i{width:4px;height:14px;border-radius:2px}
+.pc-line-choice strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.86rem}
+.pc-line-choice>span{color:var(--muted);font-size:.75rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.pc-line-note{margin:6px 12px}
 .pc-line-head h2,.pc-title-line h2{margin:0;overflow-wrap:anywhere}
 .pc-line-head h2{font-size:1rem}
 .pc-line-head span,.pc-route-count,.pc-line-pages{color:var(--muted);font-size:.85rem;font-variant-numeric:tabular-nums}
@@ -268,7 +362,10 @@ onMounted(readRoutes);
 .pc-route-count progress::-webkit-progress-value{background:var(--blue);border-radius:5px}
 .pc-route-count progress::-moz-progress-bar{background:var(--blue);border-radius:5px}
 .pc-route-secondary{margin-top:8px;flex-wrap:wrap}
-.pc-route-recycle{margin-inline-start:auto;padding-inline-start:12px;border-inline-start:1px solid var(--line)}
+.pc-route-recycle{margin-inline-start:auto}
+.pc-route-manage .btn.danger{display:inline-flex;align-items:center;justify-content:center;gap:5px;border-color:var(--danger);color:var(--danger);background:var(--paper)}
+.pc-route-manage .btn.danger:hover:not(:disabled){background:#fff1f0}
+.pc-route-manage .btn.danger svg{width:14px;fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
 .pc-route-manage .route-filters{padding:9px 12px;gap:7px 12px}
 .pc-route-manage .route-filters>label:first-child{min-width:0}
 .pc-route-manage .route-content>p{margin:8px 12px}
@@ -279,7 +376,7 @@ onMounted(readRoutes);
 .pc-stage-line .route-stage-toggle span{font-size:.82rem;color:var(--muted)}
 .pc-route-manage .route-pagination{justify-content:flex-end;gap:5px;padding:0;font-size:.8rem}
 .pc-route-manage .route-pagination .btn{padding:4px 7px;min-height:32px}
-.pc-route-manage .route-pagination.pc-line-pages{justify-content:center;padding:6px}
+.pc-route-manage .route-pagination.pc-line-pages{justify-content:center;padding:0}
 .pc-route-manage .route-stage-header p{margin:3px 0}
 .pc-route-notes{margin:6px 0;font-size:.85rem}
 .pc-route-notes summary{color:var(--blue);cursor:pointer}
@@ -291,9 +388,14 @@ onMounted(readRoutes);
 .pc-route-manage .mainline-step .btn{min-height:34px;padding:4px 8px}
 .pc-route-manage .pc-step-recycle{flex:0 0 100%;margin-top:3px;padding:5px 0 0;border-top:1px solid var(--line);text-align:right}
 .pc-route-manage .route-editor{gap:12px}
+.pc-route-form :is(p,.helper-text){margin:0}
+.pc-route-form label{display:grid;gap:5px;font-size:.85rem;font-weight:650}
+.pc-route-form-actions{justify-content:flex-end;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
 .pc-step-state{display:inline-block;padding:3px 6px;border-radius:5px;background:var(--blue-soft);color:var(--blue);font-size:.8rem}
 .pc-step-state[data-step-status=PARTIAL]{background:#fff1d8;color:#71470a}
 .pc-route-manage .locked .pc-step-state{background:var(--canvas);color:var(--muted)}
 @media(max-width:900px){.pc-route-manage .mainline-layout{grid-template-columns:minmax(0,1fr)}.pc-route-manage .mainline-step{grid-template-columns:2rem minmax(0,1fr)}.pc-route-manage .mainline-step>.button-row{grid-column:2;max-width:none;justify-content:flex-start}}
 @media(max-width:600px){.pc-route-manage .pc-step-recycle{text-align:left}}
+@media(max-width:950px){.pc-line-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:430px){.pc-line-choices{grid-template-columns:minmax(0,1fr)}}
 </style>

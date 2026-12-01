@@ -19,7 +19,7 @@ const fixtures=[
  line('partial','部分完成的路线',[item('done32','上一项练习','COMPLETED',true,32),{...item('partial33','第 1 次小练习','PARTIAL',true,33),accumulatedSeconds:300}]),
 ];
 async function open(page:Page,{data=fixtures,theme='simple'}:{data?:Mainline[];theme?:string}={}){
- const state={data,reads:0,mutations:0,fail:false,hold:null as Promise<void>|null,writes:[] as {path:string;body:unknown}[]};
+ const state={data,reads:0,mutations:0,fail:false,hold:null as Promise<void>|null,writes:[] as {path:string;body:unknown}[],creates:[] as Partial<Mainline>[],createFail:false,deleted:[] as string[]};
  const url='https://route.example.test',user={id:'01000000-0000-4000-8000-000000000001',role:'USER',email:'route@example.test',displayName:'路线合成验收'};
  const response=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  await page.exposeBinding('routeBridge',async(_,command:string,args:{request?:{path:string;method:string;body?:string}})=>{
@@ -27,6 +27,9 @@ async function open(page:Page,{data=fixtures,theme='simple'}:{data?:Mainline[];t
    if(command==='reminder_status')return {enabled:false};
    if(command!=='desktop_request')return null;
    const {path,method}=args.request!;
+   if(path.startsWith('/api/mainlines/')&&method==='DELETE'){
+     state.deleted.push(path);return response({});
+   }
    if(path.startsWith('/api/mainlines/')&&method==='PUT'){
      state.writes.push({path,body:JSON.parse(args.request!.body??'{}')});return response({});
    }
@@ -37,6 +40,13 @@ async function open(page:Page,{data=fixtures,theme='simple'}:{data?:Mainline[];t
     case '/api/daily/reminders':return response({enabled:false});
     case '/api/reflection/guides/claim':return response(null);
     case '/api/mainlines':
+      if(method==='POST'){
+        const body=JSON.parse(args.request!.body??'{}') as Partial<Mainline>;
+        state.creates.push(body);
+        if(state.createFail)return response({message:'合成创建失败'},400);
+        const created=line('created',body.name??'',[],body);state.data=[...state.data,created];
+        return response(created,201);
+      }
       if(method!=='GET'){state.mutations++;return response({},400);}
       state.reads++;if(state.hold)await state.hold;
       return state.fail?response({message:'合成路线读取失败'},503):response(state.data);
@@ -232,7 +242,8 @@ test('PC route management prioritizes a running stage, resets on search and rout
  const step=second.locator('article');
  const boxes=await step.locator('.btn.primary,.pc-step-recycle').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
  expect(boxes[1].top).toBeGreaterThan(boxes[0].bottom);
- await page.getByRole('button',{name:'折叠全部',exact:true}).click();
+ await expect(page.getByRole('button',{name:'折叠全部',exact:true})).toHaveCount(0);
+ await second.getByRole('button',{name:/推进阶段.*收起/}).click();
  await expect(second.getByRole('heading',{name:'当前步骤'})).toHaveCount(0);
  await page.getByLabel('搜索步骤').fill('准备材料');
  await expect(first.getByRole('heading',{name:'准备材料'})).toBeVisible();
@@ -263,8 +274,10 @@ test('PC route management prioritizes a running stage, resets on search and rout
  await settings.getByRole('button',{name:'保存路线设置'}).click();
  await expect(settings).toBeHidden();
  expect(state.writes[1]).toMatchObject({path:'/api/mainlines/focus',body:{color:'#AABBCC',version:1}});
- await list.locator('summary',{hasText:'新建目标路线'}).click();
- await expect(list.getByRole('group',{name:'五个常用颜色'}).getByRole('button',{name:'使用 #AABBCC'})).toBeVisible();
+ await list.getByRole('button',{name:'新建目标路线',exact:true}).click();
+ const create=page.getByRole('dialog',{name:'新建目标路线'});
+ await expect(create.getByRole('group',{name:'五个常用颜色'}).getByRole('button',{name:'使用 #AABBCC'})).toBeVisible();
+ await page.keyboard.press('Escape');await expect(create).toBeHidden();
  await page.setViewportSize({width:430,height:690});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:info.outputPath('route-manage-followup-narrow.png')});
@@ -274,4 +287,53 @@ test('PC route management prioritizes a running stage, resets on search and rout
  await expect(editor.getByRole('combobox',{name:'前置条件'})).toBeDisabled();
  await expect(editor.getByLabel('步骤说明')).toBeEnabled();
  expect(state.writes).toHaveLength(2);
+});
+
+test('PC route management stacks its panels and handles new-route retry, focus, offline and recycle cancellation',async({page},info)=>{
+ const target=line('focus','需要检查的路线',[item('s1','可见的练习步骤')]);
+ const state=await open(page,{data:[target,...fixtures.slice(0,5)]});await go(page,'/mainlines?line=focus');
+ const sidebar=page.getByRole('complementary',{name:'路线列表'});
+ const selected=page.locator('.route-content');
+ await expect(selected.getByRole('heading',{name:'需要检查的路线'})).toBeVisible();
+ const l=(await sidebar.boundingBox())!,r=(await selected.boundingBox())!;
+ expect(l.y+l.height).toBeLessThan(r.y);
+ expect(Math.abs(l.width-r.width)).toBeLessThan(1);
+ await expect(page.getByText(/按完整路线计算|阶段只负责整理步骤/)).toHaveCount(0);
+ await expect(page.getByLabel('整条路线参考投入')).toContainText('20 分钟');
+ await expect(selected.getByRole('heading',{name:'可见的练习步骤'})).toBeInViewport();
+ await page.screenshot({path:info.outputPath('route-manage-layout-wide.png')});
+ for(const [recycle,name] of [[selected.locator('.pc-route-recycle'),'将路线移入回收站？'],[selected.locator('.pc-step-recycle button'),'将步骤移入回收站？']] as const){
+   await expect(recycle).toHaveCSS('border-top-width','1px');await recycle.click();
+   const confirm=page.getByRole('dialog',{name});
+   const cancel=confirm.getByRole('button',{name:'取消',exact:true});
+   await expect(cancel).toBeFocused();await cancel.click();await expect(confirm).toBeHidden();await expect(recycle).toBeFocused();
+ }
+ expect(state.deleted).toEqual([]);
+ const trigger=sidebar.getByRole('button',{name:'新建目标路线',exact:true});
+ await trigger.press('Enter');
+ const create=page.getByRole('dialog',{name:'新建目标路线'}),name=create.getByLabel('路线名称');
+ await expect(name).toBeFocused();await name.fill('取消的草稿');
+ await create.getByRole('button',{name:'取消',exact:true}).click();await expect(trigger).toBeFocused();
+ await trigger.click();await expect(name).toHaveValue('');
+ await name.fill('新建第七条');
+ await create.getByLabel('路线说明').fill('合成路线说明');
+ await create.getByRole('combobox',{name:'推进方式'}).press('Enter');
+ await create.getByRole('option',{name:'顺序推进'}).click();
+ await create.getByLabel('HEX',{exact:true}).fill('#AABBCC');
+ const submit=create.getByRole('button',{name:'创建路线',exact:true});
+ state.createFail=true;await submit.click();
+ await expect(create.getByRole('alert')).toContainText('合成创建失败');
+ await expect(name).toHaveValue('新建第七条');await expect(create.getByLabel('路线说明')).toHaveValue('合成路线说明');
+ state.createFail=false;
+ await page.setViewportSize({width:430,height:720});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('route-create-narrow.png')});
+ await submit.click();
+ await expect(create).toBeHidden();await expect(trigger).toBeFocused();
+ await expect(page).toHaveURL(/#\/mainlines\?line=created$/);
+ await expect(sidebar.getByRole('button',{name:/新建第七条/})).toHaveAttribute('aria-current','true');
+ await expect(sidebar.getByRole('navigation',{name:'路线列表分页'})).toContainText('2 / 2');
+ expect(state.creates).toEqual(Array(2).fill({name:'新建第七条',description:'合成路线说明',executionMode:'SEQUENTIAL',color:'#AABBCC'}));
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await expect(trigger).toBeDisabled();expect(state.creates).toHaveLength(2);
 });
