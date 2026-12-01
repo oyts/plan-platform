@@ -359,3 +359,94 @@ test('PC route management stacks its panels and handles new-route retry, focus, 
  await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
  await expect(trigger).toBeDisabled();expect(state.creates).toHaveLength(2);
 });
+
+test('PC route progress aligns recorded time and steps, with usable pagination and links',async({page},info)=>{
+ const extra=line('long','很长的路线名称'+long,[{...item('long-step','练习','RUNNING'),accumulatedSeconds:3660}]);
+ const negative=line('negative','累计边界',[{...item('negative-step','练习'),accumulatedSeconds:-60}]);
+ const state=await open(page,{data:[fixtures[0],fixtures[1],fixtures[3],fixtures[4],negative,extra]});
+ await go(page,'/route-progress');
+ const summary=page.locator('.pc-progress-summary'), rows=page.locator('.pc-progress-row');
+ await expect(summary.locator('dd')).toHaveText(['6','2 / 9','1 小时 15 分']);
+ await expect(rows).toHaveCount(5);
+ await expect(rows.filter({hasText:'尚未拆分的路线'})).toContainText('尚未添加步骤');
+ await expect(rows.filter({hasText:'累计边界'})).toContainText('0 小时 0 分');
+ const bar=rows.filter({hasText:'正在推进的路线'}).getByRole('progressbar');
+ await expect(bar).toHaveAttribute('value','1');
+ await expect(bar).toHaveAttribute('max','3');
+ const nav=page.getByRole('navigation',{name:'各路线进度分页'});
+ const prev=nav.getByRole('button',{name:'上一页'}),next=nav.getByRole('button',{name:'下一页'});
+ await expect(prev).toBeDisabled();
+ await page.screenshot({path:info.outputPath('route-progress-wide.png')});
+ await next.press('Enter');
+ await expect(next).toBeDisabled();
+ await expect(rows).toHaveCount(1);
+ await page.setViewportSize({width:420,height:680});
+ await expect(rows.first()).toContainText('1 小时 1 分');
+ await expect(rows.getByRole('heading')).toHaveAttribute('title',extra.name);
+ await expect(rows.getByRole('heading').locator('span')).toHaveCSS('-webkit-line-clamp','2');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('route-progress-narrow.png')});
+ await rows.getByRole('link',{name:/查看路线：/}).press('Enter');
+ await expect(page).toHaveURL(/#\/mainlines\?line=long$/);
+ expect(state.mutations).toBe(0);
+});
+
+test('PC route progress distinguishes reading, failure, empty and real cached data',async({page,context})=>{
+ const state=await open(page);
+ let release!:()=>void;
+ state.hold=new Promise<void>(resolve=>{release=resolve;});
+ state.fail=true;
+ await go(page,'/route-progress');
+ await expect(page.getByText('正在读取路线进展…')).toBeVisible();
+ await expect(page.locator('.pc-progress-summary')).toHaveCount(0);
+ release();state.hold=null;
+ await expect(page.getByRole('alert')).toContainText('合成路线读取失败');
+ state.fail=false;state.data=[];
+ await page.getByRole('button',{name:'重新读取路线'}).press('Enter');
+ await expect(page.getByRole('heading',{name:'还没有目标路线'})).toBeVisible();
+ await go(page,'/help');
+ await expect(page.getByRole('heading',{name:'帮助与版本',exact:true})).toBeVisible();
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ const reads=state.reads;
+ await go(page,'/route-progress');
+ await expect(page.getByRole('heading',{name:'缓存中没有目标路线'})).toBeVisible();
+ await expect(page.getByText('正在查看本机缓存，路线进展可能尚未更新。')).toBeVisible();
+ expect(state.reads).toBe(reads);
+ await page.close();
+ const offline=await context.newPage();
+ const cached=await open(offline);
+ await go(offline,'/route-progress');
+ await expect(offline.locator('.pc-progress-row')).toHaveCount(5);
+ await go(offline,'/help');
+ await expect(offline.getByRole('heading',{name:'帮助与版本',exact:true})).toBeVisible();
+ await offline.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await go(offline,'/route-progress');
+ await expect(offline.locator('.pc-progress-row')).toHaveCount(5);
+ await expect(offline.getByText('正在查看本机缓存，路线进展可能尚未更新。')).toBeVisible();
+ expect(cached.reads).toBe(1);
+});
+
+test('stars retains original route progress cards and totals',async({page})=>{
+ await open(page,{theme:'stars'});await go(page,'/route-progress');
+ await expect(page.locator('.route-card')).toHaveCount(fixtures.length);
+ await expect(page.locator('.pc-route-progress')).toHaveCount(0);
+ await expect(page.getByText('只统计目标路线，不包含周期计划任务，也不计算每日达标率。')).toBeVisible();
+ await expect(page.locator('.route-card').first().getByRole('link')).toHaveAttribute('href','#/mainlines?line=pending');
+});
+
+test('browser keeps the legacy route progress layout',async({page})=>{
+ const user={id:'01000000-0000-4000-8000-000000000003',role:'USER',email:'web-progress@example.test',displayName:'网页进展验收'};
+ await page.route('**/api/**',route=>{
+  const path=new URL(route.request().url()).pathname;
+  const values:Record<string,unknown>={
+   '/api/auth/config':{apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false},
+   '/api/auth/refresh':{accessToken:'synthetic-web-progress-session',user},
+   '/api/auth/me':user,'/api/mainlines':fixtures,
+  };
+  return route.fulfill({json:values[path]??[]});
+ });
+ await page.goto('/route-progress');
+ await expect(page.locator('.route-card')).toHaveCount(fixtures.length);
+ await expect(page.locator('.pc-route-progress')).toHaveCount(0);
+ await expect(page.locator('.route-card').first().getByRole('link')).toHaveAttribute('href','/mainlines?line=pending');
+});
