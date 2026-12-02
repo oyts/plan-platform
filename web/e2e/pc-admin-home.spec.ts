@@ -244,6 +244,8 @@ test('usage history: real 53 requests, paged daily tables and recent filters ove
  await usage.getByText('每日汇总',{exact:true}).click();
  const trend=usage.getByRole('table',{name:'每日AI请求数据表'}),daily=usage.getByRole('table',{name:'每日请求汇总'});
  const trendRows=trend.locator('tbody tr'),dailyRows=daily.locator('tbody tr');
+ const board=usage.locator('.usage-daily-board');
+ expect(await board.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(2);
  await expect(trendRows).toHaveCount(7);await expect(dailyRows).toHaveCount(7);
  await expect(trendRows.first().getByRole('cell').first()).toHaveText(end);
  await expect(dailyRows.first().getByRole('cell')).toHaveText(['6','6','0','0']);
@@ -257,6 +259,7 @@ test('usage history: real 53 requests, paged daily tables and recent filters ove
  await expect(dailyRows.last().getByRole('rowheader')).toHaveText(target);
  await page.setViewportSize({width:410,height:740});
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(await board.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(1);
  await expect(daily.getByRole('columnheader',{name:'待核实'})).toBeVisible();
  await dailyPager.getByRole('button',{name:'上一页'}).click();await trendPager.getByRole('button',{name:'上一页'}).click();
  await page.screenshot({path:info.outputPath('ai-usage-daily-tables-narrow.png'),fullPage:true});
