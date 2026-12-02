@@ -10,6 +10,8 @@ import MobileNavigation from '@/components/MobileNavigation.vue';
 import WorkspaceSwitcher from '@/components/WorkspaceSwitcher.vue';
 import LearningPrompt from '@/components/LearningPrompt.vue';
 import InAppReminder from '@/components/InAppReminder.vue';
+import PcWorkNotice from '@/components/PcWorkNotice.vue';
+import { isSimplePlanDesktop } from '@/pcPlanFields';
 import ReflectionGuide from '@/components/ReflectionGuide.vue';
 import OperationsNotice from '@/components/OperationsNotice.vue';
 import DesktopNavigation from '@/components/DesktopNavigation.vue';
@@ -57,10 +59,11 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
       <DesktopNavigation/>
       <div class="account-tools"><PwaControl/><button class="account-button" :title="`${auth.user.displayName} · 退出`" type="button" @click="logout">{{ auth.user.displayName }} · 退出</button></div>
     </header>
-    <div v-if="queueNotice" class="queue-toast" role="status"><strong>已加入离线队列</strong><span>{{ queueNotice }}</span><router-link to="/sync">查看队列</router-link></div>
+    <div v-if="queueNotice&&!isSimplePlanDesktop()" class="queue-toast" role="status"><strong>已加入离线队列</strong><span>{{ queueNotice }}</span><router-link to="/sync">查看队列</router-link></div>
     <ConnectionBar v-if="auth.user && !productPage" :key="auth.user.id" :busy="reconnecting" @reconnect="reconnect" />
     <ClientUpdateNotice v-if="!productPage" />
     <InstalledReleaseNotice v-if="auth.user&&!productPage&&!requiredClientUpdate()"/>
+    <PcWorkNotice v-if="queueNotice&&isSimplePlanDesktop()&&auth.user&&!productPage&&!requiredClientUpdate()" kind="queue" title="已存到这台设备" message="联网后可在同步中心继续。"><router-link class="btn" to="/sync">查看队列</router-link></PcWorkNotice>
     <InAppReminder v-if="auth.user && !productPage && !adminPage" :key="`${auth.user.id}:${serverScope()}`"/>
     <ReflectionGuide v-if="auth.user && !productPage && !adminPage" :key="`reflection:${auth.user.id}:${serverScope()}`"/>
     <OperationsNotice v-if="auth.user?.role==='ADMIN'&&auth.operationsAvailable&&adminPage" :key="`${auth.user.id}:${serverScope()}`"/>

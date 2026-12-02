@@ -10,7 +10,7 @@ const hash=(page:Page,query='')=>page.evaluate(path=>{location.hash=path;},'/tod
 const inbox=(page:Page,focus='')=>page.evaluate(path=>{location.hash=path;},focus?'/todos?focus='+focus:'/todos');
 async function fixture(page:Page, data:Todo[], theme='simple') {
  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00+08:00'));
- const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null};
+ const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null,reminderEnabled:false,reminderIncludes:[] as string[]};
  const reply=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  await page.exposeBinding('todoBridge',async(_,cmd:string, args:{request?:{path:string;method:string;query?:string;body?:string}})=>{
   if(cmd==='desktop_info')return {serverUrl:url,version:'0.1.30',updatesEnabled:false};
@@ -20,7 +20,12 @@ async function fixture(page:Page, data:Todo[], theme='simple') {
   if(path==='/api/auth/config')return reply({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false});
   if(path==='/api/auth/refresh')return reply({accessToken:'synthetic-todo-session',user});
   if(path==='/api/auth/me')return reply(user);
-  if(path==='/api/daily/reminders')return reply({enabled:false});
+  if(path==='/api/daily/reminders')return reply({enabled:state.reminderEnabled,includePlans:false,includeTodos:true,showOverdue:false,lookAheadDays:2,version:1});
+  if(path==='/api/daily/summary'){
+   const q=new URLSearchParams(query);state.reminderIncludes.push(q.get('days')??'');
+   return reply({date,through:'2026-12-03',plan:{today:20,upcoming:10,overdue:4},todo:{today:1,upcoming:2,overdue:8},activeRoutes:0});
+  }
+  if(path==='/api/daily/items')return reply({content:[],totalElements:0,totalPages:0,page:0,size:20});
   if(path==='/api/reflection/guides/claim')return reply(null);
   if(!/^\/api\/todos(?:\/|$)/.test(path))return reply([]);
   if(method==='GET'){
@@ -176,7 +181,7 @@ test('PC independent pagination, grouped search, recent range, and trash keep th
  await page.screenshot({path:info.outputPath('todos-narrow.png')});
 });
 
-test('PC separates loading, recovery, undated deep links and the real offline queue',async({page})=>{
+test('PC separates loading, recovery, undated deep links and the real offline queue',async({page},info)=>{
  const state=await fixture(page,[record('offline','本机练习',{note:'旧备注',dueDate:null})]);
  let release!:()=>void;
  state.hold=new Promise<void>(done=>{release=done;});state.readFail=true;
@@ -196,6 +201,8 @@ test('PC separates loading, recovery, undated deep links and the real offline qu
  await expect(page.getByText('正在查看本机缓存。')).toBeVisible();
  const quick=page.getByRole('textbox',{name:'快速记录'});
  await quick.fill('离线速记');await quick.press('Enter');
+ const notice=page.getByRole('complementary',{name:'离线入队提示'});
+ await expect(notice.getByRole('status')).toContainText('已存到这台设备');
  const local=group(page,'待完成').locator('article').filter({hasText:'离线速记'});
  await expect(local).toContainText('未安排日期');
  await expect(local.getByRole('link',{name:'本地修改 · 待同步'})).toBeVisible();
@@ -203,6 +210,37 @@ test('PC separates loading, recovery, undated deep links and the real offline qu
  await expect(done.getByRole('link',{name:'本地修改 · 待同步'})).toHaveAttribute('href','#/sync');
  await expect(done.getByRole('checkbox',{name:'重新打开 本机练习'})).toBeDisabled();
  expect(state.writes).toHaveLength(0);expect(state.reads).toHaveLength(reads);
+ await page.emulateMedia({reducedMotion:'reduce'});await page.setViewportSize({width:410,height:540});
+ await expect(notice.getByRole('link',{name:'查看队列'})).toHaveCSS('transition-duration','0s');
+ await expect(notice.getByRole('link',{name:'查看队列'})).toBeInViewport();
+ await page.screenshot({path:info.outputPath('in-app-queue-short.png')});
+ await notice.getByRole('link',{name:'查看队列'}).press('Enter');await expect(page).toHaveURL(/#\/sync$/);
+ await expect(notice).toBeHidden({timeout:6500});
+});
+
+test('work notice shows enabled and counted items, retains keyboard dismissal, and leaves the star theme unchanged',async({page,context},info)=>{
+ const state=await fixture(page,[]);
+ state.reminderEnabled=true;
+ const notice=page.getByRole('complementary',{name:'站内事项提醒'});
+ await page.evaluate(()=>window.dispatchEvent(new Event('plan-platform:reminders-changed')));
+ await expect(notice).toContainText('有 3 项未完成事项');
+ await expect(notice).toContainText('待办 · 今天、未来 2 天');
+ await expect(notice).not.toContainText(/周期计划|逾期/);
+ expect(state.reminderIncludes).toContain('2');
+ await page.screenshot({path:info.outputPath('in-app-reminder-wide.png')});
+ await notice.getByRole('link',{name:'查看事项'}).press('Enter');await expect(page).toHaveURL(/#\/overview$/);
+ await notice.getByRole('button',{name:'今天不再提示'}).press('Enter');await expect(notice).toHaveCount(0);
+ const readsBefore=state.reminderIncludes.length;
+ await page.goto('/#/help');await page.reload();
+ await expect.poll(()=>state.reminderIncludes.length).toBeGreaterThan(readsBefore);
+ await expect(notice).toHaveCount(0);
+ const old=await context.browser()!.newPage({baseURL:new URL(page.url()).origin});
+ try{
+  const legacy=await fixture(old,[],'stars');legacy.reminderEnabled=true;
+  await old.evaluate(()=>window.dispatchEvent(new Event('plan-platform:reminders-changed')));
+  await expect(old.locator('.in-app-reminder')).toContainText('3 项事项值得留意');
+  await expect(old.locator('.pc-work-notice')).toHaveCount(0);
+ }finally{await old.close();}
 });
 
 test('star theme keeps the original single-list state control and native input',async({page})=>{
