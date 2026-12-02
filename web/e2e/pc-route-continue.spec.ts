@@ -1,6 +1,7 @@
 import {expect,test,type Page} from '@playwright/test';
 import type {Mainline,MainlineItem} from '../src/types';
 import {defaultTagPalette,tagPaletteKey} from '../src/tagPalette';
+import {keepSheetOpenAcrossPointerMoves} from './sheet-backdrop-check';
 const long='长说明内容'.repeat(80);
 function item(id:string,title:string,status='PENDING',unlocked=true,sortOrder=1):MainlineItem{
  return {id,title,description:'',acceptance:[],plannedMinutes:20,sortOrder,status,unlocked,accumulatedSeconds:120,note:'',startedAt:null,completedAt:null,version:1};
@@ -19,7 +20,7 @@ const fixtures=[
  line('partial','部分完成的路线',[item('done32','上一项练习','COMPLETED',true,32),{...item('partial33','第 1 次小练习','PARTIAL',true,33),accumulatedSeconds:300}]),
 ];
 async function open(page:Page,{data=fixtures,theme='simple'}:{data?:Mainline[];theme?:string}={}){
- const state={data,reads:0,mutations:0,fail:false,hold:null as Promise<void>|null,writes:[] as {path:string;body:unknown}[],creates:[] as Partial<Mainline>[],createFail:false,deleted:[] as string[]};
+ const state={data,reads:0,mutations:0,fail:false,hold:null as Promise<void>|null,writes:[] as {path:string;body:unknown}[],creates:[] as Partial<Mainline>[],createFail:false,createHold:null as Promise<void>|null,deleted:[] as string[]};
  const url='https://route.example.test',user={id:'01000000-0000-4000-8000-000000000001',role:'USER',email:'route@example.test',displayName:'路线合成验收'};
  const response=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  await page.exposeBinding('routeBridge',async(_,command:string,args:{request?:{path:string;method:string;body?:string}})=>{
@@ -43,6 +44,7 @@ async function open(page:Page,{data=fixtures,theme='simple'}:{data?:Mainline[];t
       if(method==='POST'){
         const body=JSON.parse(args.request!.body??'{}') as Partial<Mainline>;
         state.creates.push(body);
+        if(state.createHold)await state.createHold;
         if(state.createFail)return response({message:'合成创建失败'},400);
         const created=line('created',body.name??'',[],body);state.data=[...state.data,created];
         return response(created,201);
@@ -323,6 +325,28 @@ test('PC route management prioritizes a running stage, resets on search and rout
  await expect(editor.getByRole('combobox',{name:'前置条件'})).toBeDisabled();
  await expect(editor.getByLabel('步骤说明')).toBeEnabled();
  expect(state.writes).toHaveLength(2);
+});
+
+test('sheet backdrop: route creation keeps its draft and still closes on real backdrop',async({page})=>{
+ await page.setViewportSize({width:1282,height:891});
+ const state=await open(page);await go(page,'/mainlines');
+ const trigger=page.getByRole('button',{name:'新建目标路线',exact:true});await trigger.click();
+ const sheet=page.getByRole('dialog',{name:'新建目标路线',exact:true}),name=sheet.getByLabel('路线名称');
+ await expect(name).toBeFocused();await name.fill('合成路线草稿');
+ const outside=await keepSheetOpenAcrossPointerMoves(page,sheet);await expect(name).toHaveValue('合成路线草稿');
+ await page.mouse.click(outside.x,outside.y);await expect(sheet).toBeHidden();await expect(trigger).toBeFocused();
+ expect(state.creates).toHaveLength(0);
+ await trigger.click();await name.fill('合成保存中');
+ let release!:()=>void;state.createHold=new Promise<void>(resolve=>{release=resolve;});state.createFail=true;
+ await sheet.getByRole('button',{name:'创建路线',exact:true}).click();
+ await expect.poll(()=>state.creates.length).toBe(1);
+ try{
+   await expect(sheet.getByRole('button',{name:'关闭面板',exact:true})).toBeDisabled();
+   await page.keyboard.press('Escape');await page.mouse.click(outside.x,outside.y);
+   await expect(name).toHaveValue('合成保存中');
+ }finally{release();}
+ await expect(sheet.getByRole('alert')).toContainText('合成创建失败');
+ await page.keyboard.press('Escape');await expect(sheet).toBeHidden();await expect(trigger).toBeFocused();
 });
 
 test('PC route management stacks its panels and handles new-route retry, focus, offline and recycle cancellation',async({page},info)=>{

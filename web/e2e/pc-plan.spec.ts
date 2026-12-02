@@ -1,5 +1,6 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import type {Milestone,Plan,RecurrenceBatch,Tag,Task,TaskTemplate} from '../src/types';
+import {keepSheetOpenAcrossPointerMoves} from './sheet-backdrop-check';
 
 test.use({serviceWorkers:'block'});
 
@@ -131,6 +132,26 @@ test('PC plan list, toolbar and label editor stay aligned and save the five-colo
  await tags.getByRole('button',{name:'删除标签 料理准备'}).click();const confirm=page.getByRole('dialog',{name:'移除标签'});await expect(confirm.getByRole('button',{name:'取消'})).toBeFocused();await page.keyboard.press('Escape');
  expect(f.writes.filter(w=>w.method==='DELETE')).toHaveLength(0);
  await tags.getByRole('button',{name:'删除标签 料理准备'}).click();await confirm.getByRole('button',{name:'移除标签'}).click();await expect(confirm.getByRole('alert')).toContainText('仍被任务使用');await confirm.getByRole('button',{name:'取消'}).click();await expect(tags.getByText('料理准备')).toBeVisible();
+});
+
+test('sheet backdrop: new plan and task keep drafts through blank clicks and both drag directions',async({page},info)=>{
+ await page.setViewportSize({width:1282,height:891});
+ const f=await setup(page);await navigate(page,'/plans');
+ const trigger=page.getByRole('button',{name:'新建计划',exact:true});
+ await trigger.click();
+ const plan=page.getByRole('dialog',{name:'新建计划',exact:true});
+ const name=plan.getByLabel('计划名称');await name.fill('合成计划草稿');
+ const backdrop=await keepSheetOpenAcrossPointerMoves(page,plan);await expect(name).toHaveValue('合成计划草稿');
+ await page.screenshot({path:info.outputPath('plan-sheet-blank-keeps-draft.png')});
+ await page.mouse.click(backdrop.x,backdrop.y);await expect(plan).toBeHidden();
+ await trigger.click();await page.keyboard.press('Escape');await expect(plan).toBeHidden();
+ await navigate(page,'/plans/alpha');
+ const add=page.getByRole('button',{name:'添加任务',exact:true});await add.click();
+ const task=page.getByRole('dialog',{name:'添加任务',exact:true});
+ const title=task.getByLabel('任务标题');await title.fill('合成任务草稿');
+ await keepSheetOpenAcrossPointerMoves(page,task);await expect(title).toHaveValue('合成任务草稿');
+ await task.getByRole('button',{name:'关闭面板',exact:true}).click();await expect(task).toBeHidden();
+ expect(f.writes.filter(write=>write.method==='POST')).toHaveLength(0);
 });
 
 test('PC plan settings and task forms reuse dates, checklist, categorization and precise time',async({page},info)=>{
