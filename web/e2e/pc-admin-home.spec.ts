@@ -30,7 +30,7 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
  const state={headers:{} as Record<string,string>,loginStatus:0,requests:[] as {path:string;status:number}[],
   overviewFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
   invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[],
-  governanceFailure:false,quotaReadFailure:false,usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
+  governanceFailure:false,quotaReadFailure:false,quotaClampOnce:false,quotaQueries:[] as {query:string;page:number;size:number}[],usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
  await page.exposeBinding('adminHomeBridge',async(_source,command:string,args:{request?:{path:string;method:string;query?:string;headers:Record<string,string>;body?:string}})=>{
    if(command==='desktop_info')return {serverUrl:origin,version:'0.1.30',updatesEnabled:false};
    if(command==='reminder_status')return {enabled:false};
@@ -47,8 +47,12 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
    }
    if(state.governanceFailure&&req.path==='/api/admin/governance/members'&&req.method==='GET')
      return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成成员读取暂不可用"}'};
-   if(state.quotaReadFailure&&req.path==='/api/admin/ai/users'&&req.method==='GET')
-     return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成额度读取暂不可用"}'};
+   if(req.path==='/api/admin/ai/users'&&req.method==='GET'){
+     const q=new URLSearchParams(req.query??''),index=Number(q.get('page')),size=Number(q.get('size'));
+     state.quotaQueries.push({query:q.get('query')??'',page:index,size});
+     if(state.quotaReadFailure)return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成额度读取暂不可用"}'};
+     if(state.quotaClampOnce&&index>0){state.quotaClampOnce=false;return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify({items:[],page:index,size,total:6})};}
+   }
    if(useUsageFixture&&role==='admin'&&req.path==='/api/admin/ai/usage'){
      const q=new URLSearchParams(req.query??''),from=q.get('from')??'',to=q.get('to')??'',index=Number(q.get('page'));
      state.usageQueries.push({from,to,page:index});
@@ -113,6 +117,7 @@ test('admin ai: preserves panel drafts, confirms live changes and keeps usage da
  await expect(tab('运行策略')).toHaveAttribute('aria-pressed','true');
  const concurrency=runtime.getByRole('spinbutton',{name:'全局并发上限'});
  await expect(concurrency).toBeVisible();await expect(quota).toHaveCount(0);await expect(usage).toHaveCount(0);
+ for(const title of ['并发与排队','输入与超时','输出 Token'])await expect(runtime.getByRole('group',{name:title,exact:true}).getByRole('spinbutton')).toHaveCount(2);
  const grid=()=>runtime.locator('fieldset').evaluate(node=>{
    const fields=Array.from(node.querySelectorAll('label')).map(el=>el.getBoundingClientRect());
    return {viewport:innerWidth,panel:node.closest('.pc-runtime')!.getBoundingClientRect().width,tracks:getComputedStyle(node).gridTemplateColumns,physicalColumns:new Set(fields.map(rect=>Math.round(rect.x))).size};
@@ -179,6 +184,9 @@ test('admin ai: preserves panel drafts, confirms live changes and keeps usage da
  f.live.usageFailure=false;await usage.getByRole('button',{name:'重试读取用量'}).click();
  await expect(paging).toContainText('1 / 2 页');
  expect(f.live.usageQueries.at(-1)).toEqual({from:old,to:dayOffset(old,30),page:0});
+ const breakdown=usage.getByText('每日趋势、失败分类与统计口径',{exact:true});
+ await breakdown.click();await expect(usage.getByRole('heading',{name:'每日AI请求',exact:true})).toBeVisible();
+ await breakdown.click();
  const entry=usage.locator('.usage-entries article').first();
  await expect(entry.getByText('synthetic-request-1',{exact:false})).toBeHidden();
  await entry.getByText('请求详情',{exact:true}).click();await expect(entry.getByText(/synthetic-request-1/)).toBeVisible();
@@ -192,14 +200,59 @@ test('admin ai: preserves panel drafts, confirms live changes and keeps usage da
 });
 
 test('admin ai: stars keep the three sections and native date fields',async({page})=>{
- await setup(page,'secondAdmin','stars');
+ const f=await setup(page,'secondAdmin','stars');
  await page.getByRole('button',{name:'更多',exact:true}).click();
  await page.getByRole('link',{name:'管理中心',exact:true}).click();
  await entries(page).getByRole('link',{name:/^AI资源与用量/}).click();
  await expect(page.getByRole('heading',{name:'AI资源与用量',exact:true})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'AI 管理功能'})).toHaveCount(0);
  for(const section of ['AI运行策略','AI 对话额度','AI 用量与运行状态'])await expect(page.getByRole('region',{name:section})).toBeVisible();
+ await expect(page.getByRole('group',{name:'并发与排队'})).toHaveCount(0);
  await expect(page.locator('.usage-filter input[type=date]')).toHaveCount(2);
+ await expect.poll(()=>f.live.quotaQueries.at(-1)?.size).toBe(10);
+});
+
+test('admin ai: desktop quota uses six per page and retries the applied query',async({page},info)=>{
+ await page.setViewportSize({width:1282,height:891});
+ const f=await setup(page,'admin');
+ for(let i=1;i<=8;i++){
+   const reply=await page.request.post(origin+'/api/auth/register',{data:{email:`quota-layout-${i}@example.test`,password:'Synthetic-Browser-Only-123!',displayName:`合成额度名单 ${i}`}});
+   expect(reply.status()).toBe(201);
+ }
+ await locate(page,'/admin/ai');
+ await page.getByRole('button',{name:'成员额度',exact:true}).click();
+ const quota=page.getByRole('region',{name:'AI 对话额度'}),tools=quota.locator('.pc-quota-tools');
+ const query=tools.getByLabel('搜索成员'),submit=tools.getByRole('button',{name:'搜索',exact:true});
+ const pager=tools.getByRole('navigation',{name:'成员额度分页'}),next=pager.getByRole('button',{name:'下一页'}),previous=pager.getByRole('button',{name:'上一页'});
+ const rows=quota.locator('.quota-table tbody tr');
+ await expect(tools.getByRole('heading',{name:'成员列表'})).toBeVisible();
+ await query.fill('合成额度名单');await submit.click();
+ await expect(tools.getByText('共 8 人')).toBeVisible();
+ await expect(rows).toHaveCount(6);await expect(previous).toBeDisabled();
+ expect(f.live.quotaQueries.at(-1)).toEqual({query:'合成额度名单',page:0,size:6});
+ const [inputBox,submitBox,pageBox]=await Promise.all([query.boundingBox(),submit.boundingBox(),next.boundingBox()]);
+ const bottoms=[inputBox,submitBox,pageBox].map(box=>box!.y+box!.height);
+ expect(Math.max(...bottoms)-Math.min(...bottoms)).toBeLessThanOrEqual(2);
+ await page.screenshot({path:info.outputPath('admin-ai-quota-six-wide.png')});
+ await query.fill('未提交的搜索');
+ f.live.quotaReadFailure=true;await next.click();
+ await expect(quota.getByRole('alert')).toContainText('读取成员失败');
+ await expect(rows).toHaveCount(0);await expect(quota.getByText('没有找到成员。')).toHaveCount(0);
+ f.live.quotaReadFailure=false;await quota.getByRole('button',{name:'重试成员查询'}).click();
+ await expect(pager).toContainText('2 / 2 页');await expect(rows).toHaveCount(2);await expect(next).toBeDisabled();
+ expect(f.live.quotaQueries.slice(-2)).toEqual([{query:'合成额度名单',page:1,size:6},{query:'合成额度名单',page:1,size:6}]);
+ f.live.quotaClampOnce=true;await quota.getByRole('button',{name:'刷新额度'}).click();
+ await expect(pager).toContainText('1 / 2 页');
+ expect(f.live.quotaQueries.slice(-2)).toEqual([{query:'合成额度名单',page:1,size:6},{query:'合成额度名单',page:0,size:6}]);
+ await next.click();await expect(pager).toContainText('2 / 2 页');
+ await query.fill('quota-layout-8');await submit.click();
+ await expect(rows).toHaveCount(1);await expect(pager).toHaveCount(0);
+ expect(f.live.quotaQueries.at(-1)).toEqual({query:'quota-layout-8',page:0,size:6});
+ await page.setViewportSize({width:410,height:740});
+ await query.fill('合成额度名单');await submit.click();
+ await expect(quota.locator('.quota-cards article')).toHaveCount(6);
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await expect(next).toBeVisible();await page.screenshot({path:info.outputPath('admin-ai-quota-six-narrow.png'),fullPage:true});
 });
 
 test('members: dense invitation list, all statuses, read retry, re-invite draft and narrow layout',async({page},info)=>{

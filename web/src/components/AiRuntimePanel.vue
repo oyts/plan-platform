@@ -4,6 +4,11 @@ import {api,apiMessage} from '@/api/client';import {requiresConnection} from '@/
 import {runtimeFields,validRuntime,runtimeDiff,type RuntimeLimits,type RuntimePolicy,type RuntimeAudit} from '@/adminCenter';
 const props=defineProps<{compact?:boolean}>();
 const previewHeading=ref<HTMLElement>();
+const groups=[
+  {id:'capacity',title:'并发与排队',keys:['maxConcurrent','queueCapacity']},
+  {id:'request',title:'输入与超时',keys:['maxInputChars','timeoutSeconds']},
+  {id:'tokens',title:'输出 Token',keys:['maxOutputTokens','totalOutputTokens']},
+].map(group=>({...group,fields:runtimeFields.filter(field=>group.keys.includes(field.key))}));
 const policy=ref<RuntimePolicy|null>(null),draft=reactive<RuntimeLimits>({maxConcurrent:1,queueCapacity:0,maxInputChars:16000,maxOutputTokens:4096,totalOutputTokens:8192,timeoutSeconds:60});
 const busy=ref(false),error=ref(''),notice=ref(''),preview=ref(false),confirmed=ref(false),audit=ref<{items:RuntimeAudit[];page:number;size:number;total:number}|null>(null),restore=ref<RuntimeAudit|null>(null);
 const dirty=computed(()=>!!policy.value&&JSON.stringify(draft)!==JSON.stringify(policy.value.limits));
@@ -26,9 +31,25 @@ onMounted(()=>{void load();window.addEventListener('beforeunload',unload);});onU
 @container(440px < width <= 680px){.pc-runtime .runtime-body fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container(max-width:440px){.pc-runtime .runtime-body fieldset{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.runtime-panel.pc-runtime .runtime-body fieldset{grid-template-columns:minmax(0,1fr)}}
+.pc-runtime .runtime-field-group{min-width:0;display:grid;align-content:start;gap:10px;padding:10px 12px 12px;border:1px solid var(--line);border-radius:7px;background:var(--paper)}
+.pc-runtime .runtime-field-group h3{margin:0;padding:0 0 7px;border-bottom:1px solid var(--line);font-size:.9rem}
+.pc-runtime .runtime-field-group label{min-width:0;grid-template-rows:minmax(2.45em,auto) auto;align-content:start}
+.pc-runtime .runtime-field-group label>span{display:flex;align-items:end;overflow-wrap:anywhere}
+@container(max-width:440px){.pc-runtime .runtime-field-group label{grid-template-rows:auto auto}}
 </style>
 <template><section class="section runtime-panel" :class="{'pc-runtime':compact}" aria-labelledby="runtime-title"><header class="section-title"><div><h2 id="runtime-title">AI运行策略</h2><p v-if="!compact">单实例、小服务器的有界配置；不修改密钥、上游地址或模型。</p><p v-else-if="policy">配置版本 {{policy.version}} · {{policy.updatedAt?`保存于 ${new Date(policy.updatedAt).toLocaleString('zh-CN')}`:'沿用部署初始参数'}}</p></div><button class="btn" :disabled="busy||requiresConnection()" @click="load">读取最新运行配置</button></header><div class="runtime-body"><p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p><p v-if="requiresConnection()" role="status">管理配置需要联网，不进入离线自动重放。</p><p v-if="compact&&busy&&!policy" role="status">正在读取运行配置…</p><template v-if="policy"><p v-if="!compact">配置版本 {{policy.version}} · {{policy.updatedAt?`保存于 ${new Date(policy.updatedAt).toLocaleString('zh-CN')}`:'尚未保存覆盖，沿用部署初始参数'}}</p><p v-if="!compact" class="helper-text">并发1–2，等待0–8；上下文100–32000字，输出首轮及合计最多8192 Token，合计超时1–120秒。消息仍最多8000字。上下文还有64K保守输入字节边界，不能将字符上限当成任意大小保证。</p>
-<form @submit.prevent="prepare"><fieldset :disabled="busy||requiresConnection()"><label v-for="field in runtimeFields" :key="field.key">{{field.label}}<input v-model.number="draft[field.key]" type="number" :min="field.min" :max="field.max" step="1" required inputmode="numeric"/></label></fieldset><button class="btn primary" :disabled="busy||!dirty||requiresConnection()">预览参数修改</button></form>
+<form @submit.prevent="prepare">
+  <fieldset :disabled="busy||requiresConnection()">
+    <template v-if="compact">
+      <div v-for="group in groups" :key="group.id" class="runtime-field-group" role="group" :aria-labelledby="`runtime-fields-${group.id}`">
+        <h3 :id="`runtime-fields-${group.id}`">{{group.title}}</h3>
+        <label v-for="field in group.fields" :key="field.key"><span>{{field.label}}</span><input v-model.number="draft[field.key]" type="number" :min="field.min" :max="field.max" step="1" required inputmode="numeric"/></label>
+      </div>
+    </template>
+    <template v-else><label v-for="field in runtimeFields" :key="field.key">{{field.label}}<input v-model.number="draft[field.key]" type="number" :min="field.min" :max="field.max" step="1" required inputmode="numeric"/></label></template>
+  </fieldset>
+  <button class="btn primary" :disabled="busy||!dirty||requiresConnection()">预览参数修改</button>
+</form>
 <section v-if="preview" class="runtime-preview" aria-label="运行配置差异"><h3 ref="previewHeading" :tabindex="compact?-1:undefined">{{restore?'恢复这条审计的修改前参数':'核对运行参数变化'}}</h3><p v-if="!differences.length">数值未变化，仍会记录一次明确确认的恢复操作。</p><ul><li v-for="d in differences" :key="d.label">{{d.label}}：{{d.before}} → {{d.after}}</li></ul><p>不会终止已运行请求、丢弃已排队请求或清零每日次数。恢复同样生成新版本和审计，不重新调用AI。</p><label class="runtime-check"><input v-model="confirmed" type="checkbox"/>我已核对参数变化及生效范围</label><button class="btn primary" :disabled="busy||!confirmed||requiresConnection()" @click="save">确认保存运行配置</button></section>
 <details v-if="compact" class="runtime-limits"><summary>参数范围与生效说明</summary><p>并发 1–2，等待 0–8；上下文 100–32000 字，仍有 64K 输入字节保护，单条消息最多 8000 字。首轮与合计输出分别最多 8192 Token，合计超时为 1–120 秒。此处不更改密钥、模型或上游地址。</p></details>
 <component :is="compact?'details':'div'" :class="compact?'pc-runtime-history':'runtime-history-default'">
