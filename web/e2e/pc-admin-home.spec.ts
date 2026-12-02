@@ -37,7 +37,7 @@ function syntheticMetrics(path:string,q:{from:string;to:string}){
  const days=Array.from({length:Math.round((Date.parse(q.to)-Date.parse(q.from))/86400000)+1},(_,i)=>({date:dayOffset(q.from,i),registered:i%3===0?0:2}));
  const common={...q,observedAt:'2026-12-01T16:15:00Z'};
  if(path.endsWith('/growth'))return {...common,timezone:'Asia/Shanghai',totalRegistered:200,disabled:1,registeredInRange:days.reduce((n,d)=>n+d.registered,0),days,meaning:'真实契约合成注册口径'};
- const samples=days.filter((_,i)=>i%3!==1).map((d,i)=>({date:d.date,pv:i===0?0:4,dailyVisitors:i===0?0:2,withoutVisitorEstimate:0}));
+ const samples=days.filter((_,i)=>i%3!==1).map((d,i)=>({date:d.date,pv:i===0?0:1234,dailyVisitors:i===0?0:321,withoutVisitorEstimate:0}));
  return {...common,enabled:true,days:samples,pv:samples.reduce((n,d)=>n+d.pv,0),dailyVisitorSum:samples.reduce((n,d)=>n+d.dailyVisitors,0),withoutVisitorEstimate:0,visitorMeaning:'真实契约合成访客口径'};
 }
 
@@ -270,6 +270,12 @@ test('usage history: real 53 requests, paged daily tables and recent filters ove
  const trend=usage.getByRole('table',{name:'每日AI请求数据表'}),daily=usage.getByRole('table',{name:'每日请求汇总'});
  const trendRows=trend.locator('tbody tr'),dailyRows=daily.locator('tbody tr');
  const board=usage.locator('.usage-daily-board');
+ const [boardBox,fullTableBox]=await Promise.all([board.boundingBox(),usage.locator('.usage-full-table .date-value-trend').boundingBox()]);
+ expect(fullTableBox!.y).toBeGreaterThanOrEqual(boardBox!.y+boardBox!.height-1);
+ expect(fullTableBox!.width).toBeGreaterThanOrEqual(boardBox!.width-28);
+ await expect(trendRows.first().getByRole('cell')).toHaveText([end,'6']);
+ await expect(trend).toHaveCSS('font-variant-numeric','tabular-nums');
+ await expect(usage.getByText(/这不是服务商账单/)).toHaveCount(0);
  expect(await board.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(2);
  await expect(trendRows).toHaveCount(7);await expect(dailyRows).toHaveCount(7);
  await expect(trendRows.first().getByRole('cell').first()).toHaveText(end);
@@ -293,11 +299,6 @@ test('usage history: real 53 requests, paged daily tables and recent filters ove
  const recent=usage.locator('.usage-entries article'),pager=usage.getByRole('navigation',{name:'AI 请求分页'});
  const member=usage.getByRole('searchbox',{name:'成员姓名或邮箱'});
  const state=usage.getByRole('combobox',{name:'请求状态'});
- const [boardBox,fullTableBox]=await Promise.all([board.boundingBox(),usage.locator('.usage-full-table .date-value-trend').boundingBox()]);
- expect(fullTableBox!.y).toBeGreaterThanOrEqual(boardBox!.y+boardBox!.height-1);
- expect(fullTableBox!.width).toBeGreaterThanOrEqual(boardBox!.width-28);
- await expect(trendRows.first().locator('.value-track i')).toHaveCount(1);
- await expect(usage.getByText(/这不是服务商账单/)).toHaveCount(0);
  await member.fill('合成member');await state.press('Enter');await page.getByRole('option',{name:'失败／额度已退回',exact:true}).click();
  f.live.usageFailure=true;await usage.getByRole('button',{name:'查询请求'}).click();await expect(usage.getByRole('alert')).toContainText('读取最近请求失败');
  await expect(usage.locator('.usage-totals dd').first()).toHaveText('53');await expect(recent).toHaveCount(0);
@@ -727,6 +728,19 @@ test.describe('PC admin growth controls',()=>{
   await expect(pv.getByText(/只展示实际采集日期/)).toHaveCount(0);
   await expect(uv.getByText(/真实契约合成访客口径/)).toHaveCount(0);
   await pv.locator('summary').click();await expect(pv.getByRole('row',{name:`${dayOffset(today,-29)} 0`})).toBeVisible();
+  await uv.locator('summary').press('Enter');
+  await expect(panel.locator('.date-value-trend')).toHaveCount(3);
+  await expect(pv.getByText(/天无记录，未按 0 计/)).toBeVisible();
+  const zero=pv.getByRole('row',{name:`${dayOffset(today,-29)} 0`}).locator('.zero-value');
+  await expect(zero).toHaveText('0');
+  await expect(pv.getByRole('cell',{name:'1,234',exact:true}).first()).toBeVisible();
+  await expect(uv.getByRole('cell',{name:'321',exact:true}).first()).toBeVisible();
+  for(const metric of [registration,pv,uv]){
+   const data=metric.getByRole('table');
+   await expect(data).toHaveCSS('font-variant-numeric','tabular-nums');
+   await expect(data.getByRole('columnheader')).toHaveCount(2);
+   await expect(data.locator('tbody tr').first().getByRole('cell').last()).toHaveCSS('text-align','right');
+  }
   await expect(pv.getByText(dayOffset(today,-28),{exact:true})).toHaveCount(0);
   await near7.click();await applied(dayOffset(today,-6),today);await expect(dates.first()).toHaveText(today);await expect(pager).toHaveCount(0);
   await one.click();await applied(yesterday,yesterday);await expect(dates).toHaveText([yesterday]);
@@ -783,11 +797,6 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   expect(Math.abs(layout!.width-inbox!.width)).toBeLessThan(1);
   await page.screenshot({path:info.outputPath('admin-feedback-full-width.png')});
   await expect(pager).toContainText('第 1 / 2 页');await pager.getByRole('button',{name:'下一页'}).press('Enter');
-  await uv.locator('summary').press('Enter');
-  await expect(panel.locator('.date-value-trend')).toHaveCount(3);
-  await expect(pv.getByText(/天无记录，未按 0 计/)).toBeVisible();
-  const zero=pv.getByRole('row',{name:`${dayOffset(today,-29)} 0`}).locator('.zero-value');
-  await expect(zero).toHaveText('0');await expect(zero.locator('i')).toHaveCount(0);
   await expect(rows).toHaveCount(2);
   await expect(pager).toContainText('第 2 / 2 页');
   await list.getByRole('combobox',{name:'处理状态'}).click();
