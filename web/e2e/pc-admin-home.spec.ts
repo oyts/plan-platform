@@ -5,7 +5,7 @@ import {randomUUID} from 'node:crypto';
 const origin='http://127.0.0.1:43297';
 type Identity={email:string;password:string;id:string};
 type Role='admin'|'member'|'secondAdmin';
-const handles=['/access','/overview','/invitations','/governance/members','/governance/audit','/ai/runtime','/operations/status','/feedback','/metrics/growth?from=2026-12-01&to=2026-12-01'] as const;
+const handles=['/access','/overview','/invitations','/governance/members','/governance/audit','/ai/runtime','/ai/settings','/ai/users','/operations/status','/feedback','/metrics/growth?from=2026-12-01&to=2026-12-01'] as const;
 const destinations=[
   ['成员与邀请','/admin/members'],['反馈处理','/admin/feedback'],
   ['AI资源与用量','/admin/ai'],['运行与安全','/admin/operations'],
@@ -23,14 +23,14 @@ function syntheticMetrics(path:string,q:{from:string;to:string}){
  return {...common,enabled:true,days:samples,pv:samples.reduce((n,d)=>n+d.pv,0),dailyVisitorSum:samples.reduce((n,d)=>n+d.dailyVisitors,0),withoutVisitorEstimate:0,visitorMeaning:'真实契约合成访客口径'};
 }
 
-async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false) {
+async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,useUsageFixture=false) {
  const file=process.env.PLAN_ADMIN_HOME_FIXTURE;
  if(!file)throw Error('An isolated admin fixture is required');
  const who=(JSON.parse(await readFile(file,'utf8')) as Record<Role,Identity>)[role];
  const state={headers:{} as Record<string,string>,loginStatus:0,requests:[] as {path:string;status:number}[],
   overviewFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
   invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[],
-  governanceFailure:false};
+  governanceFailure:false,quotaReadFailure:false,usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
  await page.exposeBinding('adminHomeBridge',async(_source,command:string,args:{request?:{path:string;method:string;query?:string;headers:Record<string,string>;body?:string}})=>{
    if(command==='desktop_info')return {serverUrl:origin,version:'0.1.30',updatesEnabled:false};
    if(command==='reminder_status')return {enabled:false};
@@ -47,6 +47,17 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false)
    }
    if(state.governanceFailure&&req.path==='/api/admin/governance/members'&&req.method==='GET')
      return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成成员读取暂不可用"}'};
+   if(state.quotaReadFailure&&req.path==='/api/admin/ai/users'&&req.method==='GET')
+     return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成额度读取暂不可用"}'};
+   if(useUsageFixture&&role==='admin'&&req.path==='/api/admin/ai/usage'){
+     const q=new URLSearchParams(req.query??''),from=q.get('from')??'',to=q.get('to')??'',index=Number(q.get('page'));
+     state.usageQueries.push({from,to,page:index});
+     const totals={requests:12,succeeded:10,failed:1,unknown:1,queued:0,running:0,untracked:0,inputTokens:541,outputTokens:1024,tokenKnownRequests:10};
+     const report={from,to,timezone:'Asia/Shanghai',totals,days:[{date:to,totals}],runtime:{enabled:false,maxConcurrent:1,queueCapacity:2,queued:0,running:0,circuit:{active:0,queued:0,circuitOpen:false,retryAfterSeconds:0}},recent:{page:index,size:10,total:12,items:Array.from({length:index?2:10},(_,i)=>({
+       requestId:`synthetic-request-${index*10+i+1}`,member:`合成成员 ${index*10+i+1}`,email:'usage@example.test',quotaDate:to,state:i===0?'UNKNOWN':'SUCCEEDED',quotaState:'PENDING',errorCode:i===0?'UPSTREAM_UNKNOWN':null,createdAt:to+'T08:00:00+08:00',completedAt:null,durationMs:i===0?null:1100,inputTokens:i===0?null:54,outputTokens:i===0?null:102,
+     }))}};
+     return {status:state.usageFailure?503:200,headers:{'content-type':'application/json'},body:JSON.stringify(state.usageFailure?{message:'合成用量暂不可用'}:report)};
+   }
    if(useMetricsFixture&&role==='admin'&&(req.path==='/api/admin/metrics/growth'||req.path==='/api/admin/metrics/website')){
      const query=new URLSearchParams(req.query??'');
      const dates={from:query.get('from')??'',to:query.get('to')??''};
@@ -88,6 +99,108 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false)
  }
  return {live:state,api};
 }
+
+test('admin ai: preserves panel drafts, confirms live changes and keeps usage dates and pages coherent',async({page},info)=>{
+ await page.setViewportSize({width:1282,height:891});
+ const f=await setup(page,'admin','simple',false,true);
+ const liveUsage=await (await f.api('/ai/usage')).json();
+ expect(liveUsage.runtime).toBeTruthy();
+ expect(liveUsage.recent.total).toBe(0);
+ await locate(page,'/admin/ai');
+ const nav=page.getByRole('navigation',{name:'AI 管理功能'});
+ const tab=(name:string)=>nav.getByRole('button',{name,exact:true});
+ const runtime=page.getByRole('region',{name:'AI运行策略'}),quota=page.getByRole('region',{name:'AI 对话额度'}),usage=page.getByRole('region',{name:'AI 用量与运行状态'});
+ await expect(tab('运行策略')).toHaveAttribute('aria-pressed','true');
+ const concurrency=runtime.getByRole('spinbutton',{name:'全局并发上限'});
+ await expect(concurrency).toBeVisible();await expect(quota).toHaveCount(0);await expect(usage).toHaveCount(0);
+ const grid=()=>runtime.locator('fieldset').evaluate(node=>{
+   const fields=Array.from(node.querySelectorAll('label')).map(el=>el.getBoundingClientRect());
+   return {viewport:innerWidth,panel:node.closest('.pc-runtime')!.getBoundingClientRect().width,tracks:getComputedStyle(node).gridTemplateColumns,physicalColumns:new Set(fields.map(rect=>Math.round(rect.x))).size};
+ });
+ const wide=await grid();expect(wide.physicalColumns,JSON.stringify(wide)).toBe(3);
+ await page.screenshot({path:info.outputPath('admin-ai-runtime.png')});
+ const baseline=await (await f.api('/ai/runtime')).json(),newValue=baseline.limits.maxConcurrent===2?1:2;
+ await concurrency.fill(String(newValue));
+ await tab('成员额度').focus();await tab('成员额度').press('Enter');
+ await expect(quota.getByRole('button',{name:'保存默认额度'})).toBeVisible();
+ const defaultQuota=quota.getByRole('spinbutton',{name:'默认每日对话次数'});
+ const originalQuota=await defaultQuota.inputValue();
+ await defaultQuota.fill(originalQuota==='18'?'19':'18');
+ const query=quota.getByLabel('搜索成员');
+ await query.fill('合成member');
+ f.live.quotaReadFailure=true;await quota.getByRole('button',{name:'搜索',exact:true}).click();
+ await expect(quota.getByRole('alert')).toContainText('读取成员失败');
+ f.live.quotaReadFailure=false;await quota.getByRole('button',{name:'重试成员查询'}).click();
+ const edit=quota.getByRole('button',{name:'修改额度：管理中心合成member'});await expect(edit).toBeVisible();
+ await page.screenshot({path:info.outputPath('admin-ai-quota.png')});
+ await edit.click();const editor=page.getByRole('dialog',{name:'修改成员额度'});
+ await editor.getByLabel('使用默认额度').uncheck();await editor.getByRole('spinbutton').fill('17');
+ await editor.getByRole('button',{name:'保存成员额度'}).click();
+ await expect(quota.getByRole('status')).toContainText('成员额度已保存');
+ await tab('运行策略').click();await expect(concurrency).toHaveValue(String(newValue));
+ await runtime.getByRole('button',{name:'预览参数修改'}).click();
+ const preview=runtime.getByRole('region',{name:'运行配置差异'}),submit=preview.getByRole('button',{name:'确认保存运行配置'});
+ await expect(preview.getByRole('heading')).toBeFocused();await expect(submit).toBeDisabled();
+ const files=(JSON.parse(await readFile(process.env.PLAN_ADMIN_HOME_FIXTURE!,'utf8')) as Record<Role,Identity>);
+ const other=await page.request.post(origin+'/api/auth/login',{data:{email:files.secondAdmin.email,password:files.secondAdmin.password}});
+ expect(other.status()).toBe(200);
+ const headers={Authorization:'Bearer '+(await other.json()).accessToken};
+ expect((await page.request.put(origin+'/api/admin/ai/runtime',{headers,data:{version:baseline.version,limits:{...baseline.limits,timeoutSeconds:baseline.limits.timeoutSeconds===69?68:69}}})).status()).toBe(200);
+ await preview.getByRole('checkbox').check();await submit.click();
+ await expect(runtime.getByRole('alert')).toContainText('当前输入保留');
+ await expect(concurrency).toHaveValue(String(newValue));
+ page.once('dialog',dialog=>dialog.accept());await runtime.getByRole('button',{name:'读取最新运行配置'}).click();
+ await expect(concurrency).toHaveValue(String(baseline.limits.maxConcurrent));
+ await runtime.getByText(/^运行配置审计/).click();
+ await runtime.getByRole('button',{name:'预览恢复修改前参数'}).first().click();
+ await expect(preview.getByRole('heading')).toBeFocused();await expect(submit).toBeDisabled();
+ await preview.getByRole('checkbox').check();await submit.click();
+ await expect(runtime.getByRole('status')).toContainText('配置已保存');
+ await tab('成员额度').click();await expect(query).toHaveValue('合成member');await expect(defaultQuota).toHaveValue(originalQuota==='18'?'19':'18');
+ await tab('用量查询').click();await expect(usage.getByText(/^统计范围：/)).toBeVisible();
+ const first=f.live.usageQueries.at(-1)!;
+ const start=usage.getByRole('button',{name:/统计开始日期/});await start.press('Enter');
+ const dateDialog=page.getByRole('dialog');
+ await expect(dateDialog).toBeVisible();
+ const old=dayOffset(first.from,-36);
+ const oldButton=dateDialog.locator(`button[data-day="${old}"]`);
+ for(let i=0;i<3&&!(await oldButton.count());i++)await dateDialog.getByRole('button',{name:'上个月'}).click();
+ await oldButton.click();
+ await expect(start).toHaveAccessibleName(new RegExp(old));
+ const end=usage.getByRole('button',{name:/统计结束日期/});
+ await expect(end).toHaveAccessibleName(new RegExp(dayOffset(old,30)));
+ const paging=usage.getByRole('navigation',{name:'AI 请求分页'});
+ await paging.getByRole('button',{name:'下一页'}).click();
+ await expect(paging).toContainText('2 / 2 页');
+ expect(f.live.usageQueries.at(-1)).toEqual({...first,page:1});
+ f.live.usageFailure=true;await usage.getByRole('button',{name:'刷新用量'}).click();
+ await expect(usage.getByRole('alert')).toContainText('合成用量暂不可用');
+ await expect(usage.getByText('所选范围没有请求记录。')).toHaveCount(0);
+ f.live.usageFailure=false;await usage.getByRole('button',{name:'重试读取用量'}).click();
+ await expect(paging).toContainText('1 / 2 页');
+ expect(f.live.usageQueries.at(-1)).toEqual({from:old,to:dayOffset(old,30),page:0});
+ const entry=usage.locator('.usage-entries article').first();
+ await expect(entry.getByText('synthetic-request-1',{exact:false})).toBeHidden();
+ await entry.getByText('请求详情',{exact:true}).click();await expect(entry.getByText(/synthetic-request-1/)).toBeVisible();
+ await page.screenshot({path:info.outputPath('admin-ai-usage.png')});
+ await page.setViewportSize({width:410,height:740});
+ for(const name of ['用量查询','成员额度','运行策略']){await tab(name).click();await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
+ await expect.poll(async()=>(await grid()).physicalColumns).toBe(1);
+ const narrow=await grid();expect(narrow.viewport).toBe(410);
+ await writeFile(info.outputPath('admin-ai-runtime-geometry.json'),JSON.stringify({wide,narrow}));
+ await page.screenshot({path:info.outputPath('admin-ai-runtime-narrow.png'),fullPage:true});
+});
+
+test('admin ai: stars keep the three sections and native date fields',async({page})=>{
+ await setup(page,'secondAdmin','stars');
+ await page.getByRole('button',{name:'更多',exact:true}).click();
+ await page.getByRole('link',{name:'管理中心',exact:true}).click();
+ await entries(page).getByRole('link',{name:/^AI资源与用量/}).click();
+ await expect(page.getByRole('heading',{name:'AI资源与用量',exact:true})).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'AI 管理功能'})).toHaveCount(0);
+ for(const section of ['AI运行策略','AI 对话额度','AI 用量与运行状态'])await expect(page.getByRole('region',{name:section})).toBeVisible();
+ await expect(page.locator('.usage-filter input[type=date]')).toHaveCount(2);
+});
 
 test('members: dense invitation list, all statuses, read retry, re-invite draft and narrow layout',async({page},info)=>{
  const f=await setup(page,'admin');
