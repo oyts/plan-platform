@@ -242,7 +242,7 @@ test('usage history: real 53 requests, paged daily tables and recent filters ove
  await expect(usage.getByText('共 53 项',{exact:true})).toBeVisible();
  const breakdown=usage.getByText('每日趋势、失败分类与统计口径',{exact:true});
  await breakdown.click();
- await usage.getByText('查看每日AI请求数据表',{exact:true}).click();
+ await usage.getByText('查看每日AI请求数据表',{exact:true}).locator('..').press('Enter');
  await usage.getByText('每日汇总',{exact:true}).click();
  const trend=usage.getByRole('table',{name:'每日AI请求数据表'}),daily=usage.getByRole('table',{name:'每日请求汇总'});
  const trendRows=trend.locator('tbody tr'),dailyRows=daily.locator('tbody tr');
@@ -270,6 +270,11 @@ test('usage history: real 53 requests, paged daily tables and recent filters ove
  const recent=usage.locator('.usage-entries article'),pager=usage.getByRole('navigation',{name:'AI 请求分页'});
  const member=usage.getByRole('searchbox',{name:'成员姓名或邮箱'});
  const state=usage.getByRole('combobox',{name:'请求状态'});
+ const [boardBox,fullTableBox]=await Promise.all([board.boundingBox(),usage.locator('.usage-full-table .date-value-trend').boundingBox()]);
+ expect(fullTableBox!.y).toBeGreaterThanOrEqual(boardBox!.y+boardBox!.height-1);
+ expect(fullTableBox!.width).toBeGreaterThanOrEqual(boardBox!.width-28);
+ await expect(trendRows.first().locator('.value-track i')).toHaveCount(1);
+ await expect(usage.getByText(/这不是服务商账单/)).toHaveCount(0);
  await member.fill('合成member');await state.press('Enter');await page.getByRole('option',{name:'失败／额度已退回',exact:true}).click();
  f.live.usageFailure=true;await usage.getByRole('button',{name:'查询请求'}).click();await expect(usage.getByRole('alert')).toContainText('读取最近请求失败');
  await expect(usage.locator('.usage-totals dd').first()).toHaveText('53');await expect(recent).toHaveCount(0);
