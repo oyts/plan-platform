@@ -1,10 +1,11 @@
 import {expect,test,type Page} from '@playwright/test';
 import {readFile,writeFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
 
 const origin='http://127.0.0.1:43297';
 type Identity={email:string;password:string;id:string};
 type Role='admin'|'member'|'secondAdmin';
-const handles=['/access','/overview','/invitations','/ai/runtime','/operations/status','/feedback','/metrics/growth?from=2026-12-01&to=2026-12-01'] as const;
+const handles=['/access','/overview','/invitations','/governance/members','/governance/audit','/ai/runtime','/operations/status','/feedback','/metrics/growth?from=2026-12-01&to=2026-12-01'] as const;
 const destinations=[
   ['成员与邀请','/admin/members'],['反馈处理','/admin/feedback'],
   ['AI资源与用量','/admin/ai'],['运行与安全','/admin/operations'],
@@ -27,7 +28,8 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false)
  if(!file)throw Error('An isolated admin fixture is required');
  const who=(JSON.parse(await readFile(file,'utf8')) as Record<Role,Identity>)[role];
  const state={headers:{} as Record<string,string>,loginStatus:0,requests:[] as {path:string;status:number}[],
-  overviewFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[]};
+  overviewFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
+  invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[]};
  await page.exposeBinding('adminHomeBridge',async(_source,command:string,args:{request?:{path:string;method:string;query?:string;headers:Record<string,string>;body?:string}})=>{
    if(command==='desktop_info')return {serverUrl:origin,version:'0.1.30',updatesEnabled:false};
    if(command==='reminder_status')return {enabled:false};
@@ -37,6 +39,10 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false)
    if(req.path==='/api/admin/overview'){
      if(state.hold)await state.hold;
      if(state.overviewFailure)return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成服务暂不可用"}'};
+   }
+   if(role==='admin'&&req.path==='/api/admin/invitations'&&req.method==='GET'){
+     if(state.invitationReadFailure)return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成邀请暂不可用"}'};
+     if(state.invitationRows)return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify(state.invitationRows)};
    }
    if(useMetricsFixture&&role==='admin'&&(req.path==='/api/admin/metrics/growth'||req.path==='/api/admin/metrics/website')){
      const query=new URLSearchParams(req.query??'');
@@ -52,6 +58,10 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false)
    });
    const status=response.status(),body=await response.text();
    state.requests.push({path:req.path,status});
+   if(req.path==='/api/admin/invitations'&&req.method==='POST'){
+     state.createBodies.push(JSON.parse(req.body??'{}'));
+     if(state.loseCreateReplyOnce&&status===201){state.loseCreateReplyOnce=false;return {status:503,headers:{'content-type':'application/json'},body:'{"message":"测试：首次响应丢失"}'};}
+   }
    if(req.path==='/api/auth/login'&&status===200){
      state.loginStatus=status;
      state.headers={Authorization:'Bearer '+JSON.parse(body).accessToken};
@@ -75,6 +85,109 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false)
  }
  return {live:state,api};
 }
+
+test('members: dense invitation list, all statuses, read retry, re-invite draft and narrow layout',async({page},info)=>{
+ const f=await setup(page,'admin');
+ const update=(offset:number)=>new Date(Date.now()+offset).toISOString();
+ f.live.invitationRows=Array.from({length:15},(_,i)=>({
+   id:'example-'+i,email:'review-'+String(i+1).padStart(2,'0')+'@example.test',createdBy:'合成管理员',
+   expiresAt:update(i%4===2?-86400000:86400000),revokedAt:i%4===3?update(-5000):null,acceptedAt:i%4===1?update(-5000):null,
+   deliveryStatus:i%2===0?'SENT':'FALLBACK',retryAt:i===0?update(60000):null,
+ }));
+ f.live.invitationReadFailure=true;
+ await locate(page,'/admin/members');
+ const ledger=page.getByRole('region',{name:'最近邀请记录'});
+ await expect(ledger.getByRole('alert')).toContainText('读取邀请失败');
+ await expect(ledger.getByText('还没有邀请记录。')).toHaveCount(0);
+ f.live.invitationReadFailure=false;
+ await ledger.getByRole('button',{name:'重试读取邀请'}).click();
+ const list=ledger.getByRole('list',{name:'邀请列表'});
+ await expect(list.getByRole('listitem')).toHaveCount(6);
+ for(const label of ['有效','已接受','已过期','已撤销'])await expect(list.getByText(label,{exact:true}).first()).toBeVisible();
+ await expect(list.locator('.plan-tag-pill[style]')).toHaveCount(6);
+ await expect(list.getByRole('button',{name:'重新邀请 review-01@example.test'})).toBeDisabled();
+ const renew=list.getByRole('button',{name:'重新邀请 review-03@example.test'});
+ await renew.click();
+ await expect(page.getByRole('dialog').getByLabel('受邀邮箱')).toHaveValue('review-03@example.test');
+ await expect(page.getByRole('dialog').getByText(/旧链接会失效/)).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(renew).toBeFocused();
+ await expect(page.getByRole('dialog')).toHaveCount(0);
+ const next=ledger.getByRole('button',{name:'下一页'});
+ await next.click();await expect(list.getByText('review-07@example.test')).toBeVisible();
+ await next.click();await expect(list.getByRole('listitem')).toHaveCount(3);await expect(next).toBeDisabled();
+ const filter=ledger.getByRole('combobox',{name:'邀请状态'});
+ await filter.click();await page.getByRole('option',{name:'已接受'}).click();
+ await expect(list.getByRole('listitem')).toHaveCount(4);
+ await expect(list.getByText('review-02@example.test')).toBeVisible();
+ await expect(list.getByRole('button',{name:/重新邀请/})).toHaveCount(0);
+ await filter.click();await page.getByRole('option',{name:'全部状态'}).click();
+ await expect(list.getByText('review-01@example.test')).toBeVisible();
+ await expect(page.getByLabel('一次性注册链接')).toBeHidden();
+ await page.getByRole('heading',{name:'成员与邀请',exact:true}).click();
+ await page.screenshot({path:info.outputPath('admin-members-invitations-wide.png'),fullPage:true});
+ await page.setViewportSize({width:410,height:740});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await expect(ledger.getByRole('button',{name:'下一页'})).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'成员与邀请功能'}).getByRole('button')).toHaveCount(3);
+});
+
+test('members: real invitation retry and revoke, member confirmation and audit history',async({page},info)=>{
+ const f=await setup(page,'admin');
+ await locate(page,'/admin/members');
+ await page.getByRole('button',{name:'创建邀请',exact:true}).click();
+ const sheet=page.getByRole('dialog'),email='invite-ui-'+randomUUID()+'@example.test';
+ await expect(sheet.getByLabel('受邀邮箱')).toBeFocused();
+ await sheet.getByLabel('受邀邮箱').fill(email);
+ f.live.loseCreateReplyOnce=true;
+ await sheet.getByRole('button',{name:'创建邀请',exact:true}).click();
+ await expect(sheet.getByRole('alert')).toContainText('原请求编号保留');
+ await expect(sheet.getByLabel('受邀邮箱')).toBeDisabled();
+ await sheet.getByRole('button',{name:'按原编号重试'}).click();
+ await expect(sheet.getByRole('status')).toContainText('未再次发信');
+ expect(f.live.createBodies[0]).toEqual(f.live.createBodies[1]);
+ await expect(sheet.getByLabel('一次性注册链接')).toHaveCount(0);
+ await sheet.getByRole('button',{name:'关闭',exact:true}).click();
+ const row=page.getByRole('listitem').filter({hasText:email});
+ await expect(row.getByRole('button',{name:'重新邀请 '+email})).toBeDisabled();
+ const revoke=row.getByRole('button',{name:/^撤销/});
+ await revoke.click();await page.getByRole('dialog',{name:'撤销邀请'}).getByRole('button',{name:'取消'}).click();
+ await expect(revoke).toBeFocused();await expect(row.getByText('有效',{exact:true})).toBeVisible();
+ await revoke.click();await page.getByRole('dialog',{name:'撤销邀请'}).getByRole('button',{name:'撤销邀请'}).click();
+ await expect(row.getByText('已撤销',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'创建邀请',exact:true}).click();
+ await sheet.getByLabel('受邀邮箱').fill('new-invite-'+randomUUID()+'@example.test');
+ await sheet.getByRole('button',{name:'创建邀请',exact:true}).click();
+ await expect(sheet.getByLabel('一次性注册链接')).not.toHaveValue('');
+ await sheet.getByRole('button',{name:'关闭',exact:true}).click();
+ expect((await (await f.api('/invitations')).json()).every((inv:{registrationUrl?:string|null})=>!inv.registrationUrl)).toBe(true);
+ await page.getByRole('button',{name:'成员状态',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'成员停用与恢复'})).toBeVisible();
+ await page.getByRole('button',{name:'停用成员',exact:true}).click();
+ const confirm=page.getByRole('dialog',{name:'确认成员状态变更'});
+ await expect(confirm.getByRole('button',{name:'确认变更成员状态'})).toBeDisabled();
+ await confirm.getByLabel('变更原因').fill('合成界面验收');
+ await confirm.getByRole('checkbox').check();
+ await confirm.getByRole('button',{name:'确认变更成员状态'}).click();
+ await expect(page.getByRole('button',{name:'恢复成员',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'操作记录',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'成员状态操作记录'})).toBeVisible();
+ await expect(page.getByText('合成界面验收')).toBeVisible();
+ await writeFile(info.outputPath('real-invite-governance.json'),JSON.stringify({sameRequest:true,replayRedacted:true,revoked:true,oneTimeLink:true,reloadRedactsLinks:true,memberAudit:true}));
+ await page.getByRole('button',{name:'成员状态',exact:true}).click();
+ await page.getByRole('button',{name:'恢复成员',exact:true}).click();
+ await confirm.getByLabel('变更原因').fill('恢复合成验收账号');
+ await confirm.getByRole('checkbox').check();
+ await confirm.getByRole('button',{name:'确认变更成员状态'}).click();
+ await expect(page.getByRole('button',{name:'停用成员',exact:true})).toBeVisible();
+});
+
+test('members: star theme keeps embedded governance and operations keeps its own navigation',async({page})=>{
+ await setup(page,'secondAdmin','stars');await locate(page,'/admin/members');
+ await expect(page.getByRole('heading',{name:'成员状态与审计'})).toBeVisible();
+ await expect(page.getByRole('navigation',{name:'成员与邀请功能'})).toHaveCount(0);
+ await locate(page,'/admin/operations');await expect(page.getByRole('navigation',{name:'治理功能'}).getByRole('button',{name:'保留预览'})).toBeVisible();
+});
 
 test('real administrator sees the desktop overview, live data, and four working shortcuts',async({page},info)=>{
  const f=await setup(page,'admin');
