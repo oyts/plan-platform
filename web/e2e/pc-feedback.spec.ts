@@ -80,6 +80,9 @@ async function preview(page:Page){
 test('PC compact feedback requires preview and consent, invalidates edits, and shows the exact diagnostic',async({page},info)=>{
  const state=await open(page);
  await expect(inbox(page).getByText('这个列表还没有反馈。')).toBeVisible();
+ const [composeBox,inboxBox]=await Promise.all([page.getByRole('region',{name:'写一条反馈'}).boundingBox(),inbox(page).boundingBox()]);
+ expect(Math.abs(composeBox!.y-inboxBox!.y)).toBeLessThan(1);
+ expect(inboxBox!.x).toBeGreaterThan(composeBox!.x+composeBox!.width);
  const category=page.getByRole('combobox',{name:'反馈分类'});
  await category.press('Enter');await page.getByRole('option',{name:'使用困惑'}).click();
  await expect(category).toHaveText('使用困惑');

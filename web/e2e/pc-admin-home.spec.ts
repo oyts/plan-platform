@@ -171,6 +171,11 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   const list=page.getByRole('region',{name:'反馈列表'});
   const rows=list.locator('[data-feedback-item]'),pager=list.getByRole('group',{name:'反馈记录分页'});
   await expect(rows).toHaveCount(5);
+  await page.setViewportSize({width:1282,height:891});
+  const [layout,inbox]=await Promise.all([page.locator('.pc-admin-feedback .feedback-layout').boundingBox(),list.boundingBox()]);
+  expect(layout!.width).toBeGreaterThan(950);
+  expect(Math.abs(layout!.width-inbox!.width)).toBeLessThan(1);
+  await page.screenshot({path:info.outputPath('admin-feedback-full-width.png')});
   await expect(pager).toContainText('第 1 / 2 页');await pager.getByRole('button',{name:'下一页'}).press('Enter');
   await expect(rows).toHaveCount(2);
   await expect(pager).toContainText('第 2 / 2 页');

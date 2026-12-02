@@ -315,6 +315,7 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
 </style>
 <style scoped>
 .pc-admin-feedback.page{padding:16px clamp(12px,2vw,26px) 36px}
+.pc-admin-feedback .feedback-layout{grid-template-columns:minmax(0,1fr)}
 .pc-admin-feedback .page-head{padding-block:5px;margin-block:0 8px}
 .pc-admin-feedback .page-head p{margin:4px 0;color:var(--muted);font-size:.86rem}
 .pc-admin-feedback .feedback-inbox{padding:10px 12px}
