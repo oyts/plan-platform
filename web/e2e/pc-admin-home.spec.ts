@@ -868,12 +868,30 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   await diag.press('Enter');await expect(sheet.getByText(/"clientVersion"/)).toBeVisible();
   const draft=sheet.getByRole('textbox',{name:'处理说明'});
   const save=sheet.getByRole('button',{name:'保存处理记录'});
+  const reload=sheet.getByRole('button',{name:'读取最新记录（保留输入）'});
+  const footer=sheet.locator('.sheet-footer'),reading=sheet.locator('.sheet-content');
+  async function checkReplyLayout(){
+   const geometry=await footer.evaluate(node=>{
+    const rect=(part:string)=>node.querySelector(part)!.getBoundingClientRect().toJSON() as {x:number;y:number;right:number;bottom:number;height:number;width:number};
+    const font=(part:string)=>{const style=getComputedStyle(node.querySelector(part)!);return [style.fontSize,style.fontWeight,style.lineHeight,style.color];};
+    return {head:rect('h3'),read:rect('.pc-admin-reply-read'),state:rect('.select-trigger'),stateLabel:rect('.select-label'),bodyLabel:rect('.grow-field label'),body:rect('textarea'),save:rect('button[type="submit"]'),labelStyle:font('.select-label'),noteStyle:font('.grow-field label')};
+   });
+   expect(Math.abs(geometry.stateLabel.x-geometry.bodyLabel.x)).toBeLessThan(2);
+   expect(Math.abs(geometry.stateLabel.y+geometry.stateLabel.height/2-geometry.state.y-geometry.state.height/2)).toBeLessThan(2);
+   expect(geometry.labelStyle).toEqual(geometry.noteStyle);
+   expect(geometry.read.x).toBeGreaterThan(geometry.head.right);
+   expect(geometry.body.width).toBeGreaterThan(geometry.state.width*2);
+   expect(geometry.read.bottom).toBeLessThan(geometry.state.y);
+   expect(geometry.save.y).toBeGreaterThan(geometry.body.bottom);
+  }
+  await checkReplyLayout();
+  await page.screenshot({path:info.outputPath('admin-feedback-reply-wide.png')});
   async function choose(name:string){
    await sheet.getByRole('combobox',{name:'更新状态'}).click();
    await sheet.getByRole('option',{name,exact:true}).click();
   }
   await page.setViewportSize({width:410,height:540});
-  const reading=sheet.locator('.sheet-content'),footer=sheet.locator('.sheet-footer');
+  await checkReplyLayout();
   await draft.fill('长回复输入。\n'.repeat(150));
   await expect.poll(()=>draft.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true);
   const beforeScroll=(await footer.boundingBox())!.y;
@@ -892,8 +910,9 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   }})).status()).toBe(200);
   await save.click();
   await expect(sheet.getByRole('alert')).toContainText('当前文字仍保留');
+  await expect(reload).toHaveClass(/needs-read/);await expect(reload).toBeInViewport();await expect(save).toBeInViewport();
   await expect(draft).toHaveValue('合成管理员输入，应在冲突后保留。');await expect(save).toBeDisabled();
-  await sheet.getByRole('button',{name:'读取最新记录（保留输入）'}).click();
+  await reload.click();
   await expect(sheet.getByRole('status').filter({hasText:'处理说明已保留'})).toBeVisible();
   await expect(sheet.getByText('另一位合成管理员已开始处理。')).toBeVisible();
   await expect(draft).toHaveValue('合成管理员输入，应在冲突后保留。');

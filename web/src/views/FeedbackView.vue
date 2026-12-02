@@ -276,12 +276,15 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
     </article>
     <template v-if="adminCompact" #footer>
       <form v-if="detailReady" class="pc-admin-reply" aria-labelledby="pc-admin-reply-heading" @submit.prevent="sendReply">
-        <h3 id="pc-admin-reply-heading">更新状态与回复</h3>
+        <header class="pc-admin-reply-heading">
+          <h3 id="pc-admin-reply-heading">更新状态与回复</h3>
+          <button class="btn pc-admin-reply-read" :class="{'needs-read':refreshRequired}" type="button" aria-label="读取最新记录（保留输入）" :disabled="busy||requiresConnection()||ticketLoading" @click="refreshTicket()">读取最新记录</button>
+        </header>
         <p v-if="detailNotice" class="success-text" role="status">{{detailNotice}}</p>
         <p v-if="detailError" class="error-text" role="alert">{{detailError}}</p>
-        <ScheduleSelect :model-value="handling" label="更新状态" :options="handlingChoices" :disabled="busy||ticketLoading||!!ticketError||refreshRequired" @update:model-value="handling=$event as FeedbackStatus"/>
+        <ScheduleSelect class="pc-admin-reply-state" :model-value="handling" label="更新状态" :options="handlingChoices" :disabled="busy||ticketLoading||!!ticketError||refreshRequired" @update:model-value="handling=$event as FeedbackStatus"/>
         <PlanGrowText v-model="reply" label="处理说明" :maxlength="4000" :disabled="busy" :required="requiresHandlingNote"/>
-        <div class="pc-admin-reply-actions"><button class="btn primary" type="submit" :disabled="busy||requiresConnection()||ticketLoading||!!ticketError||refreshRequired||(requiresHandlingNote&&!reply.trim())">保存处理记录</button><button class="btn" type="button" :disabled="busy||requiresConnection()||ticketLoading" @click="refreshTicket()">读取最新记录（保留输入）</button></div>
+        <div class="pc-admin-reply-actions"><button class="btn primary" type="submit" :disabled="busy||requiresConnection()||ticketLoading||!!ticketError||refreshRequired||(requiresHandlingNote&&!reply.trim())">保存处理记录</button></div>
       </form>
     </template>
     </component>
@@ -369,13 +372,21 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
 @media(max-width:600px){.pc-admin-feedback .feedback-item{grid-template-columns:minmax(0,1fr) auto}.pc-admin-feedback .feedback-item time{grid-column:1/-1;text-align:left}}
 .pc-feedback-queues{display:flex;gap:8px;margin:8px 0}
 .pc-feedback-queues .btn{flex:0 1 auto;min-width:90px}
-.pc-admin-feedback-sheet .pc-admin-reply{display:grid;grid-template-columns:minmax(110px,.62fr) minmax(0,1.38fr);align-items:start;gap:7px 12px;margin:0;padding:10px 16px max(10px,env(safe-area-inset-bottom));}
-.pc-admin-reply :is(h3,p,.pc-admin-reply-actions){grid-column:1/-1;margin:0}.pc-admin-reply h3{font-size:.95rem}.pc-admin-reply :is(.success-text,.error-text){font-size:.8rem;line-height:1.35}
-.pc-admin-reply :deep(.grow-body)::after,.pc-admin-reply :deep(textarea){min-height:44px;max-height:clamp(48px,17dvh,128px)}
+.pc-admin-feedback-sheet .pc-admin-reply{display:grid;grid-template-columns:minmax(0,1fr);gap:9px;margin:0;padding:9px 16px max(10px,env(safe-area-inset-bottom));}
+.pc-admin-reply-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.pc-admin-reply-heading h3{margin:0;font-size:.95rem;line-height:1.3}
+.pc-admin-reply-read.btn{min-height:32px;padding:3px 8px;border-color:transparent;background:transparent;color:var(--blue);font-size:.8rem;line-height:1.25}
+.pc-admin-reply-read.btn:not(:disabled):is(:hover,.needs-read){border-color:var(--line);background:var(--blue-soft)}
+.pc-admin-reply :is(.success-text,.error-text){margin:0;font-size:.8rem;line-height:1.35}.pc-admin-reply .error-text{border-inline-start:2px solid currentColor;padding-inline-start:7px}
+.pc-admin-reply-state{display:grid;grid-template-columns:auto minmax(0,132px);align-items:center;gap:10px;width:fit-content;max-width:100%}
+.pc-admin-reply :deep(.select-label),.pc-admin-reply :deep(.grow-field label){margin:0;color:var(--muted);font-size:.8rem;font-weight:650;line-height:1.35}
+.pc-admin-reply-state :deep(.select-trigger){min-width:108px;min-height:34px;padding:4px 7px;font-size:.88rem}
+.pc-admin-reply :deep(.grow-field){gap:5px}
+.pc-admin-reply :deep(.grow-body)::after,.pc-admin-reply :deep(textarea){min-height:52px;max-height:clamp(54px,15dvh,118px);padding:7px 9px}
 .pc-admin-reply :deep(textarea){overflow-y:auto;overscroll-behavior:contain}
-.pc-admin-reply :deep(.select-options){top:auto;bottom:calc(100% + 5px)}
-.pc-admin-reply-actions{display:flex;flex-wrap:wrap;gap:6px 8px}.pc-admin-reply-actions .btn{min-height:36px;padding:5px 8px}
-@media(max-width:460px){.pc-admin-feedback-sheet .pc-admin-reply{padding-inline:12px;grid-template-columns:minmax(96px,.72fr) minmax(0,1.28fr);gap:6px 8px}}
+.pc-admin-reply-state :deep(.select-options){inset:auto 0 calc(100% + 5px) auto;width:max-content;min-width:108px;max-height:min(11rem,30dvh)}
+.pc-admin-reply-actions{display:flex;justify-content:flex-end;border-top:1px solid var(--line);padding-top:8px}.pc-admin-reply-actions .btn{min-height:36px;padding:5px 12px}
+@media(max-width:460px){.pc-admin-feedback-sheet .pc-admin-reply{padding-inline:12px;gap:7px}.pc-admin-reply-actions{padding-top:6px}}
 @media(max-width:620px){
   .pc-admin-feedback .feedback-item{grid-template-columns:minmax(0,1fr) auto}
   .pc-admin-feedback .feedback-item strong{grid-column:1/-1;grid-row:1}
