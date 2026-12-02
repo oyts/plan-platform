@@ -15,6 +15,24 @@ const entries=(page:Page)=>page.getByRole('navigation',{name:'管理导航'});
 const actions=(page:Page)=>page.getByRole('region',{name:'当前事项'});
 const summary=(page:Page)=>page.getByRole('region',{name:'当前概况'});
 const dayOffset=(day:string,delta:number)=>new Date(Date.parse(day)+delta*86400000).toISOString().slice(0,10);
+function syntheticOperations(){
+ const observedAt='2026-12-02T02:00:00Z',name='synthetic-verified.sql.gz';
+ let policy={keepNewest:7,retentionDays:30,backupMaxHours:26,diskMinPercent:15,version:2};
+ const evidence={backupName:name,verifiedAt:observedAt,verified:true};
+ const attempts:typeof policy[]=[];
+ return {attempts,handle(path:string,method:string,body?:string){
+  if(path==='/api/admin/metrics/runtime'&&method==='GET')return {data:{enabled:true,available:true,logComplete:true,observedAt,mailAlertsEnabled:false,note:'合成采集技术说明',thresholds:'合成阈值',minutes:[],samples:[{minute:Date.parse(observedAt)/60000,cpuPercent:14.5,memoryUsedBytes:524288000,memoryTotalBytes:1073741824,healthy:true}]}};
+  if(path==='/api/admin/operations/status'&&method==='GET')return {data:{enabled:true,mailAlertsEnabled:false,dataAvailable:true,observedAt,policy,oss:evidence,restore:evidence,diskFreeBytes:2**31,diskTotalBytes:2**33,checks:[{code:'BACKUP_OK',ok:true,message:'合成校验已核对'}],backups:[{name,completedAt:observedAt,bytes:1048576,localVerified:true}],cleanupPreview:[{name,candidate:false,reason:'合成恢复点'}]}};
+  if(path==='/api/admin/operations/alerts'&&method==='GET')return {data:[{code:'BACKUP_STALE',active:true,first_seen:observedAt,last_seen:observedAt},{code:'OSS_UNVERIFIED',active:false,first_seen:observedAt,last_seen:observedAt,resolved_at:observedAt}]};
+  if(path==='/api/admin/operations/policy'&&method==='PUT'){
+   const submitted=JSON.parse(body??'{}') as typeof policy;attempts.push(submitted);
+   if(attempts.length===1){policy={...policy,version:3};return {status:409,data:{message:'合成规则已更新，请重新读取'}};}
+   if(submitted.version!==policy.version)return {status:409,data:{message:'合成规则版本不匹配'}};
+   policy={...submitted,version:policy.version+1};return {data:policy};
+  }
+  return null;
+ }};
+}
 function syntheticMetrics(path:string,q:{from:string;to:string}){
  const days=Array.from({length:Math.round((Date.parse(q.to)-Date.parse(q.from))/86400000)+1},(_,i)=>({date:dayOffset(q.from,i),registered:i%3===0?0:2}));
  const common={...q,observedAt:'2026-12-01T16:15:00Z'};
@@ -30,7 +48,7 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
  const state={headers:{} as Record<string,string>,loginStatus:0,requests:[] as {path:string;status:number}[],
   overviewFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
   invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[],
-  governanceFailure:false,operationsFailure:false,quotaReadFailure:false,quotaClampOnce:false,quotaQueries:[] as {query:string;page:number;size:number}[],usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
+  governanceFailure:false,operationsFailure:false,operations:null as ReturnType<typeof syntheticOperations>|null,quotaReadFailure:false,quotaClampOnce:false,quotaQueries:[] as {query:string;page:number;size:number}[],usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
  await page.exposeBinding('adminHomeBridge',async(_source,command:string,args:{request?:{path:string;method:string;query?:string;headers:Record<string,string>;body?:string}})=>{
    if(command==='desktop_info')return {serverUrl:origin,version:'0.1.30',updatesEnabled:false};
    if(command==='reminder_status')return {enabled:false};
@@ -49,6 +67,11 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
      return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成成员读取暂不可用"}'};
    if(state.operationsFailure&&req.path==='/api/admin/operations/status'&&req.method==='GET')
      return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成运行状态暂不可用"}'};
+   if(role==='admin'&&state.loginStatus===200&&state.operations){
+     const mocked=state.operations.handle(req.path,req.method,req.body);
+     if(mocked)return {status:mocked.status??200,headers:{'content-type':'application/json'},body:JSON.stringify(mocked.data)};
+     if(req.method!=='GET'&&req.path.startsWith('/api/admin/operations/'))throw Error('Unexpected operations mutation');
+   }
    if(req.path==='/api/admin/ai/users'&&req.method==='GET'){
      const q=new URLSearchParams(req.query??''),index=Number(q.get('page')),size=Number(q.get('size'));
      state.quotaQueries.push({query:q.get('query')??'',page:index,size});
@@ -327,6 +350,39 @@ test('operations desk: separate evidence, retention and mail with read-only requ
    await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }
  await page.screenshot({path:info.outputPath('operations-service-narrow.png'),fullPage:true});
+});
+
+test('operations followup: readable evidence, isolated policy conflict and no maintenance action',async({page},info)=>{
+ await page.setViewportSize({width:1282,height:891});
+ const f=await setup(page,'admin'),fixture=syntheticOperations();f.live.operations=fixture;
+ await locate(page,'/admin/operations');
+ const mode=page.getByRole('navigation',{name:'运行与安全功能'});
+ const choose=(name:string)=>mode.getByRole('button',{name,exact:true}).click();
+ await expect(page.getByRole('region',{name:'服务概览'})).toContainText('1 条');
+ const runtime=page.getByRole('region',{name:'轻量运行与请求指标'});
+ await expect(runtime.getByRole('definition').filter({hasText:'14.5%'})).toBeVisible();
+ await expect(runtime.getByText('合成采集技术说明')).toBeHidden();
+ await runtime.getByText('阈值与采集说明',{exact:true}).press('Enter');
+ await expect(runtime.getByText('合成阈值')).toBeVisible();
+ await page.getByText(/^去重事件/).click();
+ await expect(page.getByText('BACKUP_STALE')).toBeVisible();await expect(page.getByText('已恢复',{exact:true})).toBeVisible();
+ await page.screenshot({path:info.outputPath('operations-evidence-wide.png'),fullPage:true});
+ await choose('备份与保留');
+ await page.getByText(/^备份文件与校验证据/).click();await expect(page.getByText('本地已校验',{exact:true})).toBeVisible();
+ await page.getByText(/^查看保留预览/).click();await expect(page.getByText('受保护：合成恢复点')).toBeVisible();
+ const keep=page.getByRole('spinbutton',{name:'至少保留最近份数'}),save=page.getByRole('button',{name:'只保存预览规则'});
+ await expect(save).toBeDisabled();await keep.fill('9');
+ await choose('服务概览');await choose('备份与保留');await expect(keep).toHaveValue('9');
+ await save.click();await expect(page.getByRole('alert')).toContainText('合成规则已更新');await expect(keep).toHaveValue('9');
+ await page.getByRole('button',{name:'重新读取状态'}).click();await expect(keep).toHaveValue('9');
+ await page.getByRole('button',{name:'重置为已读取规则'}).click();await expect(keep).toHaveValue('7');
+ await keep.fill('9');await save.click();await expect(page.getByText('规则版本 4')).toBeVisible();
+ expect(fixture.attempts.map(({version,keepNewest})=>[version,keepNewest])).toEqual([[2,9],[3,9]]);
+ await expect(page.getByText(/没有删除文件/)).toBeVisible();await expect(save).toBeDisabled();
+ await page.screenshot({path:info.outputPath('operations-policy-wide.png'),fullPage:true});
+ await page.setViewportSize({width:410,height:740});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('operations-policy-narrow.png'),fullPage:true});
 });
 
 test('admin ai: desktop quota uses six per page and retries the applied query',async({page},info)=>{
