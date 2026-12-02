@@ -56,6 +56,26 @@ class AiUsageIntegrationTest {
         var diagnostic=conversations.read(owner,session.id()).turns().getFirst().diagnostic();assertEquals(work.reservation(),diagnostic.requestId());assertEquals(100,diagnostic.details().getFirst().inputChars());assertTrue(diagnostic.details().getFirst().durationMs()>=0);
         mvc.perform(get("/api/admin/ai/usage").with(as(admin,"ADMIN"))).andExpect(status().isOk()).andExpect(jsonPath("$.reasons[0].reason").value("DRAFT_INVALID")).andExpect(jsonPath("$.reasons[0].attempts").value(1)).andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("MUST_NOT_LEAK"))));
     }
+    @Test void recentFiltersMatchAcrossAllFiftyThreeRowsWithoutChangingAggregates()throws Exception{
+        var other=user(false);
+        db.update("UPDATE users SET display_name=? WHERE id=?","合成 %_ request",owner);
+        db.update("UPDATE users SET display_name=? WHERE id=?","合成 ZX request",other);
+        AiUsageSyntheticDays.seed(db,owner,other);
+        var from=LocalDate.now(AiQuotaService.ZONE).minusDays(8).toString();
+        mvc.perform(get("/api/admin/ai/usage").with(as(admin,"ADMIN")).param("from",from)).andExpect(status().isOk()).andExpect(jsonPath("$.recent.total").value(53)).andExpect(jsonPath("$.days.length()").value(9));
+        for(int p=0;p<2;p++){
+            var body=mvc.perform(get("/api/admin/ai/usage").with(as(admin,"ADMIN")).param("from",from).param("member","%_").param("state","FAILED").param("page",String.valueOf(p)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totals.requests").value(53)).andExpect(jsonPath("$.days.length()").value(9))
+                .andExpect(jsonPath("$.recent.total").value(18)).andExpect(jsonPath("$.recent.items.length()").value(p==0?10:8)).andReturn().getResponse().getContentAsString();
+            var rows=mapper.readTree(body).path("recent").path("items");
+            Instant previous=Instant.MAX;
+            for(var item:rows){assertEquals("FAILED",item.path("state").asText());assertEquals("合成 %_ request",item.path("member").asText());var at=Instant.parse(item.path("createdAt").asText());assertFalse(at.isAfter(previous));previous=at;}
+        }
+        var email=db.queryForObject("SELECT email FROM users WHERE id=?",String.class,owner);
+        mvc.perform(get("/api/admin/ai/usage").with(as(admin,"ADMIN")).param("from",from).param("member",email.toUpperCase(Locale.ROOT))).andExpect(status().isOk()).andExpect(jsonPath("$.recent.total").value(36));
+        mvc.perform(get("/api/admin/ai/usage").with(as(admin,"ADMIN")).param("state","bad")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/admin/ai/usage").with(as(owner,"USER")).param("member",email).param("state","FAILED")).andExpect(status().isForbidden());
+    }
     @Test void repairAttemptsKnownTokensAndWaitAreSeparateFromParentTotals()throws Exception{
         conversations.enqueue(owner,session(),0,UUID.randomUUID().toString(),"synthetic");var work=conversations.claim();var start=Instant.now();db.update("update ai_jobs set created_at=? where id=?",java.sql.Timestamp.from(start.minusSeconds(10)),work.id());
         db.update("insert into ai_job_attempts(job_id,attempt_no,state,input_tokens,output_tokens,started_at) values (?,0,'REJECTED',50,60,?)",work.id(),java.sql.Timestamp.from(start));

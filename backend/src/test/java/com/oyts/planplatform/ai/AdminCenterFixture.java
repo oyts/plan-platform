@@ -12,10 +12,12 @@ import org.springframework.context.annotation.*;
 @TestConfiguration
 public class AdminCenterFixture {
     @Bean @Primary AiProvider syntheticProvider(){return request->new AiProvider.Result("{\"message\":\"合成讨论，不创建业务\",\"recommendedMode\":null,\"draft\":null}",100,128);}
-    @Bean org.springframework.boot.ApplicationRunner seed(UserAccountRepository users,org.springframework.security.crypto.password.PasswordEncoder passwords,ObjectMapper json){return args->{
+    @Bean org.springframework.boot.ApplicationRunner seed(UserAccountRepository users,org.springframework.security.crypto.password.PasswordEncoder passwords,ObjectMapper json,org.springframework.jdbc.core.JdbcTemplate db){return args->{
         var out=Path.of(System.getProperty("plan.admin.fixture.directory")).toRealPath();var credentials=out.resolve("synthetic-login.json");if(Files.exists(credentials))return;
         var entries=new LinkedHashMap<String,Object>();
-        for(String role:List.of("admin","secondAdmin","member")){String email="admin-stage-"+role.toLowerCase()+"-"+UUID.randomUUID()+"@example.test",password="Synthetic-"+UUID.randomUUID()+"!";var u=new UserAccount(email,passwords.encode(password),"管理中心合成"+role);if(!role.equals("member"))u.makeAdmin();users.saveAndFlush(u);entries.put(role,Map.of("email",email,"password",password,"id",u.getId()));}
+        var ids=new HashMap<String,String>();
+        for(String role:List.of("admin","secondAdmin","member")){String email="admin-stage-"+role.toLowerCase()+"-"+UUID.randomUUID()+"@example.test",password="Synthetic-"+UUID.randomUUID()+"!";var u=new UserAccount(email,passwords.encode(password),"管理中心合成"+role);if(!role.equals("member"))u.makeAdmin();users.saveAndFlush(u);entries.put(role,Map.of("email",email,"password",password,"id",u.getId()));ids.put(role,u.getId());}
+        if(Boolean.getBoolean("plan.admin.fixture.usage-rows"))AiUsageSyntheticDays.seed(db,ids.get("member"),ids.get("secondAdmin"));
         Files.writeString(credentials,json.writeValueAsString(entries),StandardOpenOption.CREATE_NEW);
     };}
     public static void main(String[] args)throws Exception{

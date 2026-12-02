@@ -53,14 +53,17 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
      if(state.quotaReadFailure)return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成额度读取暂不可用"}'};
      if(state.quotaClampOnce&&index>0){state.quotaClampOnce=false;return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify({items:[],page:index,size,total:6})};}
    }
-   if(useUsageFixture&&role==='admin'&&req.path==='/api/admin/ai/usage'){
+   if(role==='admin'&&req.path==='/api/admin/ai/usage'){
      const q=new URLSearchParams(req.query??''),from=q.get('from')??'',to=q.get('to')??'',index=Number(q.get('page'));
+     if(!useUsageFixture&&state.usageFailure)return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成用量暂不可用"}'};
+     if(useUsageFixture){
      state.usageQueries.push({from,to,page:index});
      const totals={requests:12,succeeded:10,failed:1,unknown:1,queued:0,running:0,untracked:0,inputTokens:541,outputTokens:1024,tokenKnownRequests:10};
      const report={from,to,timezone:'Asia/Shanghai',totals,days:[{date:to,totals}],runtime:{enabled:false,maxConcurrent:1,queueCapacity:2,queued:0,running:0,circuit:{active:0,queued:0,circuitOpen:false,retryAfterSeconds:0}},recent:{page:index,size:10,total:12,items:Array.from({length:index?2:10},(_,i)=>({
        requestId:`synthetic-request-${index*10+i+1}`,member:`合成成员 ${index*10+i+1}`,email:'usage@example.test',quotaDate:to,state:i===0?'UNKNOWN':'SUCCEEDED',quotaState:'PENDING',errorCode:i===0?'UPSTREAM_UNKNOWN':null,createdAt:to+'T08:00:00+08:00',completedAt:null,durationMs:i===0?null:1100,inputTokens:i===0?null:54,outputTokens:i===0?null:102,
      }))}};
      return {status:state.usageFailure?503:200,headers:{'content-type':'application/json'},body:JSON.stringify(state.usageFailure?{message:'合成用量暂不可用'}:report)};
+     }
    }
    if(useMetricsFixture&&role==='admin'&&(req.path==='/api/admin/metrics/growth'||req.path==='/api/admin/metrics/website')){
      const query=new URLSearchParams(req.query??'');
@@ -109,7 +112,7 @@ test('admin ai: preserves panel drafts, confirms live changes and keeps usage da
  const f=await setup(page,'admin','simple',false,true);
  const liveUsage=await (await f.api('/ai/usage')).json();
  expect(liveUsage.runtime).toBeTruthy();
- expect(liveUsage.recent.total).toBe(0);
+ expect(liveUsage.recent.total).toBe(liveUsage.totals.requests);
  await locate(page,'/admin/ai');
  const nav=page.getByRole('navigation',{name:'AI 管理功能'});
  const tab=(name:string)=>nav.getByRole('button',{name,exact:true});
@@ -209,7 +212,74 @@ test('admin ai: stars keep the three sections and native date fields',async({pag
  for(const section of ['AI运行策略','AI 对话额度','AI 用量与运行状态'])await expect(page.getByRole('region',{name:section})).toBeVisible();
  await expect(page.getByRole('group',{name:'并发与排队'})).toHaveCount(0);
  await expect(page.locator('.usage-filter input[type=date]')).toHaveCount(2);
+ await expect(page.getByRole('button',{name:'查询请求'})).toHaveCount(0);
  await expect.poll(()=>f.live.quotaQueries.at(-1)?.size).toBe(10);
+});
+
+test('usage history: real 53 requests, paged daily tables and recent filters over all dates',async({page},info)=>{
+ test.skip(!process.env.PLAN_USAGE_53_FIXTURE,'Requires the isolated 53-row usage fixture');
+ await page.setViewportSize({width:1282,height:891});
+ const f=await setup(page,'admin');
+ await page.getByRole('button',{name:'更多',exact:true}).click();
+ await page.getByRole('link',{name:'管理中心',exact:true}).click();
+ await entries(page).getByRole('link',{name:/^AI资源与用量/}).click();
+ await page.getByRole('button',{name:'用量查询',exact:true}).click();
+ const usage=page.getByRole('region',{name:'AI 用量与运行状态'});
+ await expect(usage.getByText(/^统计范围：/)).toBeVisible();
+ const end=(await (await f.api('/ai/usage')).json()).to as string;
+ const target=dayOffset(end,-8);
+ const start=usage.getByRole('button',{name:/统计开始日期/});
+ async function pickStart(day:string){
+   await start.press('Enter');const dialog=page.getByRole('dialog',{name:'选择统计开始日期'});
+   const button=dialog.locator(`button[data-day="${day}"]`);
+   for(let i=0;i<2&&!(await button.count());i++)await dialog.getByRole('button',{name:'上个月'}).click();
+   await button.click();
+ }
+ await pickStart(target);
+ await usage.getByRole('button',{name:'刷新用量'}).click();
+ await expect(usage.getByText('共 53 项',{exact:true})).toBeVisible();
+ const breakdown=usage.getByText('每日趋势、失败分类与统计口径',{exact:true});
+ await breakdown.click();
+ await usage.getByText('查看每日AI请求数据表',{exact:true}).click();
+ await usage.getByText('每日汇总',{exact:true}).click();
+ const trend=usage.getByRole('table',{name:'每日AI请求数据表'}),daily=usage.getByRole('table',{name:'每日请求汇总'});
+ const trendRows=trend.locator('tbody tr'),dailyRows=daily.locator('tbody tr');
+ await expect(trendRows).toHaveCount(7);await expect(dailyRows).toHaveCount(7);
+ await expect(trendRows.first().getByRole('cell').first()).toHaveText(end);
+ await expect(dailyRows.first().getByRole('cell')).toHaveText(['6','6','0','0']);
+ await expect(dailyRows.first().getByRole('cell').last()).toHaveCSS('text-align','right');
+ await expect(daily.getByRole('columnheader',{name:'待核实'})).toHaveCSS('text-align','right');
+ await expect(trendRows.first().getByRole('cell').last()).toHaveCSS('text-align','right');
+ await page.screenshot({path:info.outputPath('ai-usage-daily-tables-wide.png'),fullPage:true});
+ const trendPager=usage.getByRole('navigation',{name:'每日AI请求数据表分页'}),dailyPager=usage.getByRole('navigation',{name:'每日汇总分页'});
+ await trendPager.getByRole('button',{name:'下一页'}).click();await dailyPager.getByRole('button',{name:'下一页'}).click();
+ await expect(trendRows).toHaveCount(2);await expect(dailyRows).toHaveCount(2);
+ await expect(dailyRows.last().getByRole('rowheader')).toHaveText(target);
+ await page.setViewportSize({width:410,height:740});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await expect(daily.getByRole('columnheader',{name:'待核实'})).toBeVisible();
+ await dailyPager.getByRole('button',{name:'上一页'}).click();await trendPager.getByRole('button',{name:'上一页'}).click();
+ await page.screenshot({path:info.outputPath('ai-usage-daily-tables-narrow.png'),fullPage:true});
+ await page.setViewportSize({width:1282,height:891});
+ await breakdown.click();
+ const recent=usage.locator('.usage-entries article'),pager=usage.getByRole('navigation',{name:'AI 请求分页'});
+ const member=usage.getByRole('searchbox',{name:'成员姓名或邮箱'});
+ const state=usage.getByRole('combobox',{name:'请求状态'});
+ await member.fill('合成member');await state.press('Enter');await page.getByRole('option',{name:'失败／额度已退回',exact:true}).click();
+ f.live.usageFailure=true;await usage.getByRole('button',{name:'查询请求'}).click();await expect(usage.getByRole('alert')).toContainText('读取最近请求失败');
+ await expect(usage.locator('.usage-totals dd').first()).toHaveText('53');await expect(recent).toHaveCount(0);
+ f.live.usageFailure=false;await usage.getByRole('button',{name:'重试最近请求'}).click();
+ await expect(usage.getByText('共 18 项符合条件',{exact:true})).toBeVisible();
+ await expect(pager).toContainText('1 / 2 页');await expect(recent).toHaveCount(10);
+ await pager.getByRole('button',{name:'下一页'}).click();await expect(recent).toHaveCount(8);await expect(pager.getByRole('button',{name:'下一页'})).toBeDisabled();
+ for(const row of await recent.all()){await expect(row).toContainText('失败／额度已退回');await expect(row).toContainText('合成member');}
+ await page.screenshot({path:info.outputPath('ai-usage-filtered-requests.png')});
+ await pickStart(dayOffset(end,-6));await usage.getByRole('button',{name:'刷新用量'}).click();
+ await expect(pager).toContainText('1 / 2 页');await expect(usage.locator('.usage-totals dd').first()).toHaveText('42');
+ await usage.getByRole('button',{name:'清除筛选'}).click();
+ await expect(member).toHaveValue('');await expect(usage.getByText('共 42 项',{exact:true})).toBeVisible();
+ await member.fill('无匹配成员');await usage.getByRole('button',{name:'查询请求'}).click();
+ await expect(usage.getByText('没有符合筛选条件的请求。')).toBeVisible();
 });
 
 test('admin ai: desktop quota uses six per page and retries the applied query',async({page},info)=>{
