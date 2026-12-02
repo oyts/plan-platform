@@ -39,8 +39,14 @@ watch([() => props.open, dialog], ([open]) => {
 onBeforeUnmount(() => { dialog.value?.close(); unlock(); });
 </script>
 <template>
-  <dialog ref="dialog" class="app-sheet" :aria-labelledby="titleId" @cancel="requestClose" @close="unlock" @pointerdown="onPointerDown" @pointerup="onPointerUp" @pointercancel="clearBackdrop" @click="onDialogClick">
+  <dialog ref="dialog" class="app-sheet" :class="{'app-sheet--footer':$slots.footer}" :aria-labelledby="titleId" @cancel="requestClose" @close="unlock" @pointerdown="onPointerDown" @pointerup="onPointerUp" @pointercancel="clearBackdrop" @click="onDialogClick">
     <header class="sheet-header"><h2 :id="titleId">{{ title }}</h2><button type="button" class="sheet-close" :disabled="busy" aria-label="关闭面板" @click="requestClose()"><AppIcon name="close"/></button></header>
     <div class="sheet-content"><slot /></div>
+    <footer v-if="$slots.footer" class="sheet-footer"><slot name="footer"/></footer>
   </dialog>
 </template>
+<style scoped>
+.app-sheet--footer .sheet-content{flex:1 1 auto;scroll-padding-block:12px}
+.app-sheet--footer .sheet-header,.sheet-footer{flex:0 0 auto}
+.sheet-footer{min-width:0;border-top:1px solid var(--line);background:var(--paper)}
+</style>

@@ -49,6 +49,34 @@ class FeedbackIntegrationTest {
         body.put("title","不同内容");send(post("/api/feedback"),a,body,409);
         assertThat(send(get("/api/feedback"),a,null,200).path("totalElements").asInt()).isEqualTo(1);
     }
+    @Test void adminQueuesFilterBeforeCountingAndKeepExactAndPersonalCalls()throws Exception{
+        var member=account(false);var admin=account(true);
+        long pending=send(get("/api/admin/feedback?status=PENDING"),admin,null,200).path("totalElements").asLong();
+        long handled=send(get("/api/admin/feedback?status=HANDLED"),admin,null,200).path("totalElements").asLong();
+        String moved=null;
+        for(String status:List.of("IN_PROGRESS","NEEDS_INFO","RESOLVED","CLOSED")){
+            String id=send(post("/api/feedback"),member,body(),201).path("ticket").path("id").asText();
+            send(put("/api/admin/feedback/"+id),admin,Map.of("status",status,"body","合成处理记录。","version",0),200);
+            if(status.equals("CLOSED"))moved=id;
+        }
+        for(var entry:Map.of("PENDING",Set.of("OPEN","IN_PROGRESS","NEEDS_INFO"),"HANDLED",Set.of("RESOLVED","CLOSED")).entrySet()){
+            var result=send(get("/api/admin/feedback?status="+entry.getKey()+"&size=1&page=1"),admin,null,200);
+            assertThat(result.path("totalElements").asLong()).isEqualTo((entry.getKey().equals("PENDING")?pending:handled)+2);
+            assertThat(result.path("totalPages").asLong()).isEqualTo(result.path("totalElements").asLong());
+            assertThat(result.path("content").size()).isEqualTo(1);
+            assertThat(result.path("content").get(0).path("status").asText()).isIn(entry.getValue());
+        }
+        send(get("/api/admin/feedback?status=PENDING"),member,null,403);
+        send(get("/api/feedback?status=PENDING"),member,null,400);
+        send(get("/api/feedback?status=HANDLED"),admin,null,400);
+        send(get("/api/admin/feedback?status=INVALID"),admin,null,400);
+        assertThat(send(get("/api/feedback?status=CLOSED"),member,null,200).path("totalElements").asLong()).isEqualTo(1);
+        assertThat(send(get("/api/feedback?status=ALL"),member,null,200).path("totalElements").asLong()).isEqualTo(4);
+        assertThat(send(get("/api/admin/feedback?status=CLOSED"),admin,null,200).path("content").get(0).path("status").asText()).isEqualTo("CLOSED");
+        send(post("/api/feedback/"+moved+"/replies"),member,Map.of("body","补充后重新进入待处理。","version",1),200);
+        assertThat(send(get("/api/admin/feedback?status=PENDING"),admin,null,200).path("totalElements").asLong()).isEqualTo(pending+3);
+        assertThat(send(get("/api/admin/feedback?status=HANDLED"),admin,null,200).path("totalElements").asLong()).isEqualTo(handled+1);
+    }
     @Test void repliesAdvanceOneVersionProtectConflictsAndReopen()throws Exception{
         var a=account(false);var admin=account(true);var created=send(post("/api/feedback"),a,body(),201);String id=created.path("ticket").path("id").asText();
         var handled=send(put("/api/admin/feedback/"+id),admin,Map.of("status","NEEDS_INFO","body","请补充日期范围。","version",0),200);

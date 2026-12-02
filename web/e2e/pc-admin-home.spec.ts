@@ -44,7 +44,7 @@ function syntheticMetrics(path:string,q:{from:string;to:string}){
  return {...common,enabled:true,days:samples,pv:samples.reduce((n,d)=>n+d.pv,0),dailyVisitorSum:samples.reduce((n,d)=>n+d.dailyVisitors,0),withoutVisitorEstimate:0,visitorMeaning:'真实契约合成访客口径'};
 }
 
-async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,useUsageFixture=false) {
+async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,useUsageFixture=false,desktop=true) {
  const file=process.env.PLAN_ADMIN_HOME_FIXTURE;
  if(!file)throw Error('An isolated admin fixture is required');
  const who=(JSON.parse(await readFile(file,'utf8')) as Record<Role,Identity>)[role];
@@ -119,13 +119,22 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
    }
    return {status,headers:response.headers(),body};
  });
- await page.addInitScript(({id,origin,theme})=>{
+ if(!desktop)await page.route('**/api/**',async route=>{
+   const req=route.request(),url=new URL(req.url());
+   // The isolated proxy presents the browser and API under the same origin.
+   const headers={...req.headers()};if(headers.origin===url.origin)headers.origin=origin;
+   const response=await page.request.fetch(origin+url.pathname+url.search,{method:req.method(),headers,data:req.postData()??undefined,timeout:10000});
+   if(url.pathname==='/api/auth/login')state.loginStatus=response.status();
+   state.requests.push({path:url.pathname+url.search,status:response.status()});
+   await route.fulfill({response});
+ });
+ await page.addInitScript(({id,origin,theme,desktop})=>{
    localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(origin)}:${encodeURIComponent(id)}`,JSON.stringify({version:1,chosen:true,theme,showIp:false}));
    localStorage.setItem('plan-platform:release-highlights-seen',JSON.stringify([JSON.stringify(['native','0.1.30',''])]));
    const win=window as unknown as {adminHomeBridge:(cmd:string,args:unknown)=>unknown};
-   Object.assign(win,{isTauri:true,__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>win.adminHomeBridge(cmd,args)}});
- },{id:who.id,origin,theme});
- await page.goto('/#/login');
+   if(desktop)Object.assign(win,{isTauri:true,__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>win.adminHomeBridge(cmd,args)}});
+ },{id:who.id,origin,theme,desktop});
+ await page.goto(desktop?'/#/login':'/login');
  await page.getByLabel('邮箱',{exact:true}).fill(who.email,{timeout:10000});
  await page.getByLabel('密码',{exact:true}).fill(who.password,{timeout:10000});
  await page.getByRole('button',{name:'登录',exact:true}).click();
@@ -827,6 +836,10 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   await expect(show).toBeVisible();await show.press('Enter');await expect(page).toHaveURL(/#\/admin\/feedback$/);
   const list=page.getByRole('region',{name:'反馈列表'});
   const rows=list.locator('[data-feedback-item]'),pager=list.getByRole('group',{name:'反馈记录分页'});
+  const group=list.getByRole('group',{name:'反馈分组'}),pending=group.getByRole('button',{name:'待处理',exact:true}),handled=group.getByRole('button',{name:'已处理',exact:true});
+  await expect(pending).toHaveAttribute('aria-pressed','true');
+  await handled.press('Enter');await expect(list.getByText('暂无已处理反馈。')).toBeVisible();
+  await pending.press('Enter');
   await expect(rows).toHaveCount(5);
   await expect(rows.first().getByText('待处理',{exact:true})).toBeVisible();
   await page.setViewportSize({width:1282,height:891});
@@ -841,8 +854,11 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   await page.getByRole('option',{name:'待处理',exact:true}).click();
   await expect(rows).toHaveCount(5);await expect(pager).toContainText('第 1 / 2 页');
   const id=(await rows.first().getAttribute('data-feedback-item'))!;
+  const longHistory='合成处理记录。\n'.repeat(100);
+  expect((await secondPage.request.put(origin+'/api/admin/feedback/'+id,{headers:second.live.headers,data:{status:'OPEN',body:longHistory,version:0}})).status()).toBe(200);
   await rows.first().press('Enter');
   const sheet=page.getByRole('dialog',{name:'处理反馈'});
+  await expect(sheet.getByRole('button',{name:'关闭面板'})).toBeFocused();
   await expect(sheet.getByRole('heading',{name:'反馈原文'})).toBeVisible();
   await expect(sheet.getByRole('heading',{name:'补充与处理记录'})).toBeVisible();
   await expect(sheet.getByRole('heading',{name:'更新状态与回复'})).toBeVisible();
@@ -856,6 +872,17 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
    await sheet.getByRole('combobox',{name:'更新状态'}).click();
    await sheet.getByRole('option',{name,exact:true}).click();
   }
+  await page.setViewportSize({width:410,height:540});
+  const reading=sheet.locator('.sheet-content'),footer=sheet.locator('.sheet-footer');
+  await draft.fill('长回复输入。\n'.repeat(150));
+  await expect.poll(()=>draft.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true);
+  const beforeScroll=(await footer.boundingBox())!.y;
+  await reading.evaluate(el=>{el.scrollTop=el.scrollHeight;});
+  await expect.poll(()=>reading.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  expect(Math.abs((await footer.boundingBox())!.y-beforeScroll)).toBeLessThan(1);
+  await expect(save).toBeInViewport();
+  await page.screenshot({path:info.outputPath('admin-feedback-fixed-footer-short.png')});
+  await draft.fill('');
   await choose('已解决');await expect(save).toBeDisabled();
   await draft.fill('合成管理员输入，应在冲突后保留。');
   const latest=await admin.api('/feedback/'+id);
@@ -873,7 +900,8 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   await choose('已解决');await save.click();
   await expect(sheet.getByText('处理记录已保存。')).toBeVisible();
   await expect(sheet.getByText('合成管理员输入，应在冲突后保留。')).toBeVisible();
-  await expect(sheet.getByText('管理员处理',{exact:true})).toHaveCount(2);
+  await expect(sheet.getByText('管理员处理',{exact:true})).toHaveCount(3);
+  await page.setViewportSize({width:1282,height:891});
   await page.screenshot({path:info.outputPath('admin-feedback-detail-wide.png')});
   await page.setViewportSize({width:410,height:730});
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -881,6 +909,14 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   await page.keyboard.press('Escape');await expect(sheet).toBeHidden();await expect(list.getByRole('heading',{name:'反馈列表'})).toBeFocused();
   await expect(rows).toHaveCount(5);await expect(list.getByText('共 6 条')).toBeVisible();
   await page.screenshot({path:info.outputPath('admin-feedback-list.png'),fullPage:true});
+  await list.getByRole('combobox',{name:'处理状态'}).click();await page.getByRole('option',{name:'全部状态',exact:true}).click();
+  await pager.getByRole('button',{name:'下一页'}).click();await expect(rows).toHaveCount(1);
+  await rows.first().press('Enter');await expect(draft).toBeVisible();
+  await choose('已关闭');await draft.fill('最后一条进入已处理队列。');await save.click();
+  await expect(sheet.getByText('处理记录已保存。')).toBeVisible();await page.keyboard.press('Escape');
+  await expect(rows).toHaveCount(5);await expect(pager).toHaveCount(0);await expect(list.getByText('共 5 条')).toBeVisible();
+  await handled.press('Enter');await expect(rows).toHaveCount(2);
+  await expect(rows.filter({hasText:'已解决'})).toHaveCount(1);await expect(rows.filter({hasText:'已关闭'})).toHaveCount(1);
   admin.live.feedbackListFailure=true;
   await list.getByRole('combobox',{name:'处理状态'}).click();await page.getByRole('option',{name:'已解决',exact:true}).click();
   await expect(list.getByRole('alert')).toContainText('合成反馈列表暂不可用');
@@ -895,4 +931,18 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   expect(states).toContain(409);
   await writeFile(info.outputPath('real-feedback-handling.json'),JSON.stringify({created:7,pageSize:5,scope:'isolated',conflict:409,replyRetained:true,finalStatus:'RESOLVED'}));
  }finally{await memberPage.close();await secondPage.close();}
+});
+
+test('web feedback keeps exact status filters without the desktop footer',async({page})=>{
+ const f=await setup(page,'admin','simple',false,false,false);
+ await page.getByRole('button',{name:'更多',exact:true}).click();
+ await page.getByRole('link',{name:'管理中心',exact:true}).click();
+ await entries(page).getByRole('link',{name:/^反馈处理/}).click();
+ const list=page.getByRole('region',{name:'管理员处理'});
+ const filter=list.getByRole('combobox',{name:'处理状态',exact:true});
+ await expect(filter).toBeVisible();await expect(filter).toHaveValue('ALL');
+ await filter.selectOption('IN_PROGRESS');
+ await expect.poll(()=>f.live.requests.some(item=>item.path.includes('/api/admin/feedback?status=IN_PROGRESS')&&item.status===200)).toBe(true);
+ await expect(list.getByRole('group',{name:'反馈分组'})).toHaveCount(0);
+ await expect(page.locator('.sheet-footer')).toHaveCount(0);
 });

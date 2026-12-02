@@ -22,7 +22,7 @@ class FeedbackController {
 class AdminFeedbackController {
     private final FeedbackService service;AdminFeedbackController(FeedbackService service){this.service=service;}
     private <T> ResponseEntity<T> reply(T value){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(value);}
-    @GetMapping ResponseEntity<PageResponse<FeedbackDtos.Summary>> list(@RequestParam(defaultValue="ALL") String status,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return reply(service.list(null,status,page,size));}
+    @GetMapping ResponseEntity<PageResponse<FeedbackDtos.Summary>> list(@RequestParam(defaultValue="ALL") String status,@RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size){return reply(service.listAdmin(status,page,size));}
     @GetMapping("/{id}") ResponseEntity<FeedbackDtos.Detail> read(@PathVariable String id){return reply(service.read(null,id));}
     @PutMapping("/{id}") ResponseEntity<FeedbackDtos.Detail> handle(@PathVariable String id,@Valid @RequestBody FeedbackDtos.Handle r){return reply(service.handle(id,r));}
 }

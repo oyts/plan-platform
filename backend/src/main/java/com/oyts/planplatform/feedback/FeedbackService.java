@@ -18,6 +18,8 @@ class FeedbackService {
     private final EntityManager em;private final ObjectMapper mapper;
     FeedbackService(EntityManager em,ObjectMapper mapper){this.em=em;this.mapper=mapper;}
     private static final Set<String> STATUSES=Set.of("OPEN","IN_PROGRESS","NEEDS_INFO","RESOLVED","CLOSED");
+    private static final Map<String,Set<String>> QUEUES=Map.of(
+        "PENDING",Set.of("OPEN","IN_PROGRESS","NEEDS_INFO"),"HANDLED",Set.of("RESOLVED","CLOSED"));
     private static final Set<String> DIAGNOSTIC_KEYS=Set.of("schemaVersion","clientVersion","serverVersion","apiVersion","platform","occurredAt","errorKind","requestId","queueCount","conflictCount");
     private static final Set<String> ERROR_KINDS=Set.of("NONE","NETWORK_OR_TLS","TLS","AUTH","PERMISSION","VERSION","BUSY","VALIDATION","CONFLICT","SERVER","UNKNOWN");
     private static final String VERSION="[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}([+-][A-Za-z0-9.-]{1,24})?";
@@ -38,13 +40,20 @@ class FeedbackService {
         var ticket=new FeedbackTicket(user,r,fingerprint,diagnostic);em.persist(ticket);em.flush();return detail(ticket);
     }
     PageResponse<FeedbackDtos.Summary> list(String owner,String status,int page,int size) {
+        return list(owner,status,page,size,false);
+    }
+    PageResponse<FeedbackDtos.Summary> listAdmin(String status,int page,int size) {
+        return list(null,status,page,size,true);
+    }
+    private PageResponse<FeedbackDtos.Summary> list(String owner,String status,int page,int size,boolean grouped) {
         if(page<0||page>100000||size<1||size>50)throw new IllegalArgumentException("页码或每页数量无效。");
-        if(!status.equals("ALL")&&!STATUSES.contains(status))throw new IllegalArgumentException("反馈状态无效。");
-        String where=" where 1=1"+(owner==null?"":" and f.owner.id=:owner")+(status.equals("ALL")?"":" and f.status=:status");
+        Set<String> filter=status.equals("ALL")?null:STATUSES.contains(status)?Set.of(status):grouped?QUEUES.get(status):null;
+        if(filter==null&&!status.equals("ALL"))throw new IllegalArgumentException("反馈状态无效。");
+        String where=" where 1=1"+(owner==null?"":" and f.owner.id=:owner")+(filter==null?"":" and f.status in :statuses");
         var rows=em.createQuery("from FeedbackTicket f"+where+" order by f.updatedAt desc,f.id",FeedbackTicket.class);
         var count=em.createQuery("select count(f) from FeedbackTicket f"+where,Long.class);
         if(owner!=null){rows.setParameter("owner",owner);count.setParameter("owner",owner);}
-        if(!status.equals("ALL")){rows.setParameter("status",status);count.setParameter("status",status);}
+        if(filter!=null){rows.setParameter("statuses",filter);count.setParameter("statuses",filter);}
         long total=count.getSingleResult();
         return new PageResponse<>(rows.setFirstResult(Math.multiplyExact(page,size)).setMaxResults(size).getResultList().stream().map(this::summary).toList(),page,size,total,(int)((total+size-1)/size));
     }
