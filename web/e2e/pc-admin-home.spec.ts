@@ -30,7 +30,7 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
  const state={headers:{} as Record<string,string>,loginStatus:0,requests:[] as {path:string;status:number}[],
   overviewFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
   invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[],
-  governanceFailure:false,quotaReadFailure:false,quotaClampOnce:false,quotaQueries:[] as {query:string;page:number;size:number}[],usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
+  governanceFailure:false,operationsFailure:false,quotaReadFailure:false,quotaClampOnce:false,quotaQueries:[] as {query:string;page:number;size:number}[],usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
  await page.exposeBinding('adminHomeBridge',async(_source,command:string,args:{request?:{path:string;method:string;query?:string;headers:Record<string,string>;body?:string}})=>{
    if(command==='desktop_info')return {serverUrl:origin,version:'0.1.30',updatesEnabled:false};
    if(command==='reminder_status')return {enabled:false};
@@ -47,6 +47,8 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
    }
    if(state.governanceFailure&&req.path==='/api/admin/governance/members'&&req.method==='GET')
      return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成成员读取暂不可用"}'};
+   if(state.operationsFailure&&req.path==='/api/admin/operations/status'&&req.method==='GET')
+     return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成运行状态暂不可用"}'};
    if(req.path==='/api/admin/ai/users'&&req.method==='GET'){
      const q=new URLSearchParams(req.query??''),index=Number(q.get('page')),size=Number(q.get('size'));
      state.quotaQueries.push({query:q.get('query')??'',page:index,size});
@@ -283,6 +285,43 @@ test('usage history: real 53 requests, paged daily tables and recent filters ove
  await expect(member).toHaveValue('');await expect(usage.getByText('共 42 项',{exact:true})).toBeVisible();
  await member.fill('无匹配成员');await usage.getByRole('button',{name:'查询请求'}).click();
  await expect(usage.getByText('没有符合筛选条件的请求。')).toBeVisible();
+});
+
+test('operations desk: separate evidence, retention and mail with read-only requests',async({page},info)=>{
+ await page.setViewportSize({width:1282,height:891});
+ const f=await setup(page,'admin');
+ f.live.operationsFailure=true;
+ await page.getByRole('button',{name:'更多',exact:true}).click();
+ await page.getByRole('link',{name:'管理中心',exact:true}).click();
+ await entries(page).getByRole('link',{name:/^运行与安全/}).click();
+ const mode=page.getByRole('navigation',{name:'运行与安全功能'});
+ const button=(name:string)=>mode.getByRole('button',{name,exact:true});
+ await expect(button('服务概览')).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('alert')).toContainText('合成运行状态暂不可用');
+ f.live.operationsFailure=false;await page.getByRole('button',{name:'重新读取状态'}).click();
+ await expect(page.getByRole('region',{name:'服务概览'})).toContainText('未取得可信证据');
+ await expect(page.getByRole('region',{name:'轻量运行与请求指标'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'核对并记录站内告警'})).toBeDisabled();
+ for(const path of ['/api/admin/mail','/api/admin/operations/mail-status','/api/admin/operations/policy-audit'])
+   expect(f.live.requests.some(req=>req.path===path)).toBe(false);
+ await page.screenshot({path:info.outputPath('operations-service-wide.png')});
+ await button('备份与保留').click();
+ await expect(page.getByRole('heading',{name:'备份证据'})).toBeVisible();
+ await page.getByText(/^查看保留预览/).click();
+ await expect(page.getByText('暂无可验证清单，未生成删除建议。')).toBeVisible();
+ await page.getByText('规则审计',{exact:true}).click();
+ await expect(page.getByText('暂无规则记录。')).toBeVisible();
+ await page.screenshot({path:info.outputPath('operations-backup-wide.png')});
+ await button('邮件服务').click();
+ await expect(page.getByRole('region',{name:'账号邮件服务'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'发送管理员测试邮件'})).toBeDisabled();
+ await expect(page.getByRole('region',{name:'告警邮件投递状态'})).toBeVisible();
+ await page.setViewportSize({width:410,height:740});
+ for(const name of ['邮件服务','备份与保留','服务概览']){
+   await button(name).click();
+   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
+ await page.screenshot({path:info.outputPath('operations-service-narrow.png'),fullPage:true});
 });
 
 test('admin ai: desktop quota uses six per page and retries the applied query',async({page},info)=>{
