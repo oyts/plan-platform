@@ -45,6 +45,29 @@ class GovernanceOperationsIntegrationTest {
         var disabled=change(admin,user,false,0,200);change(admin,user,true,0,409);assertThat(db.queryForObject("select count(*) from member_governance_audit where target_id=?",Long.class,user.id())).isEqualTo(1);change(admin,user,true,disabled.path("version").asLong(),200);
         assertThat(read(admin,"/admin/governance/members?search="+user.email()).path("totalElements").asInt()).isEqualTo(1);
     }
+    @Test void governanceFiltersCountBeforePagingAndKeepUnfilteredContracts()throws Exception{
+        var admin=account(true);var first=account(false);var second=account(false);
+        String label="filter-"+UUID.randomUUID();
+        db.update("update users set display_name=? where id in (?,?)",label,first.id(),second.id());
+        var before=read(admin,"/admin/governance/audit?action=DISABLE").path("totalElements").asLong();
+        var disabled=change(admin,first,false,0,200);
+        change(admin,second,false,0,200);
+        change(admin,first,true,disabled.path("version").asLong(),200);
+        var base=get("/api/admin/governance/members").param("search",label).param("enabled","false").param("size","1");
+        var row=send(base,admin,null,200);
+        assertThat(row.path("totalElements").asInt()).isEqualTo(1);
+        assertThat(row.path("totalPages").asInt()).isEqualTo(1);
+        assertThat(row.path("content").get(0).path("id").asText()).isEqualTo(second.id());
+        assertThat(send(get("/api/admin/governance/members").param("search",label),admin,null,200).path("totalElements").asInt()).isEqualTo(2);
+        assertThat(send(get("/api/admin/governance/members").param("search",first.email()).param("enabled","false"),admin,null,200).path("totalElements").asInt()).isZero();
+        var audit=read(admin,"/admin/governance/audit?action=DISABLE&size=1&page=1");
+        assertThat(audit.path("totalElements").asLong()).isEqualTo(before+2);
+        assertThat(audit.path("totalPages").asLong()).isEqualTo(before+2);
+        assertThat(audit.path("content").get(0).path("action").asText()).isEqualTo("DISABLE");
+        assertThat(read(admin,"/admin/governance/audit?action=RESTORE&size=1").path("content").get(0).path("action").asText()).isEqualTo("RESTORE");
+        send(get("/api/admin/governance/audit").param("action","UNKNOWN"),admin,null,400);
+        send(get("/api/admin/governance/audit").param("action","RESTORE"),first,null,401);
+    }
     private Map<String,Object> healthy(){List<Map<String,Object>> backups=new ArrayList<>();for(int i=0;i<10;i++){Instant when=Instant.now().minus(Duration.ofDays(i==9?50:i));String name="plan_platform-mysql-"+DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC).format(when)+".sql.gz";backups.add(Map.of("name",name,"completedAt",when.toString(),"bytes",128,"sha256",String.format("%064x",i+1),"localVerified",true));}
         return new HashMap<>(Map.of("schemaVersion",1,"observedAt",Instant.now().toString(),"backups",backups,"catalogComplete",true,"oss",Map.of("sha256",String.format("%064x",1),"verifiedAt",Instant.now().toString(),"verified",true),"drill",Map.of("sha256",String.format("%064x",1),"completedAt",Instant.now().toString(),"matched",true),"disk",Map.of("freeBytes",50,"totalBytes",100),"failures",List.of()));}
     @Test void metadataIsWhitelistOnlyAndCleanupPreservesVerifiedRecoveryPointsWithoutDeletingAnything()throws Exception{

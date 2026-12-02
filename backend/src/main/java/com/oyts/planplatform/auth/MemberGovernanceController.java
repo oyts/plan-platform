@@ -23,10 +23,14 @@ class MemberGovernanceController {
     private final JdbcTemplate db;private final EntityManager em;private final RefreshTokenRepository refresh;private final boolean enabled;
     MemberGovernanceController(JdbcTemplate db,EntityManager em,RefreshTokenRepository refresh,@Value("${app.governance.enabled:false}")boolean enabled){this.db=db;this.em=em;this.refresh=refresh;this.enabled=enabled;}
     @GetMapping("/config") Object config(){return Map.of("enabled",enabled,"mode","NEXT_ONLINE_REQUEST","revokesRefreshSessions",true,"oldTokensReviveOnRestore",false,"offlineIdentityHours",24);}
-    @GetMapping("/members") @Transactional(readOnly=true) PageResponse<Member> members(@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="20")int size,@RequestParam(defaultValue="")String search){
+    @GetMapping("/members") @Transactional(readOnly=true) PageResponse<Member> members(@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="20")int size,@RequestParam(defaultValue="")String search,@RequestParam(required=false)Boolean enabled){
         bounds(page,size);if(search.length()>190)throw new IllegalArgumentException("搜索过长。");String query="%"+search.trim().toLowerCase(Locale.ROOT).replace("!","!!").replace("%","!%").replace("_","!_")+"%";
-        String where=" where lower(email) like ? escape '!' or lower(display_name) like ? escape '!'";
-        long total=db.queryForObject("select count(*) from users"+where,Long.class,query,query);var content=db.query("select id,email,display_name,role,enabled,version from users"+where+" order by created_at desc,id limit ? offset ?",(rs,n)->new Member(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getBoolean(5),rs.getLong(6)),query,query,size,(long)page*size);
+        String where=" where (lower(email) like ? escape '!' or lower(display_name) like ? escape '!')";
+        var args=new ArrayList<Object>();args.add(query);args.add(query);
+        if(enabled!=null){where+=" and enabled=?";args.add(enabled);}
+        long total=db.queryForObject("select count(*) from users"+where,Long.class,args.toArray());
+        args.add(size);args.add((long)page*size);
+        var content=db.query("select id,email,display_name,role,enabled,version from users"+where+" order by created_at desc,id limit ? offset ?",(rs,n)->new Member(rs.getString(1),rs.getString(2),rs.getString(3),rs.getString(4),rs.getBoolean(5),rs.getLong(6)),args.toArray());
         return new PageResponse<>(content,page,size,total,(int)((total+size-1)/size));
     }
     @PutMapping("/members/{id}") @Transactional Member change(@AuthenticationPrincipal Jwt jwt,@PathVariable String id,@Valid @RequestBody Change request){
@@ -41,6 +45,14 @@ class MemberGovernanceController {
         }
         return new Member(user.getId(),user.getEmail(),user.getDisplayName(),user.getRole(),user.isEnabled(),user.getVersion());
     }
-    @GetMapping("/audit") @Transactional(readOnly=true) PageResponse<Map<String,Object>> audit(@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="20")int size){bounds(page,size);long total=db.queryForObject("select count(*) from member_governance_audit",Long.class);var content=db.queryForList("select id,actor_id,target_id,action,reason,created_at from member_governance_audit order by created_at desc,id limit ? offset ?",size,(long)page*size);return new PageResponse<>(content,page,size,total,(int)((total+size-1)/size));}
+    enum AuditAction { DISABLE, RESTORE }
+    @GetMapping("/audit") @Transactional(readOnly=true) PageResponse<Map<String,Object>> audit(@RequestParam(defaultValue="0")int page,@RequestParam(defaultValue="20")int size,@RequestParam(required=false)AuditAction action){
+        bounds(page,size);String where=action==null?"":" where action=?";
+        var args=new ArrayList<Object>();if(action!=null)args.add(action.name());
+        long total=db.queryForObject("select count(*) from member_governance_audit"+where,Long.class,args.toArray());
+        args.add(size);args.add((long)page*size);
+        var content=db.queryForList("select id,actor_id,target_id,action,reason,created_at from member_governance_audit"+where+" order by created_at desc,id limit ? offset ?",args.toArray());
+        return new PageResponse<>(content,page,size,total,(int)((total+size-1)/size));
+    }
     private void bounds(int page,int size){if(page<0||page>100000||size<1||size>100)throw new IllegalArgumentException("分页参数无效。");}
 }

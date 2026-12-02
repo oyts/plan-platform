@@ -29,7 +29,8 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false)
  const who=(JSON.parse(await readFile(file,'utf8')) as Record<Role,Identity>)[role];
  const state={headers:{} as Record<string,string>,loginStatus:0,requests:[] as {path:string;status:number}[],
   overviewFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
-  invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[]};
+  invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[],
+  governanceFailure:false};
  await page.exposeBinding('adminHomeBridge',async(_source,command:string,args:{request?:{path:string;method:string;query?:string;headers:Record<string,string>;body?:string}})=>{
    if(command==='desktop_info')return {serverUrl:origin,version:'0.1.30',updatesEnabled:false};
    if(command==='reminder_status')return {enabled:false};
@@ -44,6 +45,8 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false)
      if(state.invitationReadFailure)return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成邀请暂不可用"}'};
      if(state.invitationRows)return {status:200,headers:{'content-type':'application/json'},body:JSON.stringify(state.invitationRows)};
    }
+   if(state.governanceFailure&&req.path==='/api/admin/governance/members'&&req.method==='GET')
+     return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成成员读取暂不可用"}'};
    if(useMetricsFixture&&role==='admin'&&(req.path==='/api/admin/metrics/growth'||req.path==='/api/admin/metrics/website')){
      const query=new URLSearchParams(req.query??'');
      const dates={from:query.get('from')??'',to:query.get('to')??''};
@@ -187,6 +190,44 @@ test('members: star theme keeps embedded governance and operations keeps its own
  await expect(page.getByRole('heading',{name:'成员状态与审计'})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'成员与邀请功能'})).toHaveCount(0);
  await locate(page,'/admin/operations');await expect(page.getByRole('navigation',{name:'治理功能'}).getByRole('button',{name:'保留预览'})).toBeVisible();
+});
+
+test('members: real filtered governance pages, search, failure retry and audit',async({page},info)=>{
+ const f=await setup(page,'admin');
+ for(let i=1;i<=8;i++){
+   const account=await page.request.post(origin+'/api/auth/register',{data:{email:`review-member-${i}@example.test`,password:'Synthetic-Browser-Only-123!',displayName:`合成验收成员 ${i}`}});
+   expect(account.status()).toBe(201);
+   const {user}=await account.json();
+   const result=await page.request.put(origin+'/api/admin/governance/members/'+user.id,{headers:f.live.headers,data:{enabled:false,version:0,reason:`合成停用原因 ${i}`}});
+   expect(result.status()).toBe(200);
+   if(i===8)expect((await page.request.put(origin+'/api/admin/governance/members/'+user.id,{headers:f.live.headers,data:{enabled:true,version:(await result.json()).version,reason:'合成恢复原因'}})).status()).toBe(200);
+ }
+ await locate(page,'/admin/members');
+ await page.getByRole('button',{name:'成员状态',exact:true}).click();
+ const members=page.getByRole('region',{name:'成员停用与恢复'}),rows=members.getByRole('listitem');
+ const choose=async(label:string,option:string)=>{await page.getByRole('combobox',{name:label}).click();await page.getByRole('option',{name:option,exact:true}).click();};
+ await choose('成员登录状态','停用');await expect(members.getByText('共 7 人')).toBeVisible();
+ await expect(rows).toHaveCount(6);
+ await page.screenshot({path:info.outputPath('admin-member-status.png')});
+ const next=members.getByRole('button',{name:'下一页'});
+ f.live.governanceFailure=true;await next.click();await expect(members.getByRole('alert')).toContainText('读取失败');
+ await expect(rows).toHaveCount(0);
+ f.live.governanceFailure=false;await members.getByRole('button',{name:'重试读取'}).click();
+ await expect(members.getByText('2 / 2 页')).toBeVisible();await expect(rows).toHaveCount(1);await expect(next).toBeDisabled();
+ await members.getByLabel('搜索成员').fill('review-member-8@example.test');
+ await members.getByRole('button',{name:'查询成员'}).click();await expect(members.getByText('没有符合条件的成员。')).toBeVisible();
+ await choose('成员登录状态','启用');await expect(rows).toHaveCount(1);
+ await expect(rows.first()).toContainText('合成验收成员 8');
+ await page.getByRole('button',{name:'操作记录',exact:true}).click();
+ const audit=page.getByRole('region',{name:'成员状态操作记录'}),records=audit.getByRole('listitem');
+ const auditCount=(await (await f.api('/governance/audit?action=DISABLE')).json()).totalElements;
+ await choose('操作类型','停用');await expect(audit.getByText(`共 ${auditCount} 条`)).toBeVisible();await expect(records).toHaveCount(6);
+ await page.screenshot({path:info.outputPath('admin-member-audit.png')});
+ await audit.getByRole('button',{name:'下一页'}).click();await expect(audit.getByText('2 / 2 页')).toBeVisible();
+ await choose('操作类型','恢复');await expect(records.first().getByText('合成恢复原因')).toBeVisible();
+ await expect(audit.getByRole('button',{name:'上一页'})).toHaveCount(0);
+ await page.setViewportSize({width:410,height:740});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
 test('real administrator sees the desktop overview, live data, and four working shortcuts',async({page},info)=>{
