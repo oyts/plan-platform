@@ -3,10 +3,11 @@ import { computed, nextTick, ref, useId } from 'vue';
 import { localDate, shiftDate } from '@/todos';
 import { scheduleWeek, validScheduleDate } from '@/scheduleWindow';
 
-const props=withDefaults(defineProps<{modelValue:string; min?:string; max?:string; label?:string; required?:boolean; disabled?:boolean; describedBy?:string; invalid?:boolean}>(),{label:'补做日期'});
+const props=withDefaults(defineProps<{modelValue:string; min?:string; max?:string; label?:string; required?:boolean; disabled?:boolean; describedBy?:string; invalid?:boolean; today?:string}>(),{label:'补做日期'});
 const emit=defineEmits<{'update:modelValue':[date:string]}>();
 const id=useId(), calendar=ref<HTMLDialogElement>(), trigger=ref<HTMLButtonElement>();
-const active=ref(localDate()), isOpen=ref(false);
+const today=()=>props.today||localDate();
+const active=ref(today()), isOpen=ref(false);
 const month=computed(()=>active.value.slice(0,7));
 const weekDays=['一','二','三','四','五','六','日'];
 const weeks=computed(()=>{
@@ -27,7 +28,7 @@ function activate(next:string) {
 }
 function open(){
   if(props.disabled)return;
-  const chosen=validScheduleDate(props.modelValue)?props.modelValue:localDate();
+  const chosen=validScheduleDate(props.modelValue)?props.modelValue:today();
   isOpen.value=true;
   calendar.value?.showModal();
   activate(chosen);
@@ -93,12 +94,12 @@ function gridKey(event:KeyboardEvent){
           <tbody><tr v-for="week in weeks" :key="week[0]">
             <td v-for="date in week" :key="date" :aria-selected="date===modelValue">
               <button type="button" class="calendar-day" :class="{ outside:!date.startsWith(month), chosen:date===modelValue }" :data-day="date"
-                :aria-label="titleOf(date)" :aria-current="date===localDate()?'date':undefined" :tabindex="date===active?0:-1"
+                :aria-label="titleOf(date)" :aria-current="date===today()?'date':undefined" :tabindex="date===active?0:-1"
                 :disabled="!inRange(date)" @click="pick(date)">{{ Number(date.slice(8)) }}</button>
             </td>
           </tr></tbody>
         </table>
-        <footer><button v-if="!required" type="button" class="btn" :disabled="!modelValue" @click="pick('')">清除选择</button><button type="button" class="btn" :disabled="!inRange(localDate())" @click="pick(localDate())">今天</button><button type="button" class="btn" @click="close">取消</button></footer>
+        <footer><button v-if="!required" type="button" class="btn" :disabled="!modelValue" @click="pick('')">清除选择</button><button type="button" class="btn" :disabled="!inRange(today())" @click="pick(today())">今天</button><button type="button" class="btn" @click="close">取消</button></footer>
       </section>
     </dialog>
   </div>

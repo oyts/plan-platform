@@ -52,7 +52,7 @@ onMounted(load);
     </div>
     <p v-else>当前没有待处理反馈或正在等待、执行的 AI 请求。</p>
   </section>
-  <GrowthMetricsPanel/>
+  <GrowthMetricsPanel compact/>
 </div>
 <div v-else class="page"><header class="page-head"><div><h1>管理总览</h1><p>这里只汇总账号与服务元数据，不读取成员的私人计划、对话或备份正文。</p></div><button class="btn" :disabled="busy" @click="load">刷新总览</button></header><p v-if="error" role="alert">{{error}}</p><p v-if="busy" role="status">正在读取管理摘要…</p>
 <template v-if="value"><p class="helper-text">读取时间 {{new Date(value.observedAt).toLocaleString('zh-CN')}} · 当前快照，不代表历史趋势或活跃人数</p><dl class="admin-metrics"><div v-for="(label,key) in {members:'账号总数',enabledMembers:'启用账号',activeInvitations:'有效邀请',queuedAi:'AI等待请求',runningAi:'AI执行请求',openFeedback:'待处理反馈'}" :key="key"><dt>{{label}}</dt><dd>{{value[key]}}</dd></div></dl></template>
@@ -78,20 +78,6 @@ onMounted(load);
 .pc-admin-action-links{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
 .pc-admin-action-links a{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:4px 8px;text-decoration:none}
 .pc-admin-action-links strong{font-variant-numeric:tabular-nums}
-.pc-admin-home :deep(.metrics){display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;gap:5px 10px;margin-block-start:8px;padding:12px}
-.pc-admin-home :deep(.metrics>*){grid-column:1/-1;min-width:0}
-.pc-admin-home :deep(.metrics>h2){font-size:1.12rem;margin:0 0 4px}
-.pc-admin-home :deep(.metrics>nav){grid-column:1;flex-wrap:wrap;gap:4px}
-.pc-admin-home :deep(.metrics>form){grid-column:2;gap:5px;flex-wrap:wrap;margin:0;width:auto}
-.pc-admin-home :deep(.metrics>form label){gap:3px;min-width:0}
-.pc-admin-home :deep(.metrics>form input),.pc-admin-home :deep(.metrics>nav .btn),.pc-admin-home :deep(.metrics>form .btn){min-height:32px;height:32px;padding:4px 7px}
-.pc-admin-home :deep(.metrics>dl){margin:4px 0}
-.pc-admin-home :deep(.metrics>dl>div){padding:8px}
-.pc-admin-home :deep(.metrics>dl dd){font-size:1.35rem;margin:3px 0 0}
-@media(max-width:800px){
-  .pc-admin-home :deep(.metrics>nav),.pc-admin-home :deep(.metrics>form){grid-column:1/-1}
-  .pc-admin-home :deep(.metrics>form){display:flex}
-}
 @media(max-width:680px){
   :global(.admin-body:has(>.admin-content>.pc-admin-home)>.admin-nav){grid-template-columns:repeat(2,minmax(0,1fr))}
   :global(.admin-body:has(>.admin-content>.pc-admin-home)>.admin-nav>a){display:flex;align-items:center;gap:5px;min-height:38px;padding-block:5px}
