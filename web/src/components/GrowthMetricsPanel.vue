@@ -59,14 +59,14 @@ onMounted(load);
     <template v-if="growth">
       <p class="helper-text">北京时间 {{growth.from}} 至 {{growth.to}} · 更新 {{new Date(growth.observedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}}</p>
       <dl><div><dt>累计注册账号</dt><dd>{{growth.totalRegistered}}</dd></div><div><dt>其中停用账号</dt><dd>{{growth.disabled}}</dd></div><div><dt>范围内新增</dt><dd>{{growth.registeredInRange}}</dd></div></dl>
-      <AggregateTrend title="每日新增注册" :from="growth.from" :to="growth.to" :rows="growth.days.map(d=>({date:d.date,value:d.registered}))" :meaning="growth.meaning" :table-page-size="compact?7:undefined"/>
+      <AggregateTrend title="每日新增注册" :from="growth.from" :to="growth.to" :rows="growth.days.map(d=>({date:d.date,value:d.registered}))" :meaning="growth.meaning" :table-page-size="compact?7:undefined" :aligned-table="compact"/>
     </template>
     <template v-if="website">
       <p v-if="compact">{{website.enabled?'官网自愿分析已启用':'官网自愿分析未启用'}}</p>
       <p v-else>{{website.enabled?'官网自愿分析已启用':'官网自愿分析未启用，历史不补造'}} · 只记录主动参与者的介绍页有效浏览；不会把健康检查或API轮询当PV。</p>
       <dl><div><dt>参与分析浏览量PV</dt><dd>{{website.pv}}</dd></div><div><dt>日去重访客合计</dt><dd>{{website.dailyVisitorSum}}</dd></div><div><dt>无法估算访客的浏览</dt><dd>{{website.withoutVisitorEstimate}}</dd></div></dl>
-      <AggregateTrend title="官网有效浏览PV" :from="website.from" :to="website.to" :rows="website.days.map(d=>({date:d.date,value:d.pv}))" :meaning="compact?undefined:'只展示实际采集日期；拒绝分析、拦截、机器人与清缓存会影响统计，不等于网站全部请求。'"/>
-      <AggregateTrend title="匿名访客估算（日去重）" :from="website.from" :to="website.to" :rows="website.days.map(d=>({date:d.date,value:d.dailyVisitors}))" :meaning="compact?undefined:website.visitorMeaning"/>
+      <AggregateTrend title="官网有效浏览PV" :from="website.from" :to="website.to" :rows="website.days.map(d=>({date:d.date,value:d.pv}))" :meaning="compact?undefined:'只展示实际采集日期；拒绝分析、拦截、机器人与清缓存会影响统计，不等于网站全部请求。'" :aligned-table="compact"/>
+      <AggregateTrend title="匿名访客估算（日去重）" :from="website.from" :to="website.to" :rows="website.days.map(d=>({date:d.date,value:d.dailyVisitors}))" :meaning="compact?undefined:website.visitorMeaning" :aligned-table="compact"/>
     </template>
   </section>
 </template>

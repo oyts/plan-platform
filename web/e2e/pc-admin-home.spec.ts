@@ -727,6 +727,11 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   expect(Math.abs(layout!.width-inbox!.width)).toBeLessThan(1);
   await page.screenshot({path:info.outputPath('admin-feedback-full-width.png')});
   await expect(pager).toContainText('第 1 / 2 页');await pager.getByRole('button',{name:'下一页'}).press('Enter');
+  await uv.locator('summary').press('Enter');
+  await expect(panel.locator('.date-value-trend')).toHaveCount(3);
+  await expect(pv.getByText(/天无记录，未按 0 计/)).toBeVisible();
+  const zero=pv.getByRole('row',{name:`${dayOffset(today,-29)} 0`}).locator('.zero-value');
+  await expect(zero).toHaveText('0');await expect(zero.locator('i')).toHaveCount(0);
   await expect(rows).toHaveCount(2);
   await expect(pager).toContainText('第 2 / 2 页');
   await list.getByRole('combobox',{name:'处理状态'}).click();
