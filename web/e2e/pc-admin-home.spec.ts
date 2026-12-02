@@ -17,13 +17,16 @@ const summary=(page:Page)=>page.getByRole('region',{name:'当前概况'});
 const dayOffset=(day:string,delta:number)=>new Date(Date.parse(day)+delta*86400000).toISOString().slice(0,10);
 function syntheticOperations(){
  const observedAt='2026-12-02T02:00:00Z',name='synthetic-verified.sql.gz';
+ const knownAlerts:Record<string,string>={OPS_DATA_UNAVAILABLE:'运维状态证据不足',BACKUP_STALE:'本地备份缺失或超过时限',OSS_UNVERIFIED:'OSS 备份尚未校验',RESTORE_UNVERIFIED:'缺少近期恢复演练证据',DISK_LOW:'备份磁盘空间不足',CATALOG_INCOMPLETE:'备份目录清单不完整',BACKUP_FAILED:'本地备份失败',OSS_FAILED:'OSS 备份操作失败',RESTORE_FAILED:'恢复演练失败',RUNTIME_UNAVAILABLE:'运行采集不可用',CPU_PRESSURE:'主机 CPU 使用率偏高',MEMORY_PRESSURE:'主机内存使用率偏高',SERVICE_UNAVAILABLE:'本机服务就绪检查失败',HTTP_5XX:'HTTP 5xx 错误增多',AUTH_FAILURES:'登录失败增多',RATE_SPIKE:'请求限流次数骤增',SCAN_SPIKE:'疑似扫描请求增多',TRAFFIC_SPIKE:'请求量骤增'};
+ const counts={backup:9,preview:12};
+ const backup=(i:number)=>i===0?name:`synthetic-${i+1}-${'long-name-'.repeat(10)}.sql.gz`;
  let policy={keepNewest:7,retentionDays:30,backupMaxHours:26,diskMinPercent:15,version:2};
  const evidence={backupName:name,verifiedAt:observedAt,verified:true};
  const attempts:typeof policy[]=[];
- return {attempts,handle(path:string,method:string,body?:string){
+ return {attempts,counts,knownAlerts,handle(path:string,method:string,body?:string){
   if(path==='/api/admin/metrics/runtime'&&method==='GET')return {data:{enabled:true,available:true,logComplete:true,observedAt,mailAlertsEnabled:false,note:'合成采集技术说明',thresholds:'合成阈值',minutes:[],samples:[{minute:Date.parse(observedAt)/60000,cpuPercent:14.5,memoryUsedBytes:524288000,memoryTotalBytes:1073741824,healthy:true}]}};
-  if(path==='/api/admin/operations/status'&&method==='GET')return {data:{enabled:true,mailAlertsEnabled:false,dataAvailable:true,observedAt,policy,oss:evidence,restore:evidence,diskFreeBytes:2**31,diskTotalBytes:2**33,checks:[{code:'BACKUP_OK',ok:true,message:'合成校验已核对'}],backups:[{name,completedAt:observedAt,bytes:1048576,localVerified:true}],cleanupPreview:[{name,candidate:false,reason:'合成恢复点'}]}};
-  if(path==='/api/admin/operations/alerts'&&method==='GET')return {data:[{code:'BACKUP_STALE',active:true,first_seen:observedAt,last_seen:observedAt},{code:'OSS_UNVERIFIED',active:false,first_seen:observedAt,last_seen:observedAt,resolved_at:observedAt}]};
+  if(path==='/api/admin/operations/status'&&method==='GET')return {data:{enabled:true,mailAlertsEnabled:false,dataAvailable:true,observedAt,policy,oss:evidence,restore:evidence,diskFreeBytes:2**31,diskTotalBytes:2**33,checks:[{code:'BACKUP_OK',ok:true,message:'合成校验已核对'}],backups:Array.from({length:counts.backup},(_,i)=>({name:backup(i),completedAt:observedAt,bytes:1048576,localVerified:i===0})),cleanupPreview:Array.from({length:counts.preview},(_,i)=>({name:backup(i),candidate:i>4,reason:i===0?'合成恢复点':'合成保留检查'}))}};
+  if(path==='/api/admin/operations/alerts'&&method==='GET')return {data:[...Object.keys(knownAlerts),'NEW_OPS_CODE'].map(code=>({code,active:code==='DISK_LOW',first_seen:observedAt,last_seen:observedAt,resolved_at:code==='DISK_LOW'?null:observedAt}))};
   if(path==='/api/admin/operations/policy'&&method==='PUT'){
    const submitted=JSON.parse(body??'{}') as typeof policy;attempts.push(submitted);
    if(attempts.length===1){policy={...policy,version:3};return {status:409,data:{message:'合成规则已更新，请重新读取'}};}
@@ -336,7 +339,7 @@ test('operations desk: separate evidence, retention and mail with read-only requ
  await page.screenshot({path:info.outputPath('operations-service-wide.png')});
  await button('备份与保留').click();
  await expect(page.getByRole('heading',{name:'备份证据'})).toBeVisible();
- await page.getByText(/^查看保留预览/).click();
+ await page.getByRole('button',{name:/^查看保留预览/}).click();
  await expect(page.getByText('暂无可验证清单，未生成删除建议。')).toBeVisible();
  await page.getByText('规则审计',{exact:true}).click();
  await expect(page.getByText('暂无规则记录。')).toBeVisible();
@@ -366,11 +369,37 @@ test('operations followup: readable evidence, isolated policy conflict and no ma
  await runtime.getByText('阈值与采集说明',{exact:true}).press('Enter');
  await expect(runtime.getByText('合成阈值')).toBeVisible();
  await page.getByText(/^去重事件/).click();
- await expect(page.getByText('BACKUP_STALE')).toBeVisible();await expect(page.getByText('已恢复',{exact:true})).toBeVisible();
+ const active=page.locator('.pc-ops-alert--active'),resolved=page.locator('.pc-ops-alert--resolved');
+ await expect(active).toContainText('备份磁盘空间不足');await expect(active).toContainText('待处理');
+ await expect(resolved).toHaveCount(18);
+ for(const label of Object.values(fixture.knownAlerts))await expect(page.getByText(label,{exact:true})).toBeVisible();
+ await expect(resolved.filter({hasText:'其他运维告警'})).toContainText('代码：NEW_OPS_CODE');
+ await expect(resolved.filter({hasText:'OSS 备份尚未校验'})).toContainText(/首次.+最近.+恢复/);
  await page.screenshot({path:info.outputPath('operations-evidence-wide.png'),fullPage:true});
  await choose('备份与保留');
- await page.getByText(/^备份文件与校验证据/).click();await expect(page.getByText('本地已校验',{exact:true})).toBeVisible();
- await page.getByText(/^查看保留预览/).click();await expect(page.getByText('受保护：合成恢复点')).toBeVisible();
+ const backupToggle=page.getByRole('button',{name:/^备份文件与校验证据/}),previewToggle=page.getByRole('button',{name:/^查看保留预览/});
+ const backups=page.getByRole('region',{name:/^备份文件与校验证据/}),preview=page.getByRole('region',{name:/^查看保留预览/});
+ const backupPager=page.getByRole('navigation',{name:'备份文件与校验证据分页'}),previewPager=page.getByRole('navigation',{name:'查看保留预览分页'});
+ const rows='.pc-ops-ledger-row';
+ await backupToggle.press('Enter');await expect(backups.getByText('本地已校验',{exact:true})).toBeVisible();
+ await previewToggle.click();await expect(preview.getByText('受保护：合成恢复点')).toBeVisible();
+ await expect(backups.locator(rows)).toHaveCount(5);await expect(preview.locator(rows)).toHaveCount(5);
+ await backupPager.getByRole('button',{name:'下一页'}).press('Enter');
+ await expect(backupToggle).toHaveAttribute('aria-expanded','true');await expect(backups.locator(rows)).toHaveCount(4);
+ await expect(backupPager.getByRole('button',{name:'下一页'})).toBeDisabled();await expect(previewPager).toContainText('第 1 / 3 页');
+ await previewPager.getByRole('button',{name:'下一页'}).click();await previewPager.getByRole('button',{name:'下一页'}).click();
+ await expect(previewToggle).toHaveAttribute('aria-expanded','true');await expect(preview.locator(rows)).toHaveCount(2);
+ await expect(backupPager).toContainText('第 2 / 2 页');
+ expect(fixture.attempts).toHaveLength(0);
+ await page.screenshot({path:info.outputPath('operations-paged-wide.png'),fullPage:true});
+ await page.setViewportSize({width:410,height:740});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('operations-paged-narrow.png'),fullPage:true});
+ await page.setViewportSize({width:1282,height:891});
+ fixture.counts.backup=3;fixture.counts.preview=6;
+ await page.getByRole('button',{name:'重新读取状态'}).click();
+ await expect(backups.locator(rows)).toHaveCount(3);await expect(backupPager).toHaveCount(0);
+ await expect(previewPager).toContainText('第 2 / 2 页');await expect(preview.locator(rows)).toHaveCount(1);
  const keep=page.getByRole('spinbutton',{name:'至少保留最近份数'}),save=page.getByRole('button',{name:'只保存预览规则'});
  await expect(save).toBeDisabled();await keep.fill('9');
  await choose('服务概览');await choose('备份与保留');await expect(keep).toHaveValue('9');
