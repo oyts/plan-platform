@@ -17,6 +17,7 @@ import { isSimplePlanDesktop } from '@/pcPlanFields';
 import AppSheet from '@/components/AppSheet.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
+import PlanTagPill from '@/components/PlanTagPill.vue';
 
 const props=withDefaults(defineProps<{adminMode?:boolean}>(),{adminMode:false});
 const compact=computed(()=>!props.adminMode&&isSimplePlanDesktop());
@@ -36,6 +37,7 @@ const refreshRequired=ref(false);
 const categoryChoices=Object.entries(feedbackCategories).map(([value,label])=>({value,label}));
 const statusChoices=[{value:'ALL',label:'全部'},...Object.entries(feedbackStatuses).map(([value,label])=>({value,label}))];
 const handlingChoices=statusChoices.slice(1);
+const statusColor:Record<FeedbackStatus,string>={OPEN:'#98610a',IN_PROGRESS:'#002fa7',NEEDS_INFO:'#7046a8',RESOLVED:'#047857',CLOSED:'#526074'};
 let detailTrigger:HTMLElement|undefined, detailScroll=0;
 let active=true, listRead=0, ticketRead=0;
 const dirty=computed(()=>JSON.stringify(draft)!==saved.value);
@@ -235,16 +237,25 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
     <p v-else-if="sheetMode&&listError" class="error-text" role="alert">未能读取反馈列表：{{listError}}</p>
     <p v-else-if="!rows" class="helper-text">{{sheetMode?'点击「刷新列表」读取反馈。':'联网后可读取反馈记录。草稿不会自动发送。'}}</p><p v-else-if="!rows.content.length" class="empty">{{sheetMode&&status!=='ALL'?'没有符合所选状态的反馈。':'这个列表还没有反馈。'}}</p>
     <template v-if="!sheetMode||(!listLoading&&!listError&&!requiresConnection())">
-      <button v-for="item in rows?.content" :key="item.id" class="feedback-item" :data-feedback-item="sheetMode?item.id:undefined" :aria-haspopup="sheetMode?'dialog':undefined" :aria-current="(sheetMode?ticketTarget:selected?.ticket.id)===item.id?'true':undefined" :disabled="busy" @click="readTicket(item.id,$event)"><span class="feedback-status">{{feedbackStatuses[item.status]}} · {{feedbackCategories[item.category]}}</span><strong>{{item.title}}</strong><small>{{new Date(item.updatedAt).toLocaleString('zh-CN')}}</small></button>
-      <footer v-if="rows&&(!sheetMode||rows.totalElements>0)" class="pagination-bar"><span>共 {{rows.totalElements}} 条</span><div class="button-row" v-if="!sheetMode"><button class="btn" :disabled="busy||page===0" @click="move(-1)">上一页</button><button class="btn" :disabled="busy||page>=rows.totalPages-1" @click="move(1)">下一页</button></div></footer>
+      <p v-if="adminCompact&&rows&&rows.totalElements" class="pc-admin-feedback-count">{{status==='ALL'?'全部反馈':feedbackStatuses[status as FeedbackStatus]}} · 共 {{rows.totalElements}} 条</p>
+      <button v-for="item in rows?.content" :key="item.id" class="feedback-item" :data-feedback-item="sheetMode?item.id:undefined" :aria-haspopup="sheetMode?'dialog':undefined" :aria-current="(sheetMode?ticketTarget:selected?.ticket.id)===item.id?'true':undefined" :disabled="busy" @click="readTicket(item.id,$event)">
+        <template v-if="adminCompact"><span class="pc-feedback-item-copy"><strong>{{item.title}}</strong><small>{{feedbackCategories[item.category]}}</small></span><PlanTagPill :name="feedbackStatuses[item.status]" :color="statusColor[item.status]"/><time :datetime="item.updatedAt">{{new Date(item.updatedAt).toLocaleString('zh-CN')}}</time></template>
+        <template v-else><span class="feedback-status">{{feedbackStatuses[item.status]}} · {{feedbackCategories[item.category]}}</span><strong>{{item.title}}</strong><small>{{new Date(item.updatedAt).toLocaleString('zh-CN')}}</small></template>
+      </button>
+      <footer v-if="!adminCompact&&rows&&(!sheetMode||rows.totalElements>0)" class="pagination-bar"><span>共 {{rows.totalElements}} 条</span><div class="button-row" v-if="!sheetMode"><button class="btn" :disabled="busy||page===0" @click="move(-1)">上一页</button><button class="btn" :disabled="busy||page>=rows.totalPages-1" @click="move(1)">下一页</button></div></footer>
     </template>
     <component :is="sheetMode?AppSheet:'div'" v-show="sheetMode||selected" v-bind="sheetMode?{open:sheetOpen,title:adminCompact?'处理反馈':'反馈详情',titleId:'pc-feedback-detail-heading',class:['pc-feedback-sheet',{'pc-admin-feedback-sheet':adminCompact}],busy,initialFocus:'.sheet-close',exactBackdrop:true}:{}" @close="closeDetail">
     <p v-if="sheetMode&&detailNotice" class="success-text" role="status">{{detailNotice}}</p>
     <p v-if="sheetMode&&detailError" class="error-text" role="alert">{{detailError}}</p>
     <p v-if="sheetMode&&ticketLoading" class="helper-text" role="status">正在读取反馈详情…</p>
     <div v-if="sheetMode&&ticketError"><p class="error-text" role="alert">未能读取反馈详情：{{ticketError}}</p><button class="btn" type="button" :disabled="busy||requiresConnection()" @click="refreshTicket(ticketTarget)">重试读取详情</button></div>
-    <article v-if="selected&&(!sheetMode||selected.ticket.id===ticketTarget)" class="feedback-detail" aria-label="反馈详情"><p class="feedback-status">{{feedbackStatuses[selected.ticket.status]}} · {{selected.ticket.id}}</p><h3>{{selected.ticket.title}}</h3><section v-if="adminCompact" class="pc-admin-report"><h4>用户报告</h4><dl><dt>操作步骤</dt><dd>{{selected.steps}}</dd><dt>期望结果</dt><dd>{{selected.expectedResult}}</dd><dt>实际结果</dt><dd>{{selected.actualResult}}</dd></dl></section><dl v-else><dt>操作步骤</dt><dd>{{selected.steps}}</dd><dt>期望结果</dt><dd>{{selected.expectedResult}}</dd><dt>实际结果</dt><dd>{{selected.actualResult}}</dd></dl><details v-if="selected.diagnostic"><summary>已提交的诊断摘要</summary><pre>{{JSON.stringify(selected.diagnostic,null,2)}}</pre></details>
-      <h3>{{adminCompact?'处理记录':'处理与补充'}}</h3><p v-if="!selected.messages.length" class="helper-text">暂时没有处理记录。</p><ol class="feedback-messages"><li v-for="message in selected.messages" :key="message.id"><header><strong>{{message.authorKind==='ADMIN'?'管理员':'反馈用户'}}</strong><time>{{new Date(message.createdAt).toLocaleString('zh-CN')}}</time></header><p>{{message.body}}</p></li></ol>
+    <article v-if="selected&&(!sheetMode||selected.ticket.id===ticketTarget)" class="feedback-detail" aria-label="反馈详情">
+      <header v-if="adminCompact" class="pc-admin-ticket-title"><h3>{{selected.ticket.title}}</h3><PlanTagPill :name="feedbackStatuses[selected.ticket.status]" :color="statusColor[selected.ticket.status]"/><p>{{feedbackCategories[selected.ticket.category]}} · 更新于 {{new Date(selected.ticket.updatedAt).toLocaleString('zh-CN')}}</p></header>
+      <template v-else><p class="feedback-status">{{feedbackStatuses[selected.ticket.status]}} · {{selected.ticket.id}}</p><h3>{{selected.ticket.title}}</h3></template>
+      <section v-if="adminCompact" class="pc-admin-report"><h4>反馈原文</h4><dl><dt>操作步骤</dt><dd>{{selected.steps}}</dd><dt>期望结果</dt><dd>{{selected.expectedResult}}</dd><dt>实际结果</dt><dd>{{selected.actualResult}}</dd></dl></section>
+      <dl v-else><dt>操作步骤</dt><dd>{{selected.steps}}</dd><dt>期望结果</dt><dd>{{selected.expectedResult}}</dd><dt>实际结果</dt><dd>{{selected.actualResult}}</dd></dl>
+      <details v-if="!adminCompact&&selected.diagnostic"><summary>已提交的诊断摘要</summary><pre>{{JSON.stringify(selected.diagnostic,null,2)}}</pre></details>
+      <div :class="{'pc-admin-history':adminCompact}"><h3>{{adminCompact?'补充与处理记录':'处理与补充'}}</h3><p v-if="!selected.messages.length" class="helper-text">{{adminCompact?'暂无补充或处理记录。':'暂时没有处理记录。'}}</p><ol class="feedback-messages"><li v-for="message in selected.messages" :key="message.id" :class="{'by-admin':adminCompact&&message.authorKind==='ADMIN'}"><header><strong>{{adminCompact?(message.authorKind==='ADMIN'?'管理员处理':'用户补充'):(message.authorKind==='ADMIN'?'管理员':'反馈用户')}}</strong><time :datetime="message.createdAt">{{new Date(message.createdAt).toLocaleString('zh-CN')}}</time></header><p>{{message.body}}</p></li></ol></div>
       <form @submit.prevent="sendReply">
         <h3 v-if="adminCompact">更新状态与回复</h3>
         <ScheduleSelect v-if="adminCompact" :model-value="handling" label="更新状态" :options="handlingChoices" :disabled="busy||ticketLoading||!!ticketError||refreshRequired" @update:model-value="handling=$event as FeedbackStatus"/>
@@ -255,6 +266,7 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
         <p class="helper-text">不要填写秘密或私人计划内容。若记录已在其他设备更新，会保留你的输入并要求核对，不会强行覆盖。</p>
         <div class="button-row"><button class="btn primary" :disabled="busy||requiresConnection()||(sheetMode&&(ticketLoading||!!ticketError))||(adminCompact&&(refreshRequired||(requiresHandlingNote&&!reply.trim())))">{{admin?'保存处理记录':'发送补充'}}</button><button class="btn" type="button" :disabled="busy||requiresConnection()||(sheetMode&&ticketLoading)" @click="refreshTicket()">读取最新记录（保留输入）</button></div>
       </form>
+      <details v-if="adminCompact" class="pc-admin-ticket-diagnostic"><summary>{{selected.diagnostic?'诊断摘要与反馈编号':'反馈编号'}}</summary><p>反馈编号：{{selected.ticket.id}}</p><pre v-if="selected.diagnostic">{{JSON.stringify(selected.diagnostic,null,2)}}</pre></details>
     </article>
     </component>
   </section></div>
@@ -329,6 +341,16 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
 .pc-admin-feedback-sheet .pc-admin-report,.pc-admin-feedback-sheet .feedback-detail form{margin:10px 0;padding:9px;border:1px solid var(--line);border-radius:6px}
 .pc-admin-feedback-sheet .feedback-detail details{margin:8px 0 12px}
 .pc-admin-feedback-sheet .feedback-detail form p{margin:0}
+.pc-admin-feedback .feedback-filters{padding:8px 10px;margin:6px 0;border:1px solid var(--line);border-radius:7px;background:#f7f7f8}
+.pc-admin-feedback .pc-admin-feedback-count{color:var(--muted);font-size:.79rem;font-variant-numeric:tabular-nums;margin:8px 0 2px;padding-inline:6px}
+.pc-admin-feedback .feedback-item{grid-template-columns:minmax(0,1fr) minmax(4.5rem,auto) minmax(8.6rem,auto);gap:4px 12px;padding:8px 12px}
+.pc-feedback-item-copy{display:grid;gap:2px;min-width:0}.pc-feedback-item-copy strong{font-size:.94rem}.pc-admin-feedback .feedback-item time{font-size:.79rem;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+.pc-admin-feedback-sheet .pc-admin-ticket-title{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:start;overflow-wrap:anywhere}
+.pc-admin-feedback-sheet .pc-admin-ticket-title h3{font-size:1.15rem}.pc-admin-ticket-title p{grid-column:1/-1;margin:0;color:var(--muted);font-size:.8rem}
+.pc-admin-feedback-sheet .pc-admin-report dl{margin:0}.pc-admin-feedback-sheet .pc-admin-report dt{margin-top:9px}.pc-admin-feedback-sheet .pc-admin-report dd{margin-top:2px}
+.pc-admin-history{margin:14px 0}.pc-admin-feedback-sheet .pc-admin-history li{margin:5px 0;padding:8px;border-bottom:0;border-inline-start:2px solid var(--line);background:#f7f7f8}.pc-admin-feedback-sheet .pc-admin-history li.by-admin{border-inline-start-color:var(--blue);background:var(--blue-soft)}
+.pc-admin-history li p{margin:4px 0 0}.pc-admin-feedback-sheet .feedback-detail form{border-top:2px solid var(--blue)}.pc-admin-ticket-diagnostic{overflow-wrap:anywhere}
+@media(max-width:600px){.pc-admin-feedback .feedback-item{grid-template-columns:minmax(0,1fr) auto}.pc-admin-feedback .feedback-item time{grid-column:1/-1;text-align:left}}
 @media(max-width:620px){
   .pc-admin-feedback .feedback-item{grid-template-columns:minmax(0,1fr) auto}
   .pc-admin-feedback .feedback-item strong{grid-column:1/-1;grid-row:1}
