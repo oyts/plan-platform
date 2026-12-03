@@ -556,8 +556,12 @@ test('members: real invitation retry and revoke, member confirmation and audit h
  await page.getByRole('button',{name:'停用成员',exact:true}).click();
  const confirm=page.getByRole('dialog',{name:'确认成员状态变更'});
  await expect(confirm.getByRole('button',{name:'确认变更成员状态'})).toBeDisabled();
- await confirm.getByLabel('变更原因').fill('合成界面验收');
  await confirm.getByRole('checkbox').check();
+ const reason=confirm.getByLabel('变更原因');
+ await expect(confirm.locator('.grow-field textarea')).toHaveCount(1);
+ await expect(reason).toHaveAttribute('maxlength','500');await expect(reason).toHaveAttribute('required','');
+ await reason.fill('   ');await expect(confirm.getByRole('button',{name:'确认变更成员状态'})).toBeDisabled();
+ await reason.fill('合成界面验收');
  await confirm.getByRole('button',{name:'确认变更成员状态'}).click();
  await expect(page.getByRole('button',{name:'恢复成员',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'操作记录',exact:true}).click();
