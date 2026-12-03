@@ -120,6 +120,18 @@ test('PC inbox records without a date by default and the sheet can set or clear 
  await page.screenshot({path:info.outputPath('todos-wide.png')});
 });
 
+test('PC trash confirmation cancels without a write and preserves versions and errors',async({page})=>{
+ const f=await fixture(page,[record('undated','无日期移除',{dueDate:null})]);await inbox(page);
+ const open=page.getByRole('button',{name:'移入回收站',exact:true});await open.click();
+ const confirm=page.getByRole('dialog',{name:'移入待办回收站？'});
+ await confirm.getByRole('button',{name:'取消'}).click();expect(f.writes).toHaveLength(0);await expect(open).toBeFocused();
+ f.conflict=true;await open.click();await confirm.getByRole('button',{name:'移入回收站'}).click();
+ await expect(confirm.getByRole('alert')).toContainText('版本已变化');
+ f.conflict=false;await confirm.getByRole('button',{name:'移入回收站'}).click();await expect(confirm).toBeHidden();
+ expect(f.writes.map(write=>write.body)).toEqual(Array(2).fill({title:'无日期移除',note:'',dueDate:null,done:false,deleted:true,version:1}));
+ await selectRange(page,'回收站');await expect(page.getByText('无日期移除')).toBeVisible();
+});
+
 test('PC completion and reopening use the correct versions, clear grouping and honest failure feedback',async({page})=>{
  const f=await fixture(page,[record('one','合成练习',{version:7})]);await hash(page);
  const open=group(page,'待完成'),done=group(page,'已完成');

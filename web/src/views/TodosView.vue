@@ -9,6 +9,7 @@ import LocalBadge from '@/components/LocalBadge.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
+import PlanConfirm from '@/components/PlanConfirm.vue';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
 import { validScheduleDate } from '@/scheduleWindow';
 
@@ -33,6 +34,7 @@ const rangeOptions = [
 ];
 const groupPageSize = 6, groupPages = reactive<Record<'open' | 'done' | 'trash', number>>({ open:0, done:0, trash:0 });
 const editorOpen = ref(false); const editing = ref<Todo | null>(null);
+const trashTarget = ref<Todo | null>(null), trashConfirmError = ref('');
 const draft = reactive({ title: '', note: '', dueDate: localDate(), done: false });
 let requestNumber = 0;
 let pendingFocus = typeof route.query.focus==='string' ? route.query.focus : '';
@@ -140,6 +142,17 @@ async function toggle(row: Todo, event: Event) {
   }
 }
 async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待办回收站？`)) await update(row, { deleted: true }); }
+function askTrash(row:Todo) { if(!busy.value){trashConfirmError.value='';trashTarget.value=row;} }
+async function confirmTrash() {
+  const row=trashTarget.value;
+  if(!row||busy.value)return;
+  trashConfirmError.value='';
+  if(await update(row,{deleted:true})) {
+    trashTarget.value=null;
+    await nextTick();
+    if(document.activeElement===document.body)pcList.value?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({preventScroll:true});
+  } else trashConfirmError.value=error.value||'无法移入回收站，请刷新后再试。';
+}
 </script>
 <template><div class="page todos-page" :class="{'pc-todos':desk}">
   <template v-if="desk">
@@ -198,7 +211,7 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
                 <template v-if="!row.deleted">
                   <button class="btn" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="openEditor(row)">编辑</button>
                   <router-link v-if="row.dueDate && !row.done && !row.localOnly && !row.localState" class="btn" :to="{path:'/ai',query:{mode:'TODO',target:row.id}}">AI 调整</router-link>
-                  <button class="btn danger" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="remove(row)">移入回收站</button>
+                  <button class="btn danger" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="askTrash(row)">移入回收站</button>
                 </template>
                 <button v-else class="btn" type="button" :disabled="busy || !!row.localState" @click="update(row,{deleted:false})">恢复待办</button>
               </div>
@@ -228,6 +241,7 @@ async function remove(row: Todo) { if (confirm(`将“${row.title}”移入待�
   </section>
   </template>
   <AppSheet :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><div v-if="desk" class="pc-todo-date-editor"><ScheduleDatePicker v-model="draft.dueDate" label="安排日期（选填）" :disabled="busy"/><button v-if="draft.dueDate" type="button" class="btn" :disabled="busy" @click="draft.dueDate=''">清除日期</button><p v-if="editing && !draft.dueDate && !editing.done" class="helper-text">待办无需日期；如要使用 AI 调整，请先安排日期。</p></div><label v-else>安排日期<input v-model="draft.dueDate" type="date" :required="!editing || editing.dueDate !== null"/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !!draft.dueDate && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
+  <PlanConfirm v-if="desk" :open="!!trashTarget" title="移入待办回收站？" :message="`「${trashTarget?.title??''}」可从待办回收站恢复。`" action="移入回收站" :busy="busy" :error="trashConfirmError" @close="trashTarget=null" @confirm="confirmTrash"/>
 </div></template>
 <style scoped>
 .todos-page .section{padding:20px}.todo-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}.todo-controls label,.todo-quick-title{display:grid;gap:8px;font-size:14px;color:#667085}.todo-quick{display:flex;align-items:end;gap:16px;border-bottom:1px solid #ddd;padding:24px 0}.todo-quick-title{flex:1}.todo-row{display:flex;align-items:center;gap:20px;border-bottom:1px solid #ddd;padding:24px 0}.todo-row>input{width:24px;height:24px;min-height:24px;flex-shrink:0;accent-color:#002fa7}.todo-copy{min-width:0;flex:1}.todo-copy h2{font-size:19px;overflow-wrap:anywhere;margin:0 0 8px}.todo-copy p{white-space:pre-wrap;overflow-wrap:anywhere}.todo-row--done h2{text-decoration:line-through;color:#666}.todo-copy small{color:#666}.todo-copy .local-badge{margin-left:12px}
