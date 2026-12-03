@@ -6,6 +6,7 @@ import { bindLearning, dismissLesson, learning, resetLearning } from '@/learning
 import { lessons, lessonForPath } from '@/learningModel';
 import { requiredClientUpdate } from '@/clientUpdates';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
+import PcWorkNotice from './PcWorkNotice.vue';
 const route = useRoute(); const auth = useAuthStore();
 watch(() => auth.user?.id, id => { if (id) void bindLearning(); else resetLearning(); }, { immediate: true });
 const lesson = computed(() => lessons.find(item => item.id === lessonForPath(route.path)));
@@ -13,12 +14,15 @@ const visible = computed(() => auth.user && learning.ready && lesson.value && !r
 const compactPrompt=computed(()=>(lesson.value?.id==='route'||route.path==='/todos')&&isSimplePlanDesktop());
 </script>
 <template>
-  <aside v-if="visible && lesson" class="learning-prompt" :class="{'learning-prompt-route-compact':compactPrompt}" aria-label="首次使用教学">
+  <PcWorkNotice v-if="visible && lesson && isSimplePlanDesktop()" kind="learning" :class="{'learning-prompt-route-compact':compactPrompt}" :title="`第一次使用${lesson.title}？`" :message="`${lesson.steps.length} 步练习，使用示例数据。`">
+    <template v-if="!compactPrompt" #detail><small class="learning-reopen">随时从“使用教学”重新打开。</small></template>
+    <router-link class="btn primary" :to="`/learn/${lesson.id}`">开始教学</router-link><button type="button" class="btn notice-quiet" @click="dismissLesson(lesson.id)">稍后再看</button>
+  </PcWorkNotice>
+  <aside v-else-if="visible && lesson" class="learning-prompt" aria-label="首次使用教学">
     <div class="learning-copy">
       <strong>第一次使用{{ lesson.title }}？</strong>
-      <p v-if="compactPrompt">{{lesson.steps.length}} 步练习，使用示例数据。</p>
-      <p v-else>用“{{ lesson.example }}”练习 {{ lesson.steps.length }} 步，不会改变真实数据。</p>
-      <small v-if="!compactPrompt">随时从“使用教学”重新打开。</small>
+      <p>用“{{ lesson.example }}”练习 {{ lesson.steps.length }} 步，不会改变真实数据。</p>
+      <small>随时从“使用教学”重新打开。</small>
     </div>
     <div class="learning-actions"><router-link class="btn primary" :to="`/learn/${lesson.id}`">开始教学</router-link><button type="button" class="btn" @click="dismissLesson(lesson.id)">稍后再看</button></div>
   </aside>
@@ -33,9 +37,5 @@ const compactPrompt=computed(()=>(lesson.value?.id==='route'||route.path==='/tod
 .learning-prompt .learning-actions .btn{display:inline-flex;align-items:center;justify-content:center;text-align:center;text-decoration:none}
 .learning-prompt .learning-actions .btn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 @media(max-width:600px){.learning-prompt{margin:12px 16px 0;padding:14px;gap:10px}.learning-prompt .learning-actions{width:100%}.learning-prompt .btn{flex:1}}
-.learning-prompt.learning-prompt-route-compact{margin-block-start:8px;padding:6px 12px;gap:5px 10px}
-.learning-prompt-route-compact .learning-copy{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
-.learning-prompt-route-compact .learning-copy p{margin:0}
-.learning-prompt-route-compact .learning-actions .btn{min-height:34px;padding:5px 10px}
-@media(max-width:600px){.learning-prompt-route-compact .learning-actions{width:auto}}
+.learning-reopen{display:block;margin-top:3px;color:var(--muted);font-size:.8rem;line-height:1.4}
 </style>

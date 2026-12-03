@@ -70,7 +70,9 @@ test('the shared teaching prompt covers all lesson destinations, supports keyboa
  for(const [path,topic] of [['/plans','周期计划'],['/routes','目标路线'],['/todos','今日待办'],['/sync','离线与同步'],['/ai','AI 规划'],['/templates','整套模板']]){
   await onPath(page,path);await expect(banner).toContainText('第一次使用'+topic);
   const link=banner.getByRole('link',{name:'开始教学'});await expect(link).toHaveCSS('text-decoration-line','none');await expect(link).toHaveCSS('justify-content','center');
-  expect(await banner.locator('.learning-copy').locator('small').textContent()).toContain('使用教学');
+  await expect(banner).toHaveClass(/pc-work-notice--learning/);
+  await expect(banner.getByText(/步练习，使用示例数据/)).toBeVisible();
+  if(path!=='/routes'&&path!=='/todos')await expect(banner.getByText('随时从“使用教学”重新打开。')).toBeVisible();
  }
  await banner.screenshot({path:info.outputPath('teaching-prompt.png')});
  await page.setViewportSize({width:600,height:520});await onPath(page,'/ai');

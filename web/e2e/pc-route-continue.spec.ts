@@ -409,7 +409,7 @@ test('PC route progress aligns recorded time and steps, with usable pagination a
  await expect(summary.locator('.pc-progress-steps')).toContainText('2 / 9');
  await expect(summary.getByText('22%',{exact:true})).toBeVisible();
  await expect(summary.locator('dd').last()).toHaveText('1 小时 15 分');
- await expect(page.getByRole('complementary',{name:'首次使用教学'})).toHaveClass(/learning-prompt-route-compact/);
+ await expect(page.getByRole('complementary',{name:'首次使用教学'})).toHaveClass(/pc-work-notice--learning/);
  const [summaryBox,listBox]=await page.locator('.pc-progress-summary,.pc-progress-list').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
  expect(listBox.top-summaryBox.bottom).toBeGreaterThanOrEqual(12);
  await expect(rows).toHaveCount(5);

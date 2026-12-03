@@ -19,15 +19,15 @@ async function denyResponseCache(page:Page){
 }
 async function fixture(page:Page, data:Todo[], theme='simple') {
  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00+08:00'));
- const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null,reminderEnabled:false,reminderIncludes:[] as string[]};
+ const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null,reconnectHold:null as Promise<void>|null,reconnectFailure:false,reminderEnabled:false,reminderIncludes:[] as string[]};
  const reply=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  await page.exposeBinding('todoBridge',async(_,cmd:string, args:{request?:{path:string;method:string;query?:string;body?:string}})=>{
   if(cmd==='desktop_info')return {serverUrl:url,version:'0.1.30',updatesEnabled:false};
   if(cmd==='reminder_status')return {enabled:false};
   if(cmd!=='desktop_request')return null;
   const {path,method,query,body}=args.request!;
-  if(path==='/api/auth/config')return reply({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false});
-  if(path==='/api/auth/refresh')return reply({accessToken:'synthetic-todo-session',user});
+  if(path==='/api/auth/config'){if(state.reconnectHold)await state.reconnectHold;return reply({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false});}
+  if(path==='/api/auth/refresh'){if(state.reconnectFailure)throw Error('Synthetic reconnect failure');return reply({accessToken:'synthetic-todo-session',user});}
   if(path==='/api/auth/me')return reply(user);
   if(path==='/api/daily/reminders')return reply({enabled:state.reminderEnabled,includePlans:false,includeTodos:true,showOverdue:false,lookAheadDays:2,version:1});
   if(path==='/api/daily/summary'){
@@ -74,7 +74,7 @@ test('PC inbox records without a date by default and the sheet can set or clear 
  const quick=page.getByRole('textbox',{name:'快速记录'});
  const prompt=page.getByRole('complementary',{name:'首次使用教学'});
  await expect(prompt.getByText('4 步练习，使用示例数据。')).toBeVisible();
- await expect(prompt).toHaveCSS('padding-top','6px');
+ await expect(prompt).toHaveClass(/pc-work-notice--learning/);
  await expect(page.getByRole('button',{name:'记一件事'})).toHaveClass(/primary/);
  await expect(group(page,'待完成').getByRole('heading',{name:'很久以前的待办'})).toBeVisible();
  await expect(group(page,'待完成').getByRole('heading',{name:'未来的待办'})).toBeVisible();
@@ -227,10 +227,29 @@ test('PC separates loading, recovery, undated deep links and the real offline qu
  await expect(notice).toBeHidden({timeout:6500});
  const connection=page.getByRole('complementary',{name:'连接状态'});
  await expect(connection).toContainText('离线工作区');
+ await expect(connection).toHaveClass(/pc-work-notice--offline/);
+ const offlinePending=connection.getByRole('link',{name:'待同步 2'}),offlineFeedback=connection.getByRole('link',{name:'反馈与诊断'});
+ await expect(offlinePending).toHaveCSS('text-decoration-line','none');await expect(offlineFeedback).toHaveCSS('text-decoration-line','none');
+ await expect(offlinePending).not.toHaveClass(/primary/);await expect(offlineFeedback).not.toHaveClass(/primary/);
+ const teaching=page.getByRole('complementary',{name:'首次使用教学'});
+ await expect(teaching).toHaveClass(/pc-work-notice--learning/);
+ await page.screenshot({path:info.outputPath('offline-learning-short.png')});
+ const restart=connection.getByRole('button',{name:'恢复连接'});
+ state.reconnectFailure=true;await restart.press('Enter');
+ await expect(connection.getByRole('status')).toHaveText('未能恢复连接，请检查网络后重试。');
+ await expect(offlinePending).toBeVisible();
+ state.reconnectFailure=false;
+ let releaseReconnect!:()=>void;
+ state.reconnectHold=new Promise<void>(resolve=>{releaseReconnect=resolve;});
  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
- await connection.getByRole('button',{name:'恢复连接'}).press('Enter');
+ await restart.focus();await expect(restart).toBeFocused();await restart.press('Enter');
+ await expect(connection.getByRole('button',{name:'检查连接中…'})).toBeDisabled();
+ releaseReconnect();state.reconnectHold=null;
  await expect(connection).toContainText('已连接服务器');
  const pending=connection.getByRole('link',{name:'待同步 2'}),feedback=connection.getByRole('link',{name:'反馈与诊断'});
+ state.reminderEnabled=true;await page.evaluate(()=>window.dispatchEvent(new Event('plan-platform:reminders-changed')));
+ const reminder=page.getByRole('complementary',{name:'站内事项提醒'});
+ await expect(reminder).toContainText('有 3 项未完成事项');
  for(const width of [1282,410,320]){
   await page.setViewportSize({width,height:width===1282?840:540});
   await expect(connection).toHaveClass(/pc-work-notice--connection/);
@@ -238,6 +257,8 @@ test('PC separates loading, recovery, undated deep links and the real offline qu
   const [a,b]=await Promise.all([pending.boundingBox(),feedback.boundingBox()]);
   expect(a!.x).toBeLessThan(b!.x);
   expect(Math.abs(a!.y-b!.y)).toBeLessThan(2);
+  const [base,lesson,items]=await Promise.all([connection.boundingBox(),teaching.boundingBox(),reminder.boundingBox()]);
+  for(const card of [lesson,items]){expect(Math.abs(base!.x-card!.x)).toBeLessThan(2);expect(Math.abs(base!.width-card!.width)).toBeLessThan(2);}
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   if(width!==320)await page.screenshot({path:info.outputPath(width===1282?'connection-wide.png':'connection-short.png')});
  }
@@ -254,6 +275,9 @@ test('connection notice keeps the online cache warning without inventing a queue
  await expect(bar).toContainText('本地缓存不可用');
  await expect(bar.getByRole('link',{name:/待同步/})).toHaveCount(0);
  await expect(bar.getByRole('link',{name:'反馈与诊断'})).toBeVisible();
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await expect(bar).toContainText('离线工作区');
+ await expect(bar).toContainText('本地缓存不可用');
 });
 
 test('work notice shows enabled and counted items, retains keyboard dismissal, and leaves the star theme unchanged',async({page,context},info)=>{
@@ -289,7 +313,10 @@ test('star theme keeps the original single-list state control and native input',
  await expect(page.locator('input[type=date]').first()).toHaveValue(date);
  await expect(page.locator('.pc-todos')).toHaveCount(0);
  await expect(page.getByRole('complementary',{name:'首次使用教学'})).not.toHaveClass(/learning-prompt-route-compact/);
+ await expect(page.getByRole('complementary',{name:'首次使用教学'})).toHaveClass(/learning-prompt/);
+ await expect(page.locator('.pc-work-notice--learning')).toHaveCount(0);
  await expect(page.locator('.connection-bar')).toContainText('本地缓存不可用');
+ await expect(page.locator('.pc-work-notice--learning')).toHaveCount(0);
 });
 
 test('ordinary web keeps the original controls and edit-on-arrival link',async({page})=>{

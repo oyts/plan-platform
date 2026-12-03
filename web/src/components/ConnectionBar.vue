@@ -1,26 +1,33 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { connectionState, requiresConnection } from '@/connectionState';
 import { currentQueueOwner } from '@/api/client';
 import { onQueueChange, queueCount } from '@/offlineQueue';
 import PcWorkNotice from '@/components/PcWorkNotice.vue';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
-defineProps<{ busy: boolean }>();
+const props=defineProps<{ busy: boolean }>();
 defineEmits<{ reconnect: [] }>();
 const queued = ref(0);
 const offline = computed(requiresConnection);
+const reconnectFailed=ref(false);
+watch([()=>props.busy,offline],([busy,isOffline],[wasBusy])=>{
+  if(busy||!isOffline)reconnectFailed.value=false;
+  else if(wasBusy)reconnectFailed.value=true;
+});
 let stop: (() => void) | undefined;
 async function refresh() { const owner = currentQueueOwner(); queued.value = owner ? await queueCount(owner) : 0; }
 onMounted(() => { stop = onQueueChange(() => { void refresh(); }); void refresh(); });
 onUnmounted(() => stop?.());
 </script>
 <template>
-  <PcWorkNotice v-if="!offline && isSimplePlanDesktop() && (queued || !connectionState.cacheAvailable)" kind="connection" title="已连接服务器" :message="queued?'本机改动需手动同步。':undefined">
+  <PcWorkNotice v-if="isSimplePlanDesktop() && (offline || queued || !connectionState.cacheAvailable)" :kind="offline?'offline':'connection'" :title="offline?'离线工作区':'已连接服务器'" :message="offline?'可查看已缓存的内容，待办勾选会保存在本机。计时等操作需联网。':queued?'本机改动需手动同步。':undefined">
     <template #detail>
       <small v-if="connectionState.cacheReadAt" class="connection-detail">最近读取的缓存保存于 {{ new Date(connectionState.cacheReadAt).toLocaleString('zh-CN') }} · 统计与进度为历史快照</small>
       <small v-if="!connectionState.cacheAvailable" class="connection-detail connection-cache-warning">本地缓存不可用。请检查存储空间，先别关闭尚未保存的编辑。</small>
+      <small v-if="offline&&reconnectFailed" class="connection-detail connection-cache-warning" role="status">未能恢复连接，请检查网络后重试。</small>
     </template>
-    <router-link v-if="queued" class="btn primary" to="/sync">待同步 {{ queued }}</router-link>
+    <button v-if="offline" type="button" class="btn primary" :disabled="busy" @click="$emit('reconnect')">{{busy?'检查连接中…':'恢复连接'}}</button>
+    <router-link v-if="queued" class="btn" :class="offline?'notice-quiet':'primary'" to="/sync">待同步 {{ queued }}</router-link>
     <router-link class="btn notice-quiet" to="/feedback">反馈与诊断</router-link>
   </PcWorkNotice>
   <aside v-else-if="offline || queued || !connectionState.cacheAvailable" class="connection-bar" aria-label="连接状态">
