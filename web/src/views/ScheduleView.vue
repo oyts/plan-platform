@@ -288,7 +288,7 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
             <p v-if="!desk" class="eyebrow">TASK / INSPECTOR</p><span v-else class="inspector-plan">{{ planNames.get(selected.planId) }}</span><h2>{{ selected.title }}</h2><LocalBadge :state="selected.localState"/>
             <p class="inspector-meta">{{ selectedDay }} · {{ selected.tagName ?? selected.category }} · 计划 {{ selected.plannedMinutes }} 分钟</p>
             <p v-if="desk && selected.progress.deferTo" class="inspector-meta inspector-dates"><span>原安排 <time :datetime="selected.date">{{ selected.date }}</time></span><span>补做于 <time :datetime="selected.progress.deferTo">{{ selected.progress.deferTo }}</time></span></p>
-            <a v-if="selected.resourceUrl" :href="selected.resourceUrl" target="_blank" rel="noreferrer">打开任务资料</a>
+            <a v-if="selected.resourceUrl" :class="desk?'btn inspector-resource':undefined" :href="selected.resourceUrl" target="_blank" rel="noreferrer">打开任务资料</a>
             <fieldset v-if="desk && selected.acceptance.length" class="inspector-checklist" :disabled="busy">
               <legend>验收标准</legend>
               <div><label v-for="(item,index) in selected.acceptance" :key="index"><input v-model="draft.acceptanceChecks[index]" type="checkbox"/><span>{{ item }}</span></label></div>
@@ -358,6 +358,8 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
 .schedule-focus :is(.inspector-plan,.inspector-notice) { font-size:.78rem; color:#002fa7; }
 .schedule-focus .inspector-notice { margin:0; }
 .schedule-focus .schedule-inspector h2 { overflow-wrap:anywhere; line-height:1.3; font-size:1.23rem; }
+.schedule-focus .inspector-resource { display:inline-flex; align-items:center; justify-content:center; min-height:36px; text-align:center; text-decoration:none; }
+.schedule-focus .inspector-resource:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .inspector-dates { display:flex; flex-wrap:wrap; column-gap:10px; font-variant-numeric:tabular-nums; }
 .inspector-dates span { white-space:nowrap; }
 .inspector-checklist { min-width:0; margin:0; padding:0; border:0; }

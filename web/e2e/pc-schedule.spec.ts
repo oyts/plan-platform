@@ -19,7 +19,7 @@ const task=(id:string,planId:string,title:string,date:string,p:Progress):Task=>(
 });
 type Request={path:string;query:string|null;method:string;body:string|null};
 async function fixture(page:Page,{theme='simple',route='',legacy=false,statusColors=false,showMilestones=false}:{theme?:string;route?:string;legacy?:boolean;statusColors?:boolean;showMilestones?:boolean}={}){
- const alpha=task('a','alpha','文献条目核查',friday,progress('PAUSED',420));
+ const alpha={...task('a','alpha','文献条目核查',friday,progress('PAUSED',420)),resourceUrl:'https://course.example.test/resources'};
  const bravo=task('b','bravo','周五基础训练',friday,progress('PENDING',0));
  const placed=task('carry','bravo','上周热身补做','2026-11-10',progress('DEFERRED',60,friday));
  const moved=task('duplicate','alpha','本周跨日只显示一次','2026-11-19',progress('DEFERRED',0,friday));
@@ -170,6 +170,18 @@ test('ISO weeks and plan filtering preserve task placement, ownership and query 
  await expect(page.getByText('2027 年第 1 周')).toBeVisible();
  await page.getByRole('button',{name:'回到今天'}).click();await expect(dateRow(page).locator('.rail-task')).toHaveCount(4);
  await page.screenshot({path:info.outputPath('pc-schedule-week.png')});
+});
+
+test('PC task resource is a centered and keyboard-visible external action',async({page},info)=>{
+ const {writes}=await fixture(page);
+ await card(page,'文献条目核查').click();
+ const link=page.getByRole('link',{name:'打开任务资料'});
+ await expect(link).toHaveAttribute('href','https://course.example.test/resources');
+ await expect(link).toHaveAttribute('target','_blank');await expect(link).toHaveAttribute('rel','noreferrer');
+ await expect(link).toHaveCSS('justify-content','center');await expect(link).toHaveCSS('text-decoration-line','none');
+ await page.keyboard.press('Tab');await link.focus();await expect(link).toHaveCSS('outline-style','solid');
+ expect(writes).toHaveLength(0);
+ await page.screenshot({path:info.outputPath('schedule-resource.png')});
 });
 
 test('carried task opens pending without writes, then starts and completes without losing its effective day',async({page},info)=>{
