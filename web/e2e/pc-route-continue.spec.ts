@@ -101,7 +101,7 @@ test('PC continue prioritizes a running step, preserves recommendations and page
  await expect(primary.getByRole('progressbar')).toHaveCSS('height','10px');
  const prompt=page.getByRole('complementary',{name:'首次使用教学'});
  await expect(prompt.getByText('4 步练习，使用示例数据。')).toBeVisible();
- await expect(prompt).toHaveCSS('padding-top','6px');
+ await expect(prompt).toHaveClass(/pc-work-notice--learning/);
  await expect(primary.getByRole('link',{name:'继续这条路线'})).toHaveAttribute('href','#/mainlines?line=running');
  for(const description of ['路线已暂停','路线已完成','尚未拆分步骤','待开始'])
    await expect(rest.getByText(description,{exact:true})).toBeVisible();

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { api, apiMessage } from '@/api/client';
-import { nextRouteItem, routeDuration, routeStatus } from '@/routeProgress';
+import { compactRouteDuration, nextRouteItem, routeDuration, routeStatus } from '@/routeProgress';
 import type { Mainline } from '@/types';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
 const lines = ref<Mainline[]>([]); const error = ref(''); const loading = ref(true);
@@ -59,7 +59,7 @@ onMounted(load);
             <div>
               <p class="pc-route-name">{{featured.line.name}}</p>
               <h3>{{featured.next.title}}</h3>
-              <p>已记录 {{routeDuration(featured.next.accumulatedSeconds)}}</p>
+              <p>已记录 {{compactRouteDuration(featured.next.accumulatedSeconds)}}</p>
             </div>
             <div class="pc-route-metric">
               <span class="pc-route-numbers">完成步骤 <strong>{{featured.line.completed}} / {{featured.line.total}}</strong></span>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { api, apiMessage } from '@/api/client';
-import { routeDuration, routeSummary } from '@/routeProgress';
+import { compactRouteDuration as compactDuration, routeDuration, routeSummary } from '@/routeProgress';
 import type { Mainline } from '@/types';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
 const lines = ref<Mainline[]>([]); const error = ref(''); const summary = computed(() => routeSummary(lines.value));
@@ -14,11 +14,6 @@ const rows = computed(() => lines.value.slice((page.value - 1) * pageSize, page.
 function progressPercent(completed: number, total: number) {
   if (!total) return '';
   return `${completed >= total ? 100 : Math.min(99, Math.round(completed / total * 100))}%`;
-}
-function compactDuration(seconds: number) {
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60), rest = minutes % 60;
-  return hours ? (rest ? `${hours} 小时 ${rest} 分` : `${hours} 小时`) : `${minutes} 分`;
 }
 let reading = false;
 async function load() {
