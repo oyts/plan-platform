@@ -30,7 +30,7 @@ test('PC more restores the standard menu and keeps keyboard, backdrop and route 
  await expect(f.menu.getByRole('link',{name:'设置',exact:true})).toBeVisible();
  await page.screenshot({path:info.outputPath('more-desktop.png')});
  const actual=await f.menu.getByRole('link').evaluateAll(links=>links.map(l=>l.getAttribute('href')?.replace(/^#/,'')).sort());
- expect(actual).toEqual(navigationGroups('plan',false,true).flatMap(g=>g.items.map(i=>i.path)).sort());
+ expect(actual).toEqual(navigationGroups('plan',false,true,true).flatMap(g=>g.items.map(i=>i.path)).sort());
  await expect(f.menu.getByRole('link',{name:'管理中心'})).toHaveCount(0);
  await page.keyboard.press('Escape');await expect(f.menu).toBeHidden();await expect(f.trigger).toBeFocused();
  await f.open();await page.mouse.click(20,150);await expect(f.menu).toBeHidden();await expect(f.trigger).toBeFocused();
@@ -52,6 +52,20 @@ test('PC more restores the standard menu and keeps keyboard, backdrop and route 
  await page.reload();await f.open();
  await expect(f.menu.getByRole('link',{name:'统计',exact:true})).toHaveCount(0);
  await expect(f.menu.getByRole('link',{name:'设置',exact:true})).toBeVisible();
+});
+
+test('PC sidebar picks one active entry for shortcuts and nested more routes',async({page})=>{
+ const {trigger}=await fixture(page);
+ const nav=page.locator('.desktop-navigation');
+ for(const [path,label] of [['/settings','设置'],['/templates','个人模板库'],['/overview','今日与提醒']]){
+  await page.evaluate(p=>{location.hash=p;},path);
+  await expect(nav.getByRole('link',{name:label,exact:true})).toHaveClass(/is-current/);
+  await expect(trigger).not.toHaveClass(/\bactive\b/);
+  await expect(nav.locator('a.is-current')).toHaveCount(1);
+ }
+ await page.evaluate(()=>{location.hash='/help/demo';});
+ await expect(trigger).toHaveClass(/\bactive\b/);
+ await expect(nav.locator('a.is-current')).toHaveCount(0);
 });
 
 test('PC more preserves admin entry but never exposes a blocked link during a required update',async({page})=>{

@@ -12,9 +12,13 @@ import NavigationGroups from './NavigationGroups.vue';
 const auth=useAuthStore(),route=useRoute(),open=ref(false);
 const groups=computed(()=>navigationGroups(workspace.mode,auth.user?.role==='ADMIN',isNativeClient(),isSimplePlanDesktop()));
 const primary=computed(()=>[...primaryNavigation(workspace.mode),{path:'/ai',label:'AI 规划'},{path:'/sync',label:'同步'},...(isSimplePlanDesktop()?[{path:'/reflection',label:'跨工作区复盘'}]:[])]);
-const moreActive=computed(()=>!primary.value.some(item=>item.path===route.path||item.path==='/plans'&&route.path.startsWith('/plans/'))&&groups.value.some(group=>group.items.some(item=>item.path===route.path)));
 watch(()=>route.fullPath,()=>{open.value=false;});
 const allowed=(path:string)=>!requiredClientUpdate()||updateRouteAllowed(path);
+const active=(path:string)=>path==='/'?route.path==='/':route.path===path||route.path.startsWith(path+'/');
+const utilities=computed(()=>[{path:'/overview',label:'今日与提醒'},...(isSimplePlanDesktop()?[]:[{path:'/weekly-review',label:'周复盘'}]),{path:'/templates',label:'个人模板库'},{path:'/settings',label:'设置'}]);
+const moreActive=computed(()=>isSimplePlanDesktop()
+  ?![...primary.value,...utilities.value].some(item=>active(item.path))&&groups.value.some(group=>group.items.some(item=>active(item.path)))
+  :!primary.value.some(item=>item.path===route.path||item.path==='/plans'&&route.path.startsWith('/plans/'))&&groups.value.some(group=>group.items.some(item=>item.path===route.path)));
 </script>
 <template>
   <nav class="desktop-navigation" aria-label="主导航">
