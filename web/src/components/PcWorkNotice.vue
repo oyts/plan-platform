@@ -1,15 +1,16 @@
 <script setup lang="ts">
-defineProps<{ kind: 'reminder'|'queue'; title: string; message: string }>();
-// Match the existing Reminders and Sync navigation silhouettes.
-const paths={reminder:'M5 17h14l-2-4V8a5 5 0 0 0-10 0v5Zm4 3a3 3 0 0 0 6 0M12 1v2',queue:'M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m0 5v-5h-5'};
+defineProps<{ kind: 'reminder'|'queue'|'connection'; title: string; message?: string }>();
+const labels={reminder:'站内事项提醒',queue:'离线入队提示',connection:'连接状态'};
+const paths={reminder:'M5 17h14l-2-4V8a5 5 0 0 0-10 0v5Zm4 3a3 3 0 0 0 6 0M12 1v2',queue:'M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m0 5v-5h-5',connection:'M3 7a14 14 0 0 1 18 0M6 11a9 9 0 0 1 12 0m-9 4a4 4 0 0 1 6 0m-3 4h.01'};
 </script>
 
 <template>
-  <aside class="pc-work-notice" :class="`pc-work-notice--${kind}`" :aria-label="kind==='reminder'?'站内事项提醒':'离线入队提示'">
+  <aside class="pc-work-notice" :class="`pc-work-notice--${kind}`" :aria-label="labels[kind]">
     <span class="pc-work-notice-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path :d="paths[kind]"/></svg></span>
     <div class="pc-work-notice-copy" :role="kind==='queue'?'status':undefined">
       <strong>{{title}}</strong>
-      <p>{{message}}</p>
+      <p v-if="message">{{message}}</p>
+      <slot name="detail"/>
     </div>
     <div class="pc-work-notice-actions"><slot/></div>
   </aside>

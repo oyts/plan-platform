@@ -8,6 +8,15 @@ const group=(page:Page,title:string)=>page.getByRole('region',{name:new RegExp('
 const statusSwitch=(page:Page,title:string)=>page.getByRole('group',{name:'待办分组'}).getByRole('button',{name:new RegExp('^'+title)});
 const hash=(page:Page,query='')=>page.evaluate(path=>{location.hash=path;},'/todos?date='+date+query);
 const inbox=(page:Page,focus='')=>page.evaluate(path=>{location.hash=path;},focus?'/todos?focus='+focus:'/todos');
+async function denyResponseCache(page:Page){
+ await page.addInitScript(()=>{
+  const open=indexedDB.open.bind(indexedDB);
+  indexedDB.open=(name,version)=>{
+   if(name==='plan-platform-cache')throw new DOMException('Synthetic cache failure','QuotaExceededError');
+   return open(name,version);
+  };
+ });
+}
 async function fixture(page:Page, data:Todo[], theme='simple') {
  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00+08:00'));
  const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null,reminderEnabled:false,reminderIncludes:[] as string[]};
@@ -51,7 +60,7 @@ async function fixture(page:Page, data:Todo[], theme='simple') {
   Object.assign(win,{isTauri:true,__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>win.todoBridge(cmd,args)}});
  },{id:user.id,url,theme});
  await page.goto('/#/help');
- await expect(page.getByRole('link',{name:'反馈与诊断',exact:true})).toBeVisible();
+ await expect(page.locator('#main-content').getByRole('link',{name:'反馈与诊断',exact:true})).toBeVisible();
  return state;
 }
 async function selectRange(page:Page,label:string){
@@ -216,6 +225,35 @@ test('PC separates loading, recovery, undated deep links and the real offline qu
  await page.screenshot({path:info.outputPath('in-app-queue-short.png')});
  await notice.getByRole('link',{name:'查看队列'}).press('Enter');await expect(page).toHaveURL(/#\/sync$/);
  await expect(notice).toBeHidden({timeout:6500});
+ const connection=page.getByRole('complementary',{name:'连接状态'});
+ await expect(connection).toContainText('离线工作区');
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+ await connection.getByRole('button',{name:'恢复连接'}).press('Enter');
+ await expect(connection).toContainText('已连接服务器');
+ const pending=connection.getByRole('link',{name:'待同步 2'}),feedback=connection.getByRole('link',{name:'反馈与诊断'});
+ for(const width of [1282,410,320]){
+  await page.setViewportSize({width,height:width===1282?840:540});
+  await expect(connection).toHaveClass(/pc-work-notice--connection/);
+  await expect(pending).toHaveCSS('text-decoration-line','none');await expect(feedback).toHaveCSS('text-decoration-line','none');
+  const [a,b]=await Promise.all([pending.boundingBox(),feedback.boundingBox()]);
+  expect(a!.x).toBeLessThan(b!.x);
+  expect(Math.abs(a!.y-b!.y)).toBeLessThan(2);
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  if(width!==320)await page.screenshot({path:info.outputPath(width===1282?'connection-wide.png':'connection-short.png')});
+ }
+ await feedback.press('Enter');await expect(page).toHaveURL(/#\/feedback$/);
+ await pending.press('Enter');await expect(page).toHaveURL(/#\/sync$/);
+ await expect(pending).toBeVisible();
+ expect(state.writes).toHaveLength(0);
+});
+
+test('connection notice keeps the online cache warning without inventing a queue',async({page})=>{
+ await denyResponseCache(page);await fixture(page,[]);
+ const bar=page.getByRole('complementary',{name:'连接状态'});
+ await expect(bar).toContainText('已连接服务器');
+ await expect(bar).toContainText('本地缓存不可用');
+ await expect(bar.getByRole('link',{name:/待同步/})).toHaveCount(0);
+ await expect(bar.getByRole('link',{name:'反馈与诊断'})).toBeVisible();
 });
 
 test('work notice shows enabled and counted items, retains keyboard dismissal, and leaves the star theme unchanged',async({page,context},info)=>{
@@ -244,15 +282,18 @@ test('work notice shows enabled and counted items, retains keyboard dismissal, a
 });
 
 test('star theme keeps the original single-list state control and native input',async({page})=>{
+ await denyResponseCache(page);
  await fixture(page,[record('old','原版待办')],'stars');await hash(page);
  await expect(page.getByRole('heading',{name:'原版待办'})).toBeVisible();
  await expect(page.getByRole('combobox',{name:'状态'})).toHaveValue('OPEN');
  await expect(page.locator('input[type=date]').first()).toHaveValue(date);
  await expect(page.locator('.pc-todos')).toHaveCount(0);
  await expect(page.getByRole('complementary',{name:'首次使用教学'})).not.toHaveClass(/learning-prompt-route-compact/);
+ await expect(page.locator('.connection-bar')).toContainText('本地缓存不可用');
 });
 
 test('ordinary web keeps the original controls and edit-on-arrival link',async({page})=>{
+ await denyResponseCache(page);
  await page.route('**/api/**',request=>{
   const path=new URL(request.request().url()).pathname;
   const data:Record<string,unknown>={'/api/auth/config':{apiVersion:1,serverVersion:'0.1.26'},
@@ -267,4 +308,5 @@ test('ordinary web keeps the original controls and edit-on-arrival link',async({
  await page.keyboard.press('Escape');
  await expect(page.getByRole('combobox',{name:'状态'})).toHaveValue('OPEN');
  await expect(page.locator('.pc-todos')).toHaveCount(0);
+ await expect(page.locator('.connection-bar')).toContainText('本地缓存不可用');
 });
