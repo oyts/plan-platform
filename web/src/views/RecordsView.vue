@@ -14,7 +14,6 @@ const props = defineProps<{ routeOnly?: boolean }>();
 
 const desktop = computed(() => !props.routeOnly && isSimplePlanDesktop());
 const routeDesktop = computed(() => props.routeOnly && isSimplePlanDesktop());
-const routeTrashColors: Record<string, string> = { MAINLINE: '#2563eb', MAINLINE_ITEM: '#0f766e' };
 const pane = ref<'ledger' | 'trash'>('ledger');
 const to = ref(localDate()), from = ref(shiftDate(to.value, -29));
 const page = ref(0), compactSize = ref(6), legacySize = ref(20);
@@ -38,9 +37,9 @@ const sourceOptions = [{ value: '', label: '全部来源' }, ...Object.entries(s
 const sizeOptions = [6, 10, 20, 50, 100].map(value => ({ value: String(value), label: `${value} 条` }));
 const trashTypes: Record<TrashItem['type'], string> = { TASK: '任务', MILESTONE: '里程碑', TEMPLATE: '模板', PLAN: '周期计划', TAG: '标签', MAINLINE: '目标路线', MAINLINE_ITEM: '路线步骤' };
 const trashTypeColors = new Map<TrashItem['type'], string>([
-  ['PLAN', '#3157a6'], ['TASK', '#087e74'], ['MILESTONE', '#9a610b'], ['TEMPLATE', '#7343b3'], ['TAG', '#b34873'],
+  ['PLAN', '#3157a6'], ['TASK', '#087e74'], ['MILESTONE', '#9a610b'], ['TEMPLATE', '#7343b3'], ['TAG', '#b34873'], ['MAINLINE','#2563eb'], ['MAINLINE_ITEM','#0f766e'],
 ]);
-const typeOptions = [{ value: '', label: '全部类型' }, ...(['TASK', 'PLAN', 'MILESTONE', 'TEMPLATE', 'TAG'] as const).map(type => ({ value: type, label: trashTypes[type] }))];
+const typeOptions = computed(() => [{ value: '', label: '全部类型' }, ...(props.routeOnly ? (['MAINLINE','MAINLINE_ITEM'] as const) : (['TASK', 'PLAN', 'MILESTONE', 'TEMPLATE', 'TAG'] as const)).map(type => ({ value: type, label: trashTypes[type] }))]);
 const trashType = ref(''), trashPage = ref(0), trashSize = 10;
 const visibleTrash = computed(() => trash.value.filter(item => Boolean(props.routeOnly) === ['MAINLINE', 'MAINLINE_ITEM'].includes(item.type)));
 const filteredTrash = computed(() => visibleTrash.value.filter(item => !trashType.value || item.type === trashType.value));
@@ -148,7 +147,7 @@ async function applyTrash(item: TrashItem, action: 'restore' | 'purge', modal = 
     if (modal) target.value = null;
     mutationMessage.value = action === 'restore' ? '已恢复。' : '已永久删除。';
     await nextTick();
-    if (desktop.value && pane.value === 'trash' && document.activeElement === document.body && (modal || !hadFocus?.isConnected)) trashFallback.value?.focus({preventScroll:true});
+    if ((routeDesktop.value || desktop.value && pane.value === 'trash') && document.activeElement === document.body && (modal || !hadFocus?.isConnected)) trashFallback.value?.focus({preventScroll:true});
     if (action === 'restore') await Promise.all([loadTrash(), loadLedger(), loadPlans()]); else await loadTrash();
   } catch (exception) {
     if (stillHere()) {
@@ -165,21 +164,26 @@ watch([planId, () => props.routeOnly], loadPlanOptions);
 watch([from, to, planId, tagId, taskId, source], () => { page.value = 0; exportError.value = ''; exportMessage.value = ''; }, { flush: 'sync' });
 watch(size, () => { page.value = 0; }, { flush: 'sync' });
 watch([from, to, planId, page, size, tagId, taskId, source, () => props.routeOnly], loadLedger);
-watch(() => props.routeOnly, () => { pane.value = 'ledger'; target.value = null; mutationError.value = ''; mutationMessage.value = ''; void loadPlans(); void loadTrash(); });
+watch(() => props.routeOnly, () => { pane.value = 'ledger'; trashType.value=''; trashPage.value=0; target.value = null; mutationError.value = ''; mutationMessage.value = ''; void loadPlans(); void loadTrash(); });
 watch(trashPages, count => { if (trashPage.value >= count) trashPage.value = Math.max(0, count - 1); });
 onMounted(() => { mounted = true; void loadLedger(); void loadTrash(); void loadPlans(); });
 onUnmounted(() => { mounted = false; });
 </script>
 
 <template>
-  <div v-if="desktop" class="page records-page pc-records">
-    <header class="page-head"><div><h1>记录与恢复</h1><p>查看周期计划的计时记录，或找回已删除的内容。</p></div></header>
-    <div class="pc-records-switch" role="group" aria-label="记录分类">
+  <div v-if="desktop||routeDesktop" class="page records-page pc-records">
+    <header class="page-head"><div><h1>{{routeOnly?'路线记录与恢复':'记录与恢复'}}</h1><p>{{routeOnly?'找回已删除的目标路线与步骤。':'查看周期计划的计时记录，或找回已删除的内容。'}}</p></div></header>
+    <div v-if="desktop" class="pc-records-switch" role="group" aria-label="记录分类">
       <button class="btn" type="button" aria-controls="pc-records-ledger" :aria-pressed="pane==='ledger'" @click="pane='ledger'">计时流水</button>
       <button class="btn" type="button" aria-controls="pc-records-trash" :aria-pressed="pane==='trash'" @click="pane='trash'">回收站</button>
     </div>
 
-    <section v-show="pane==='ledger'" id="pc-records-ledger" class="pc-records-card" aria-labelledby="pc-records-ledger-title">
+    <section v-if="desktop" v-show="pane==='ledger'" id="pc-records-ledger" class="pc-records-card" aria-labelledby="pc-records-ledger-title">
+      <header class="pc-records-head pc-ledger-heading">
+        <div class="pc-records-title"><h2 id="pc-records-ledger-title">计时流水</h2><span v-if="ledger">{{ ledger.totalElements }} 条</span></div>
+        <button class="btn pc-records-export" type="button" :disabled="exporting || !dateValid" aria-describedby="pc-records-export-range"
+          :title="`导出 ${from} 至 ${to} 符合当前筛选的全部记录。`" @click="download">导出 CSV</button>
+      </header>
       <div class="pc-records-filters" role="group" aria-label="计时筛选">
         <div class="pc-records-primary">
           <ScheduleDatePicker :model-value="from" label="开始日期" :min="shiftDate(to,-366)" :max="to" required @update:model-value="setFilter('from',$event)"/>
@@ -197,8 +201,7 @@ onUnmounted(() => { mounted = false; });
         </div>
       </div>
 
-      <header class="pc-records-head">
-        <div class="pc-records-title"><h2 id="pc-records-ledger-title">计时流水</h2><span v-if="ledger">{{ ledger.totalElements }} 条</span></div>
+      <div class="pc-records-head">
         <div class="pc-records-tools">
           <div class="pc-records-pager" role="group" aria-label="计时流水分页">
             <ScheduleSelect :model-value="String(size)" :options="sizeOptions" label="每页" @update:model-value="setSize(Number($event))"/>
@@ -208,10 +211,8 @@ onUnmounted(() => { mounted = false; });
               <button class="btn" type="button" :disabled="ledgerLoading || !ledger || ledger.page+1>=ledger.totalPages" @click="movePage(1)">下一页</button>
             </div>
           </div>
-          <button class="btn pc-records-export" type="button" :disabled="exporting || !dateValid" aria-describedby="pc-records-export-range"
-            :title="`导出 ${from} 至 ${to} 符合当前筛选的全部记录。`" @click="download">导出 CSV</button>
         </div>
-      </header>
+      </div>
       <p id="pc-records-export-range" class="pc-records-sr-only">导出 {{ from }} 至 {{ to }} 符合当前筛选的全部记录。</p>
       <p v-if="exporting || exportMessage" class="pc-records-muted pc-records-export-feedback" role="status">{{ exporting ? '正在准备导出…' : exportMessage }}</p>
       <p v-if="exportError" class="error-text pc-records-export-feedback" role="alert">{{ exportError }}</p>
@@ -231,11 +232,17 @@ onUnmounted(() => { mounted = false; });
       </table>
     </section>
 
-    <section v-show="pane==='trash'" id="pc-records-trash" class="pc-records-card" aria-labelledby="pc-records-trash-title">
+    <section v-show="routeOnly||pane==='trash'" id="pc-records-trash" class="pc-records-card" aria-labelledby="pc-records-trash-title">
       <header class="pc-records-head">
         <div class="pc-records-title"><h2 id="pc-records-trash-title" ref="trashFallback" tabindex="-1">回收站</h2>
           <span v-if="!trashLoading && !trashError">{{ trashType ? `${filteredTrash.length} / ${visibleTrash.length} 条` : `${visibleTrash.length} 条` }}</span></div>
-        <ScheduleSelect :model-value="trashType" :options="typeOptions" label="类型" :disabled="busy" @update:model-value="setTrashType"/>
+        <div class="pc-records-tools">
+          <ScheduleSelect :model-value="trashType" :options="typeOptions" label="类型" :disabled="busy||trashLoading||!!trashError" @update:model-value="setTrashType"/>
+          <div v-if="trashPages>1 && !trashLoading && !trashError" class="pc-records-pager" role="group" aria-label="回收站分页">
+            <span>第 {{ trashPage+1 }} / {{ trashPages }} 页</span>
+            <div class="button-row"><button class="btn" type="button" :disabled="busy || trashPage===0" @click="moveTrash(-1)">上一页</button><button class="btn" type="button" :disabled="busy || trashPage+1>=trashPages" @click="moveTrash(1)">下一页</button></div>
+          </div>
+        </div>
       </header>
       <p v-if="mutationMessage" class="success-text pc-records-note" role="status">{{ mutationMessage }}</p>
       <p v-if="mutationError" class="error-text pc-records-note" role="alert">{{ mutationError }}</p>
@@ -255,16 +262,12 @@ onUnmounted(() => { mounted = false; });
           </div>
         </li>
       </ul>
-      <footer v-if="trashPages>1 && !trashLoading && !trashError" class="pc-records-pager pc-trash-pager" role="group" aria-label="回收站分页">
-        <span>第 {{ trashPage+1 }} / {{ trashPages }} 页</span>
-        <div class="button-row"><button class="btn" type="button" :disabled="busy || trashPage===0" @click="moveTrash(-1)">上一页</button><button class="btn" type="button" :disabled="busy || trashPage+1>=trashPages" @click="moveTrash(1)">下一页</button></div>
-      </footer>
       <PlanConfirm :open="!!target" title="永久删除项目？" :message="target ? `永久删除「${target.title}」后无法恢复。` : ''" action="永久删除" :busy="busy" :error="confirmError" @close="closePurge" @confirm="confirmPurge"/>
     </section>
   </div>
   <div v-else class="page records-page"><header class="page-head"><div><p class="eyebrow">RECORDS / TIME / RECOVERY</p><h1>{{ routeOnly ? '路线记录与恢复' : '记录与恢复' }}</h1><p>{{ routeOnly ? '只显示已删除的目标路线与步骤，恢复不会改变周期计划。' : '周期计划计时流水与回收站，不包含目标路线。' }}</p></div></header><p v-if="error" class="error-text">{{ error }}</p>
     <section v-if="!routeOnly" class="records-section"><header class="section-title"><div><p class="eyebrow">TIME LEDGER / PAGINATED</p><h2>计时流水</h2></div><button class="btn" @click="download">导出 CSV</button></header><div class="records-filter records-filter--wide"><label>开始<input v-model="from" type="date" :max="to" /></label><label>结束<input v-model="to" type="date" :min="from" /></label><label>计划<select v-model="planId"><option value="">全部计划</option><option v-for="plan in plans" :key="plan.id" :value="plan.id">{{ plan.name }}</option></select></label><label>标签<select v-model="tagId" :disabled="!planId"><option value="">全部标签</option><option v-for="tag in tags" :key="tag.id" :value="tag.id">{{ tag.name }}</option></select></label><label>任务<select v-model="taskId" :disabled="!planId"><option value="">全部任务</option><option v-for="task in tasks" :key="task.id" :value="task.id">{{ task.date }} · {{ task.title }}</option></select></label><label>来源<select v-model="source"><option value="">全部来源</option><option value="TIMER">计时器</option><option value="MANUAL">手动补录</option><option value="LEGACY">旧版迁移</option></select></label><label>每页<select v-model.number="size"><option :value="20">20 项</option><option :value="50">50 项</option><option :value="100">100 项</option></select></label></div><div class="table-scroll"><table><thead><tr><th>开始时间</th><th>任务</th><th>标签</th><th>来源</th><th>实际时长</th></tr></thead><tbody><tr v-for="entry in ledger?.content" :key="entry.id"><td>{{ new Date(entry.startedAt).toLocaleString('zh-CN') }}</td><td>{{ entry.taskTitle }}</td><td><i class="tag-dot" :style="{ background: entry.tagColor ?? '#667085' }" />{{ entry.tagName }}</td><td>{{ entry.source }}</td><td>{{ duration(entry.seconds) }}</td></tr></tbody></table></div><p v-if="!ledger?.content.length" class="empty">所选范围没有计时记录。</p><footer class="pagination-bar"><span>第 {{ (ledger?.page ?? 0) + 1 }} / {{ Math.max(ledger?.totalPages ?? 0, 1) }} 页</span><div class="button-row"><button class="btn" :disabled="!ledger || ledger.page === 0" @click="page--">上一页</button><button class="btn" :disabled="!ledger || ledger.page >= ledger.totalPages - 1" @click="page++">下一页</button></div></footer></section>
-    <section class="records-section"><header class="section-title"><div><p class="eyebrow">RECYCLE BIN</p><h2>回收站</h2></div><span>{{ visibleTrash.length }}</span></header><article v-for="item in visibleTrash" :key="`${item.type}-${item.id}`" class="trash-row"><div><PlanTagPill v-if="routeDesktop" :name="typeLabel(item.type)" :color="routeTrashColors[item.type]"/><span v-else class="tag">{{ typeLabel(item.type) }}</span><h3>{{ item.title }}</h3><p>{{ item.detail }} · 删除于 {{ new Date(item.deletedAt).toLocaleString('zh-CN') }}</p></div><div class="button-row"><button class="btn primary" :disabled="busy" @click="restore(item)">恢复</button><button class="btn danger" :disabled="busy" @click="purge(item)">永久删除</button></div></article><p v-if="!visibleTrash.length" class="empty">回收站为空。</p></section>
+    <section class="records-section"><header class="section-title"><div><p class="eyebrow">RECYCLE BIN</p><h2>回收站</h2></div><span>{{ visibleTrash.length }}</span></header><article v-for="item in visibleTrash" :key="`${item.type}-${item.id}`" class="trash-row"><div><span class="tag">{{ typeLabel(item.type) }}</span><h3>{{ item.title }}</h3><p>{{ item.detail }} · 删除于 {{ new Date(item.deletedAt).toLocaleString('zh-CN') }}</p></div><div class="button-row"><button class="btn primary" :disabled="busy" @click="restore(item)">恢复</button><button class="btn danger" :disabled="busy" @click="purge(item)">永久删除</button></div></article><p v-if="!visibleTrash.length" class="empty">回收站为空。</p></section>
   </div>
 </template>
 
@@ -298,7 +301,6 @@ onUnmounted(() => { mounted = false; });
 .pc-records-table :is(th:last-child,.pc-records-duration){text-align:right}
 .pc-records-date,.pc-records-duration,.pc-records-pager,.pc-trash-meta time{font-variant-numeric:tabular-nums}
 .pc-records-duration{white-space:nowrap;font-weight:650}.pc-records-cell-label{display:none}
-.pc-trash-pager{padding-top:10px;border-top:1px solid var(--line)}
 .pc-records-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .pc-records .pc-records-export-feedback{margin:0 0 8px;overflow-wrap:anywhere}
 .pc-records .pc-records-note{padding-block:10px}
@@ -309,7 +311,6 @@ onUnmounted(() => { mounted = false; });
 .pc-trash-title strong{flex:1 1 130px;min-width:0}
 .pc-trash-meta{font-size:.8rem}.pc-trash-meta time{white-space:nowrap}
 .pc-trash-actions{column-gap:28px;row-gap:8px}
-.pc-trash-pager{justify-content:flex-end}
 @media(max-width:1050px){.pc-records-primary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){
  .pc-records-table,.pc-records-table tbody{display:block}

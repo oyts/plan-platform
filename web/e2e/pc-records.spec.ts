@@ -104,7 +104,7 @@ async function selectPane(page:Page,name:'计时流水'|'回收站',keyboard=fal
 
 test('records opens from More and keeps time precision, filters, paging and whole-range CSV',async({page},info)=>{
  const f=await fixture(page);await f.open();
- const panel=ledger(page),table=panel.getByRole('table',{name:'计时流水明细'}),pager=panel.locator('header').getByRole('group',{name:'计时流水分页'});
+ const panel=ledger(page),table=panel.getByRole('table',{name:'计时流水明细'}),pager=panel.getByRole('group',{name:'计时流水分页'});
  await expect(table.locator('tbody tr')).toHaveCount(6);
  await expect(table.getByText('01:00:05')).toBeVisible();
  await expect(table.getByText('计时器').first()).toBeVisible();await expect(table.getByText('手动补录').first()).toBeVisible();await expect(table.getByText('旧版迁移').first()).toBeVisible();
@@ -236,11 +236,20 @@ test('simple route records show distinct route and step pills and keep their act
  const f=await fixture(page,{mixedTrash:true});await f.open();
  await page.evaluate(()=>{location.hash='/route-records';});
  await expect(page.getByRole('heading',{name:'路线记录与恢复'})).toBeVisible();
- const rows=page.locator('.trash-row'),pills=rows.locator('.plan-tag-pill');
+ const rows=bin(page).getByRole('listitem'),pills=rows.locator('.plan-tag-pill');
  await expect(pills).toHaveText(['目标路线','路线步骤']);
  expect(new Set(await pills.evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).getPropertyValue('--tag-accent').trim()))).size).toBe(2);
  await expect(rows.getByRole('button',{name:'恢复'})).toHaveCount(2);
  await expect(rows.getByRole('button',{name:'永久删除'})).toHaveCount(2);
+ await bin(page).getByRole('combobox',{name:'类型'}).click();
+ await page.getByRole('option',{name:'路线步骤'}).click();
+ await expect(pills).toHaveText(['路线步骤']);
+ await rows.getByRole('button',{name:'永久删除'}).click();
+ await page.getByRole('dialog',{name:'永久删除项目？'}).getByRole('button',{name:'取消'}).click();
+ f.fail({trash:true});await page.reload();
+ await expect(bin(page).getByRole('alert')).toHaveText('回收站暂不可读');
+ f.fail({trash:false});await bin(page).getByRole('button',{name:'重新读取回收站'}).click();
+ await expect(pills).toHaveCount(2);
  await page.setViewportSize({width:385,height:680});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:info.outputPath('route-recycle-types.png')});
