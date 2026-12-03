@@ -51,7 +51,7 @@ onMounted(() => { window.addEventListener('plan-platform:offline-queued', showQu
 onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', showQueueNotice); window.removeEventListener('plan-platform:session-invalidated', invalidated); window.removeEventListener('online', checkUpdates);document.removeEventListener('visibilitychange',checkUpdates);window.removeEventListener('focus',checkUpdates); window.clearTimeout(noticeTimer); window.clearInterval(updateTimer); });
 </script>
 <template>
-  <div class="app-shell" :class="{ 'workspace-shell': auth.user && !productPage && !adminPage }">
+  <div class="app-shell" :class="{ 'workspace-shell': auth.user && !productPage && !adminPage, 'pc-simple-landmark': isSimplePlanDesktop() }">
     <a class="skip-content" href="#main-content" @click.prevent="focusMain">跳到主要内容</a>
     <header v-if="auth.user && !productPage && !adminPage" class="site-header">
       <router-link class="brand" :to="workspaceHome(workspace.mode)"><strong>计划舱</strong><span>{{ workspace.mode === 'plan' ? '按时间安排任务' : workspace.mode === 'route' ? '按路径推进目标' : '随手记，逐项完成' }}</span></router-link>
@@ -74,4 +74,7 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
 </template>
 <style>
 .skip-content{position:fixed;z-index:100;left:12px;top:8px;transform:translateY(-150%);padding:12px 18px;background:var(--paper);border:2px solid var(--blue);font-weight:700}.skip-content:focus{transform:none}.account-button{max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:10px 18px}.site-header{grid-template-columns:148px 136px minmax(0,1fr) auto}@media(min-width:701px) and (max-width:1000px){.site-header{grid-template-columns:110px 130px minmax(0,1fr) auto}.site-header .brand{padding:0 14px}.site-header .brand span{display:none}.account-button{max-width:126px;padding:8px}.site-header .pwa-control{display:none}}
+</style>
+<style scoped>
+.pc-simple-landmark > #main-content[tabindex="-1"]:focus-visible{outline:none}
 </style>

@@ -1,4 +1,5 @@
 import {expect,test,type Page} from '@playwright/test';
+import {writeFile} from 'node:fs/promises';
 import type {Todo} from '../src/types';
 
 const date='2026-12-01', from='2026-11-01';
@@ -325,6 +326,30 @@ test('work notice shows enabled and counted items, retains keyboard dismissal, a
   await expect(old.locator('.in-app-reminder')).toContainText('3 项事项值得留意');
   await expect(old.locator('.pc-work-notice')).toHaveCount(0);
  }finally{await old.close();}
+});
+
+test('notice focus keeps the keyboard skip target without drawing a line around main',async({page},info)=>{
+ await page.setViewportSize({width:1282,height:840});await fixture(page,[]);
+ await inbox(page);await expect(page.getByRole('heading',{name:'今日待办',exact:true})).toBeVisible();
+ const main=page.locator('main#main-content'),skip=page.getByRole('link',{name:'跳到主要内容'});
+ const teaching=page.getByRole('complementary',{name:'首次使用教学'});
+ await expect(teaching).toBeVisible();
+ const geometry=()=>main.evaluate(el=>{
+  const css=getComputedStyle(el),mainBox=el.getBoundingClientRect(),card=document.querySelector('.pc-work-notice--learning')?.getBoundingClientRect();
+  return {active:document.activeElement?.id,focusVisible:el.matches(':focus-visible'),outlineStyle:css.outlineStyle,width:css.outlineWidth,offset:css.outlineOffset,color:css.outlineColor,mainTop:mainBox.top,cardBottom:card?.bottom};
+ });
+ await skip.focus();await skip.press('Enter');await expect(main).toBeFocused();
+ const result=await geometry(),baseline=process.env.PLAN_EXPECT_MAIN_OUTLINE==='solid';
+ await writeFile(info.outputPath('main-focus-geometry.json'),JSON.stringify(result,null,2));
+ await page.screenshot({path:info.outputPath('notice-main-focus.png')});
+ expect(result).toMatchObject({active:'main-content',focusVisible:true,outlineStyle:baseline?'solid':'none'});
+ if(baseline){expect(result.width).toBe('2px');expect(result.mainTop-Number.parseFloat(result.offset)-Number.parseFloat(result.width)).toBeCloseTo(result.cardBottom!,0);}
+ await page.keyboard.press('Tab');await expect(main.locator(':focus-visible')).toHaveCount(1);
+ await skip.focus();
+ const start=teaching.getByRole('link',{name:'开始教学'}),later=teaching.getByRole('button',{name:'稍后再看'});
+ for(let i=0;i<30&&!(await start.evaluate(el=>document.activeElement===el));i++)await page.keyboard.press('Tab');
+ await expect(start).toBeFocused();await expect(start).toHaveCSS('outline-style','solid');
+ await page.keyboard.press('Tab');await expect(later).toBeFocused();await expect(later).toHaveCSS('outline-style','solid');
 });
 
 test('star theme keeps the original single-list state control and native input',async({page})=>{
