@@ -65,8 +65,8 @@ onMounted(load);
       <p v-if="compact">{{website.enabled?'官网自愿分析已启用':'官网自愿分析未启用'}}</p>
       <p v-else>{{website.enabled?'官网自愿分析已启用':'官网自愿分析未启用，历史不补造'}} · 只记录主动参与者的介绍页有效浏览；不会把健康检查或API轮询当PV。</p>
       <dl><div><dt>参与分析浏览量PV</dt><dd>{{website.pv}}</dd></div><div><dt>日去重访客合计</dt><dd>{{website.dailyVisitorSum}}</dd></div><div><dt>无法估算访客的浏览</dt><dd>{{website.withoutVisitorEstimate}}</dd></div></dl>
-      <AggregateTrend title="官网有效浏览PV" :from="website.from" :to="website.to" :rows="website.days.map(d=>({date:d.date,value:d.pv}))" :meaning="compact?undefined:'只展示实际采集日期；拒绝分析、拦截、机器人与清缓存会影响统计，不等于网站全部请求。'" :aligned-table="compact"/>
-      <AggregateTrend title="匿名访客估算（日去重）" :from="website.from" :to="website.to" :rows="website.days.map(d=>({date:d.date,value:d.dailyVisitors}))" :meaning="compact?undefined:website.visitorMeaning" :aligned-table="compact"/>
+      <AggregateTrend title="官网有效浏览PV" :from="website.from" :to="website.to" :rows="website.days.map(d=>({date:d.date,value:d.pv}))" :meaning="compact?undefined:'只展示实际采集日期；拒绝分析、拦截、机器人与清缓存会影响统计，不等于网站全部请求。'" :table-page-size="compact?7:undefined" :aligned-table="compact"/>
+      <AggregateTrend title="匿名访客估算（日去重）" :from="website.from" :to="website.to" :rows="website.days.map(d=>({date:d.date,value:d.dailyVisitors}))" :meaning="compact?undefined:website.visitorMeaning" :table-page-size="compact?7:undefined" :aligned-table="compact"/>
     </template>
   </section>
 </template>

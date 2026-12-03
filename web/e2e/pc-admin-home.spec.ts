@@ -793,12 +793,10 @@ test.describe('PC admin growth controls',()=>{
   const uv=panel.locator('.trend').filter({has:page.getByRole('heading',{name:'匿名访客估算（日去重）',exact:true})});
   await expect(pv.getByText(/只展示实际采集日期/)).toHaveCount(0);
   await expect(uv.getByText(/真实契约合成访客口径/)).toHaveCount(0);
-  await pv.locator('summary').click();await expect(pv.getByRole('row',{name:`${dayOffset(today,-29)} 0`})).toBeVisible();
+  await pv.locator('summary').click();
   await uv.locator('summary').press('Enter');
   await expect(panel.locator('.date-value-trend')).toHaveCount(3);
   await expect(pv.getByText(/天无记录，未按 0 计/)).toBeVisible();
-  const zero=pv.getByRole('row',{name:`${dayOffset(today,-29)} 0`}).locator('.zero-value');
-  await expect(zero).toHaveText('0');
   await expect(pv.getByRole('cell',{name:'1,234',exact:true}).first()).toBeVisible();
   await expect(uv.getByRole('cell',{name:'321',exact:true}).first()).toBeVisible();
   for(const metric of [registration,pv,uv]){
@@ -807,8 +805,17 @@ test.describe('PC admin growth controls',()=>{
    await expect(data.getByRole('columnheader')).toHaveCount(2);
    await expect(data.locator('tbody tr').first().getByRole('cell').last()).toHaveCSS('text-align','right');
   }
+  const pvPager=pv.getByRole('navigation'),uvPager=uv.getByRole('navigation');
+  for(const metric of [pv,uv])await expect(metric.locator('tbody tr')).toHaveCount(7);
+  for(const pagination of [pvPager,uvPager])await expect(pagination).toContainText('第 1 / 3 页');
+  await pvPager.getByRole('button',{name:'下一页'}).press('Enter');await pvPager.getByRole('button',{name:'下一页'}).press('Enter');
+  await expect(pv.locator('tbody tr')).toHaveCount(6);
+  await expect(pvPager.getByRole('button',{name:'下一页'})).toBeDisabled();await expect(uvPager).toContainText('第 1 / 3 页');
+  const zero=pv.getByRole('row',{name:`${dayOffset(today,-29)} 0`}).locator('.zero-value');
+  await expect(zero).toHaveText('0');
   await expect(pv.getByText(dayOffset(today,-28),{exact:true})).toHaveCount(0);
   await near7.click();await applied(dayOffset(today,-6),today);await expect(dates.first()).toHaveText(today);await expect(pager).toHaveCount(0);
+  await expect(pvPager).toHaveCount(0);await expect(uvPager).toHaveCount(0);
   await one.click();await applied(yesterday,yesterday);await expect(dates).toHaveText([yesterday]);
   await end.press('Enter');
   const endCal=page.getByRole('dialog',{name:'选择指标结束日期'});
