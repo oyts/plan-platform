@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ kind: 'reminder'|'queue'|'connection'|'offline'|'learning'; title: string; message?: string }>();
+defineProps<{ kind: 'reminder'|'queue'|'connection'|'offline'|'learning'; title: string; message?: string; compact?: boolean }>();
 const labels={reminder:'站内事项提醒',queue:'离线入队提示',connection:'连接状态',offline:'连接状态',learning:'首次使用教学'};
 const paths={
   reminder:'M5 17h14l-2-4V8a5 5 0 0 0-10 0v5Zm4 3a3 3 0 0 0 6 0M12 1v2',
@@ -11,7 +11,7 @@ const paths={
 </script>
 
 <template>
-  <aside class="pc-work-notice" :class="`pc-work-notice--${kind}`" :aria-label="labels[kind]">
+  <aside class="pc-work-notice" :class="[`pc-work-notice--${kind}`,{'pc-work-notice--paired':kind==='connection'||kind==='reminder'||kind==='learning','pc-work-notice--compact':compact}]" :aria-label="labels[kind]">
     <span class="pc-work-notice-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path :d="paths[kind]"/></svg></span>
     <div class="pc-work-notice-copy" :role="kind==='queue'?'status':undefined">
       <strong>{{title}}</strong>
@@ -32,7 +32,17 @@ const paths={
 .pc-work-notice-actions :slotted(.btn:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
 .pc-work-notice-actions :slotted(.notice-quiet){border-color:transparent;background:transparent;color:var(--muted)}
 .pc-work-notice-actions :slotted(.notice-quiet:hover){background:var(--blue-soft);color:var(--blue)}
+.pc-work-notice--paired{margin-block:5px}
+.pc-work-notice--paired .pc-work-notice-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:12.5rem}
+.pc-work-notice--paired .pc-work-notice-actions :slotted(.btn){min-width:0;overflow-wrap:anywhere}
+.pc-work-notice--paired .pc-work-notice-actions :slotted(.notice-quiet){grid-column:2}
+.pc-work-notice--compact{padding-block:5px;background:#f7f7f8;border-inline-start-color:var(--line)}
+.pc-work-notice--compact .pc-work-notice-icon{width:28px;height:28px}
+.pc-work-notice--compact .pc-work-notice-actions :slotted(.btn){min-height:28px}
+.pc-work-notice-actions :slotted(.notice-light){background:var(--paper);border-color:var(--line);color:var(--blue)}
+.pc-work-notice-actions :slotted(.notice-light:hover){background:var(--blue-soft);border-color:var(--blue)}
 .pc-work-notice--queue{max-width:440px;margin-inline:auto 16px;border-inline-start-width:1px}.pc-work-notice--queue .pc-work-notice-icon{background:var(--canvas)}
 @media(max-width:620px){.pc-work-notice{grid-template-columns:30px minmax(0,1fr);padding:8px;gap:5px 8px}.pc-work-notice-icon{width:30px;height:30px}.pc-work-notice-actions{grid-column:2}.pc-work-notice--queue{margin-inline:auto}}
+@media(max-width:620px){.pc-work-notice--paired .pc-work-notice-actions{width:min(12.5rem,100%)}.pc-work-notice--compact{padding-block:5px}}
 @media(prefers-reduced-motion:reduce){.pc-work-notice-actions :slotted(.btn){transition:none}}
 </style>

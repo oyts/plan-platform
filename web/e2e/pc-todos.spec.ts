@@ -73,8 +73,10 @@ test('PC inbox records without a date by default and the sheet can set or clear 
  await inbox(page);
  const quick=page.getByRole('textbox',{name:'快速记录'});
  const prompt=page.getByRole('complementary',{name:'首次使用教学'});
- await expect(prompt.getByText('4 步练习，使用示例数据。')).toBeVisible();
- await expect(prompt).toHaveClass(/pc-work-notice--learning/);
+ await expect(prompt).toContainText('第一次使用今日待办');
+ await expect(prompt.getByText('4 步练习，使用示例数据。')).toHaveCount(0);
+ await expect(prompt).toHaveClass(/pc-work-notice--compact/);
+ await expect(prompt.getByRole('link',{name:'开始教学'})).toHaveAttribute('href','#/learn/todo');
  await expect(page.getByRole('button',{name:'记一件事'})).toHaveClass(/primary/);
  await expect(group(page,'待完成').getByRole('heading',{name:'很久以前的待办'})).toBeVisible();
  await expect(group(page,'待完成').getByRole('heading',{name:'未来的待办'})).toBeVisible();
@@ -250,6 +252,8 @@ test('PC separates loading, recovery, undated deep links and the real offline qu
  state.reminderEnabled=true;await page.evaluate(()=>window.dispatchEvent(new Event('plan-platform:reminders-changed')));
  const reminder=page.getByRole('complementary',{name:'站内事项提醒'});
  await expect(reminder).toContainText('有 3 项未完成事项');
+ await inbox(page);
+ await expect(teaching).toHaveClass(/pc-work-notice--compact/);
  for(const width of [1282,410,320]){
   await page.setViewportSize({width,height:width===1282?840:540});
   await expect(connection).toHaveClass(/pc-work-notice--connection/);
@@ -257,11 +261,29 @@ test('PC separates loading, recovery, undated deep links and the real offline qu
   const [a,b]=await Promise.all([pending.boundingBox(),feedback.boundingBox()]);
   expect(a!.x).toBeLessThan(b!.x);
   expect(Math.abs(a!.y-b!.y)).toBeLessThan(2);
-  const [base,lesson,items]=await Promise.all([connection.boundingBox(),teaching.boundingBox(),reminder.boundingBox()]);
+  const [base,items,lesson]=await Promise.all([connection.boundingBox(),reminder.boundingBox(),teaching.boundingBox()]);
   for(const card of [lesson,items]){expect(Math.abs(base!.x-card!.x)).toBeLessThan(2);expect(Math.abs(base!.width-card!.width)).toBeLessThan(2);}
+  expect(items!.y-(base!.y+base!.height)).toBeLessThanOrEqual(5);
+  expect(lesson!.y-(items!.y+items!.height)).toBeLessThanOrEqual(5);
+  expect(lesson!.height).toBeLessThan(items!.height);
+  const columns=await Promise.all([connection,reminder,teaching].map(card=>card.locator('.pc-work-notice-actions .btn').evaluateAll(buttons=>buttons.map(button=>{
+   const rect=button.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(button);
+   const text=range.getBoundingClientRect();
+   return {left:rect.left,right:rect.right,center:rect.x+rect.width/2,textCenter:text.x+text.width/2};
+  }))));
+  for(const pair of columns){
+   expect(pair).toHaveLength(2);
+   for(const [index,action] of pair.entries()){
+    for(const edge of ['left','right','center'] as const)expect(Math.abs(action[edge]-columns[0][index][edge])).toBeLessThan(2);
+    expect(Math.abs(action.center-action.textCenter)).toBeLessThan(2);
+   }
+  }
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   if(width!==320)await page.screenshot({path:info.outputPath(width===1282?'connection-wide.png':'connection-short.png')});
  }
+ const dismiss=teaching.getByRole('button',{name:'稍后再看'});
+ await dismiss.focus();await expect(dismiss).toBeFocused();
+ await dismiss.press('Enter');await expect(teaching).toHaveCount(0);
  await feedback.press('Enter');await expect(page).toHaveURL(/#\/feedback$/);
  await pending.press('Enter');await expect(page).toHaveURL(/#\/sync$/);
  await expect(pending).toBeVisible();
