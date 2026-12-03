@@ -232,6 +232,20 @@ test('star theme and the dedicated route records keep the original layout and sc
  expect(f.ledgerReads).toHaveLength(reads);
 });
 
+test('narrow PC installed highlights are compact, dismiss once and open the bundled history',async({page},info)=>{
+ const f=await fixture(page);await f.open();
+ await page.setViewportSize({width:410,height:680});
+ const notice=page.getByRole('status',{name:'本版更新亮点'});
+ await expect(notice).toContainText('0.1.30');
+ await expect(notice.getByRole('list')).toHaveCount(0);
+ expect((await notice.boundingBox())!.height).toBeLessThan(145);
+ await page.screenshot({path:info.outputPath('compact-installed-highlights.png')});
+ await notice.getByRole('link',{name:'查看版本说明'}).click();
+ await expect(page.getByRole('region',{name:'版本说明与历史'})).toBeVisible();
+ await notice.getByRole('button',{name:'知道了'}).click();await expect(notice).toHaveCount(0);
+ await page.reload();await expect(page.getByRole('heading',{name:'帮助与版本'})).toBeVisible();await expect(notice).toHaveCount(0);
+});
+
 test('simple route records show distinct route and step pills and keep their actions',async({page},info)=>{
  const f=await fixture(page,{mixedTrash:true});await f.open();
  await page.evaluate(()=>{location.hash='/route-records';});
