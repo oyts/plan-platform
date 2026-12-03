@@ -49,7 +49,7 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
  if(!file)throw Error('An isolated admin fixture is required');
  const who=(JSON.parse(await readFile(file,'utf8')) as Record<Role,Identity>)[role];
  const state={headers:{} as Record<string,string>,loginStatus:0,requests:[] as {path:string;status:number}[],
-  overviewFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
+  overviewFailure:false,overviewActive:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
   invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[],
   governanceFailure:false,operationsFailure:false,operations:null as ReturnType<typeof syntheticOperations>|null,feedbackListFailure:false,quotaReadFailure:false,quotaClampOnce:false,quotaQueries:[] as {query:string;page:number;size:number}[],usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
  await page.exposeBinding('adminHomeBridge',async(_source,command:string,args:{request?:{path:string;method:string;query?:string;headers:Record<string,string>;body?:string}})=>{
@@ -109,6 +109,7 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
    });
    const status=response.status(),body=await response.text();
    state.requests.push({path:req.path,status});
+   if(req.path==='/api/admin/overview'&&status===200&&state.overviewActive)return {status,headers:response.headers(),body:JSON.stringify({...JSON.parse(body),queuedAi:2,runningAi:1})};
    if(req.path==='/api/admin/invitations'&&req.method==='POST'){
      state.createBodies.push(JSON.parse(req.body??'{}'));
      if(state.loseCreateReplyOnce&&status===201){state.loseCreateReplyOnce=false;return {status:503,headers:{'content-type':'application/json'},body:'{"message":"测试：首次响应丢失"}'};}
@@ -686,6 +687,25 @@ test('real administrator sees the desktop overview, live data, and four working 
  const codes=Object.fromEntries(await Promise.all(handles.map(async path=>[path,(await f.api(path)).status()])));
  expect(Object.values(codes)).toEqual(handles.map(()=>200));
  await writeFile(info.outputPath('real-admin-permissions.json'),JSON.stringify({login:200,viaMenu:true,statuses:codes}));
+});
+
+test('compact admin shell keeps one narrow navigation height and opens AI usage directly',async({page},info)=>{
+ await page.setViewportSize({width:410,height:730});
+ const f=await setup(page,'admin');f.live.overviewActive=true;await locate(page,'/admin');
+ const nav=entries(page),heights=()=>nav.getByRole('link').evaluateAll(items=>items.map(el=>el.getBoundingClientRect().height));
+ const link=actions(page).getByRole('link',{name:/查看 AI 请求/});
+ await expect(link).toHaveAttribute('href','#/admin/ai?section=usage');
+ const baseline=await heights();expect(baseline).toHaveLength(5);expect(Math.max(...baseline)).toBeLessThan(45);
+ await link.press('Enter');await expect(page).toHaveURL(/#\/admin\/ai\?section=usage$/);
+ await expect(page.getByRole('button',{name:'用量查询',exact:true})).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByRole('region',{name:'AI 用量与运行状态'})).toBeVisible();
+ expect(await heights()).toEqual(baseline);
+ for(const [label] of destinations.filter(([label])=>label!=='AI资源与用量')){
+  await nav.getByRole('link',{name:new RegExp('^'+label)}).click();await expect(page.getByRole('heading',{name:label,exact:true})).toBeVisible();
+  expect(await heights()).toEqual(baseline);
+ }
+ await locate(page,'/admin/ai?section=unknown');await expect(page.getByRole('button',{name:'运行策略',exact:true})).toHaveAttribute('aria-pressed','true');
+ await page.screenshot({path:info.outputPath('admin-shell-narrow.png')});
 });
 
 test('real member gets no management shortcut, direct routes or admin API access',async({page},info)=>{

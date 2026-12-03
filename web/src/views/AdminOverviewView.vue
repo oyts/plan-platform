@@ -48,7 +48,7 @@ onMounted(load);
     <h2 id="pc-admin-actions-title">当前事项</h2>
     <div v-if="value.openFeedback || value.queuedAi || value.runningAi" class="pc-admin-action-links">
       <router-link v-if="value.openFeedback" class="btn" to="/admin/feedback">处理反馈 <strong>{{value.openFeedback}} 条</strong></router-link>
-      <router-link v-if="value.queuedAi || value.runningAi" class="btn" to="/admin/ai">查看 AI 请求 <strong>{{value.queuedAi}} 等待 · {{value.runningAi}} 执行</strong></router-link>
+      <router-link v-if="value.queuedAi || value.runningAi" class="btn" :to="{path:'/admin/ai',query:{section:'usage'}}">查看 AI 请求 <strong>{{value.queuedAi}} 等待 · {{value.runningAi}} 执行</strong></router-link>
     </div>
     <p v-else>当前没有待处理反馈或正在等待、执行的 AI 请求。</p>
   </section>
@@ -79,8 +79,6 @@ onMounted(load);
 .pc-admin-action-links a{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:4px 8px;text-decoration:none}
 .pc-admin-action-links strong{font-variant-numeric:tabular-nums}
 @media(max-width:680px){
-  :global(.admin-body:has(>.admin-content>.pc-admin-home)>.admin-nav){grid-template-columns:repeat(2,minmax(0,1fr))}
-  :global(.admin-body:has(>.admin-content>.pc-admin-home)>.admin-nav>a){display:flex;align-items:center;gap:5px;min-height:38px;padding-block:5px}
   .pc-admin-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pc-admin-metric-grid>section:nth-child(odd){border-inline-start:0}
   .pc-admin-metric-grid>section:nth-child(n+3){border-block-start:1px solid var(--line)}

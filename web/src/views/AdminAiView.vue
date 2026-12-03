@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import {computed, reactive, ref} from 'vue';
+import {computed, reactive, ref, watch} from 'vue';
+import {useRoute} from 'vue-router';
 import AiRuntimePanel from '@/components/AiRuntimePanel.vue';
 import AiQuotaPanel from '@/components/AiQuotaPanel.vue';
 import AiUsagePanel from '@/components/AiUsagePanel.vue';
@@ -7,8 +8,11 @@ import {isSimplePlanDesktop} from '@/pcPlanFields';
 const compact=computed(isSimplePlanDesktop);
 const sections=[{key:'runtime',label:'运行策略'},{key:'quota',label:'成员额度'},{key:'usage',label:'用量查询'}] as const;
 type Panel=typeof sections[number]['key'];
-const current=ref<Panel>('runtime'),visited=reactive<Record<Panel,boolean>>({runtime:true,quota:false,usage:false});
+const route=useRoute(),current=ref<Panel>('runtime'),visited=reactive<Record<Panel,boolean>>({runtime:false,quota:false,usage:false});
 function show(key:Panel){visited[key]=true;current.value=key;}
+watch([compact,()=>route.query.section],([desktop,section])=>{
+  if(desktop)show(sections.find(item=>item.key===section)?.key??'runtime');
+},{immediate:true});
 </script>
 <template>
   <div class="page" :class="{'pc-admin-ai':compact}">
