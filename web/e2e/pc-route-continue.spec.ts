@@ -230,6 +230,13 @@ test('PC route management locates deep links, pages stage steps and preserves it
  await expect(stagePages).toBeHidden();
  await page.getByLabel('只看未完成').check();
  await expect(group.getByRole('heading',{name:'步骤 1',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'管理阶段'}).click();
+ const editor=page.getByRole('dialog',{name:'管理阶段'});
+ await expect(editor.getByLabel('阶段说明')).toHaveCSS('resize','none');
+ await editor.getByRole('button',{name:'删除阶段'}).click();
+ const removal=page.getByRole('dialog',{name:'删除阶段？'});
+ await expect(removal).toContainText('步骤会保留');await removal.getByRole('button',{name:'取消'}).click();
+ await expect(editor.getByRole('button',{name:'删除阶段'})).toBeFocused();await page.keyboard.press('Escape');
  await page.screenshot({path:info.outputPath('route-manage-wide.png')});
  await page.setViewportSize({width:430,height:720});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

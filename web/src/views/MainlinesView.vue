@@ -67,6 +67,7 @@ const dependencyChoices=[{value:'INHERIT',label:'跟随路线推进方式'},{val
 const stageChoices=computed(()=>[{value:'',label:'未分组'},...(selected.value?.stages??[]).map(s=>({value:s.id,label:s.name}))]);
 const editingStage = ref<MainlineStage | null>(null);
 const stageDraft = reactive({ name: '', description: '', sortOrder: 0 });
+const stageDeleteTarget = ref<MainlineStage|null>(null), stageDeleteError = ref('');
 const search = ref(''); const unfinishedOnly = ref(false);
 const pages = reactive<Record<string, number>>({}); const collapsed = reactive<Record<string, boolean>>({});
 const groups = computed(() => selected.value ? routeGroups(selected.value, search.value, unfinishedOnly.value) : []);
@@ -179,10 +180,17 @@ async function saveStage() {
   } catch (e) { showError(e); } finally { saving.value = false; }
 }
 async function removeStage(stage: MainlineStage) {
+  if (saving.value || requiresConnection()) return;
+  if (desk.value) { stageDeleteError.value=''; stageDeleteTarget.value=stage; return; }
   if (!confirm('删除阶段“' + stage.name + '”？步骤会保留并移至未分组。')) return;
+  await deleteStage(stage);
+}
+async function deleteStage(stage:MainlineStage, modal=false) {
+  if(saving.value||requiresConnection())return;
   saving.value = true; error.value = '';
-  try { await api.delete('/mainlines/stages/' + stage.id, { params: { version: stage.version } }); await load(); resetStage(); }
-  catch (e) { showError(e); } finally { saving.value = false; }
+  if(modal)stageDeleteError.value='';
+  try { await api.delete('/mainlines/stages/' + stage.id, { params: { version: stage.version } }); if(modal)stageDeleteTarget.value=null; await load(); resetStage(); }
+  catch (e) { if(modal)stageDeleteError.value=apiMessage(e); else showError(e); } finally { saving.value = false; }
 }
 async function action(item: MainlineItem, type: 'start' | 'pause' | 'complete') {
   try { error.value = ''; if (type === 'complete') await api.post('/mainlines/items/' + item.id + '/complete', { note: '', version: item.version }); else await api.post('/mainlines/items/' + item.id + '/' + type, null, { params: { version: item.version } }); await load(); } catch (e) { showError(e); }
@@ -320,7 +328,7 @@ onMounted(readRoutes);
       <p v-if="requiresConnection()" class="helper-text">离线时可修改内容，阶段与前置条件保持不变。</p><button class="btn primary" :disabled="saving">{{ saving ? '保存中…' : '保存步骤' }}</button>
     </form>
     <form v-if="sheet === 'line'" class="route-editor" :class="{'pc-route-form':desk}" @submit.prevent="saveLine"><label>路线名称<input v-model="lineEdit.name" required maxlength="120"/></label><PlanGrowText v-if="desk" v-model="lineEdit.description" label="路线说明" :maxlength="1000" :disabled="saving"/><label v-else>路线说明<textarea v-model="lineEdit.description" maxlength="1000" rows="4"/></label><PlanTagColor v-if="desk" v-model="lineEdit.color" :slots="palette" label="路线颜色" :disabled="saving" @validity="editColorValid=$event"/><ColorPicker v-else v-model="lineEdit.color" label="路线颜色"/><ScheduleSelect v-if="desk" v-model="lineEdit.executionMode" label="推进方式" :options="modeChoices" :disabled="saving"/><div v-else class="route-field"><label for="edit-route-mode">推进方式</label><select id="edit-route-mode" v-model="lineEdit.executionMode"><option value="FLEXIBLE">自由推进</option><option value="SEQUENTIAL">顺序推进</option></select></div><p class="helper-text">顺序推进按步骤位置解锁；单个步骤仍可设置独立的前置条件。旧路线不会被自动改为自由推进。</p><button class="btn primary" :disabled="saving || requiresConnection() || (desk&&!editColorValid)">保存路线设置</button></form>
-    <div v-if="sheet === 'stages'" class="route-editor"><div v-for="stage in selected?.stages ?? []" :key="stage.id" class="route-stage-row"><div><strong>{{ stage.name }}</strong><p>{{ stage.description }}</p></div><div class="button-row"><button class="btn" :disabled="saving" @click="editStage(stage)">编辑阶段</button><button class="text-btn danger-text" :disabled="saving || requiresConnection()" @click="removeStage(stage)">删除阶段</button></div></div><form class="route-editor" @submit.prevent="saveStage"><h3>{{ editingStage ? '编辑阶段' : '添加阶段' }}</h3><label>阶段名称<input v-model="stageDraft.name" required maxlength="120"/></label><label>阶段说明<textarea v-model="stageDraft.description" maxlength="1000" rows="3"/></label><label>阶段位置<input v-model.number="stageDraft.sortOrder" type="number" min="0" required/></label><div class="button-row"><button class="btn primary" :disabled="saving || requiresConnection()">{{ editingStage ? '保存阶段' : '添加阶段' }}</button><button v-if="editingStage" class="btn" type="button" @click="resetStage">取消编辑</button></div></form></div>
+    <div v-if="sheet === 'stages'" class="route-editor"><div v-for="stage in selected?.stages ?? []" :key="stage.id" class="route-stage-row"><div><strong>{{ stage.name }}</strong><p>{{ stage.description }}</p></div><div class="button-row"><button class="btn" :disabled="saving" @click="editStage(stage)">编辑阶段</button><button class="text-btn danger-text" :disabled="saving || requiresConnection()" @click="removeStage(stage)">删除阶段</button></div></div><form class="route-editor" @submit.prevent="saveStage"><h3>{{ editingStage ? '编辑阶段' : '添加阶段' }}</h3><label>阶段名称<input v-model="stageDraft.name" required maxlength="120"/></label><PlanGrowText v-if="desk" v-model="stageDraft.description" label="阶段说明" :maxlength="1000" :disabled="saving"/><label v-else>阶段说明<textarea v-model="stageDraft.description" maxlength="1000" rows="3"/></label><label>阶段位置<input v-model.number="stageDraft.sortOrder" type="number" min="0" required/></label><div class="button-row"><button class="btn primary" :disabled="saving || requiresConnection()">{{ editingStage ? '保存阶段' : '添加阶段' }}</button><button v-if="editingStage" class="btn" type="button" @click="resetStage">取消编辑</button></div></form><PlanConfirm v-if="desk" :open="!!stageDeleteTarget" title="删除阶段？" :message="`删除「${stageDeleteTarget?.name??''}」后，步骤会保留并移至未分组。`" action="删除阶段" :busy="saving" :error="stageDeleteError" @close="stageDeleteTarget=null" @confirm="stageDeleteTarget&&deleteStage(stageDeleteTarget,true)"/></div>
   </AppSheet>
 </div></template>
 <style scoped>
