@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, apiMessage, currentQueueOwner } from '@/api/client';
 import LocalBadge from '@/components/LocalBadge.vue';
+import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import { requiresConnection } from '@/connectionState';
 import { isDesktop } from '@/desktop';
 import { uiPreferences } from '@/uiPreferences';
@@ -248,11 +249,7 @@ onUnmounted(() => { clearInterval(tick); clearTimeout(feedbackTimeout); });
         </div>
         <div class="today-timer-copy">
           <h2>{{ currentTimer.title }}</h2>
-          <label v-if="activeTimers.length > 1">选择正在计时的任务
-            <select :value="currentTimer.id" @change="timerChoice = ($event.target as HTMLSelectElement).value">
-              <option v-for="task in activeTimers" :key="task.id" :value="task.id">{{ task.title }}</option>
-            </select>
-          </label>
+          <ScheduleSelect v-if="activeTimers.length > 1" class="today-timer-select" label="选择正在计时的任务" :model-value="currentTimer.id" :options="activeTimers.map(task=>({value:task.id,label:task.title}))" @update:model-value="timerChoice=$event"/>
         </div>
         <button class="btn" type="button" :disabled="!!actions[currentTimer.id] || requiresConnection()" @click="timer(currentTimer.id, 'pause', currentTimer.progress)">{{ actions[currentTimer.id] === 'pause' ? '暂停中…' : '暂停计时' }}</button>
       </section>
@@ -429,7 +426,9 @@ onUnmounted(() => { clearInterval(tick); clearTimeout(feedbackTimeout); });
 details[open] > summary .today-details-close { display: inline; }
 .today-task-state { display: grid; justify-items: start; align-content: start; gap: 1px; min-width: 0; }
 .today-state { display: inline-flex; align-items: center; gap: 3px; min-height: 22px; padding: 2px 6px; border-radius: 4px; color: var(--today-muted); background: #eaeef3; font-size: .75rem; white-space: nowrap; }
-.today-state[data-task-status=COMPLETED], .today-state[data-task-status=RUNNING] { color: var(--today-accent); background: #ebf0fc; }
+.today-state[data-task-status=RUNNING] { color: var(--today-accent); background: #ebf0fc; }
+.today-state[data-task-status=COMPLETED] { color:#19623b; background:#eef8f0; }
+.today-state[data-task-status=PARTIAL] { color:#805116; background:#fff6df; }
 .today-state svg { flex: none; width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
 .today-task-elapsed { padding-inline-start: 6px; color: var(--today-muted); font-size: .74rem; font-variant-numeric: tabular-nums; }
 .today-task-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
@@ -458,7 +457,7 @@ details[open] > summary .today-details-close { display: inline; }
 .today-timer-copy { min-width: 0; }
 .today-timer-copy h2 { margin: 0; font-size: .97rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .today-timer-copy label { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 7px; margin-top: 3px; }
-.today-timer-copy select { width: min(100%,19rem); min-height: 31px; padding: 3px 7px; font-size: .8rem; }
+.today-timer-select { width:min(100%,19rem); }
 .today-review {
   width: min(100% - 32px, 520px);
   max-height: calc(100dvh - 32px);
