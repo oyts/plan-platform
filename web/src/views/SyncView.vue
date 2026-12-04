@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { apiMessage, currentQueueOwner, hasToken } from '@/api/client';
 import { deleteOperation, listOperations, onQueueChange, type OfflineOperation } from '@/offlineQueue';
 import { synchronizeQueue } from '@/queueSync';
@@ -21,6 +21,10 @@ const pendingCount = computed(() => rows.value.filter((row) => row.status === 'P
 const unsyncedCount = computed(() => rows.value.filter((row) => row.status === 'PENDING' || row.status === 'FAILED').length);
 const conflictCount = computed(() => rows.value.filter((row) => row.status === 'CONFLICT').length);
 const rowsVisible = computed(() => !desk.value || readState.value === 'ready');
+const currentPage=ref(0),pageSize=6;
+const pageCount=computed(()=>Math.max(1,Math.ceil(rows.value.length/pageSize)));
+const visibleRows=computed(()=>!rowsVisible.value?[]:desk.value?rows.value.slice(currentPage.value*pageSize,(currentPage.value+1)*pageSize):rows.value);
+watch(pageCount,count=>{currentPage.value=Math.min(currentPage.value,count-1);});
 let stopQueueListener: (() => void) | undefined;
 let loadId = 0;
 
@@ -67,10 +71,16 @@ async function retryAll(limit = Infinity): Promise<void> {
 }
 
 async function discard(row: OfflineOperation): Promise<void> {
+  if(busy.value)return;
   if (!window.confirm(`放弃本地操作“${operationName(row)}”？此操作无法恢复。`)) return;
-  await deleteOperation(row.id);
-  notice.value = '本地操作已放弃，服务器数据未被改动。';
-  await load();
+  busy.value=true;error.value='';
+  try {
+    await deleteOperation(row.id);
+    if(comparing.value?.id===row.id)comparing.value=null;
+    notice.value='本地操作已放弃，服务器数据未被改动。';
+    await load();
+  }catch(reason){error.value=apiMessage(reason);comparing.value=null;}
+  finally{busy.value=false;}
 }
 
 function operationName(row: OfflineOperation): string {
@@ -150,7 +160,8 @@ onUnmounted(() => {
         <div class="button-row"><span v-if="!desk">{{ pendingCount }} 项等待</span><button class="btn primary" :disabled="!online || busy || !rowsVisible || !rows.length" @click="retryAll()">{{ busy ? '同步中…' : '同步等待项' }}</button></div>
       </header>
 
-      <article v-for="row in (rowsVisible ? rows : [])" :key="row.id" class="sync-row" :class="`sync-row--${row.status.toLowerCase()}`">
+      <div v-if="desk&&rowsVisible&&pageCount>1" class="button-row pc-sync-pager" role="group" aria-label="同步操作分页"><span>第 {{currentPage+1}} / {{pageCount}} 页</span><button class="btn" :disabled="busy||currentPage===0" @click="currentPage--">上一页</button><button class="btn" :disabled="busy||currentPage+1===pageCount" @click="currentPage++">下一页</button></div>
+      <article v-for="row in visibleRows" :key="row.id" class="sync-row" :class="`sync-row--${row.status.toLowerCase()}`">
         <div class="sync-method"><strong>{{ row.method }}</strong><span>{{ row.attempts }} 次尝试</span></div>
         <div class="sync-copy">
           <div><span class="sync-status">{{ statusName(row.status) }}</span><time>{{ new Date(row.createdAt).toLocaleString('zh-CN') }}</time></div>
@@ -161,9 +172,9 @@ onUnmounted(() => {
         </div>
         <div class="sync-actions">
           <button v-if="row.status==='CONFLICT'" class="btn primary" :disabled="busy||!online" @click="comparing=row">比较并重新提交</button>
-          <router-link v-if="row.status === 'CONFLICT'" class="btn" :to="destination(row)">查看最新数据</router-link>
-          <button class="btn primary" :disabled="!online || busy || rows[0]?.id !== row.id || row.status === 'CONFLICT'" @click="retryAll(1)">重试队首</button>
-          <button class="btn danger" :disabled="busy" @click="discard(row)">放弃本地操作</button>
+          <router-link v-if="!desk&&row.status==='CONFLICT'" class="btn" :to="destination(row)">查看最新数据</router-link>
+          <button v-if="!desk||rows[0]?.id===row.id&&row.status!=='CONFLICT'" class="btn primary" :disabled="!online || busy || rows[0]?.id !== row.id || row.status === 'CONFLICT'" @click="retryAll(1)">重试队首</button>
+          <button v-if="!desk||row.status!=='CONFLICT'" class="btn danger" :disabled="busy" @click="discard(row)">放弃本地操作</button>
         </div>
       </article>
       <p v-if="desk && readState === 'loading'" class="pc-sync-read-state" role="status">正在读取这台设备的改动…</p>
@@ -173,11 +184,12 @@ onUnmounted(() => {
       </div>
       <div v-else-if="!rows.length" class="sync-empty"><strong>队列为空</strong><p>{{ desk ? '这台设备没有待同步的改动。' : '当前设备没有待同步操作；独立保存的本机草稿仍需你主动提交，不代表已经上传。' }}</p></div>
     </section>
-    <ConflictComparison :operation="comparing" @close="comparing=null" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
+    <ConflictComparison :operation="comparing" :compact="desk" :destination="comparing?destination(comparing):undefined" :discarding="busy" @close="comparing=null" @discard="discard" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
   </div>
 </template>
 
 <style scoped>
+.pc-sync-pager{justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:0 12px 10px}
 .pc-sync .pc-sync-head { justify-content:flex-start; align-items:center; gap:10px 24px; padding-bottom:0; }
 .pc-sync-totals { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin:0; font-variant-numeric:tabular-nums; }
 .pc-sync-totals > div { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); }

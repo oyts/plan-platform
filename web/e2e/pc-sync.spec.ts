@@ -13,13 +13,14 @@ type NativeRequest = { path: string; method: string };
 async function initialize(page: Page, { native = true, theme = 'simple' } = {}) {
   const requests: NativeRequest[] = [];
   let failNext = true;
+  let failCloud=false;
   const reply = (data: unknown, status = 200) => ({ status, headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) });
   function answer(req: NativeRequest) {
     if (req.path === '/api/auth/refresh') return reply({ accessToken: 'synthetic-sync-session', expiresInSeconds: 3600, user: person });
     if (req.path === '/api/auth/me') return reply(person);
     if (req.path === '/api/dashboard/today') return reply({ date, tasks: [], total: 0, completed: 0, actualSeconds: 0, plannedMinutes: 0 });
     if (req.path === '/api/auth/config') return reply({ apiVersion: 1, registrationEnabled: false, invitationEnabled: true, todoEnabled: true });
-    if (req.path === '/api/sync/record') return reply({ kind: 'TODO', id: 'item-conflict', version: 3, fields: { title: '云端合成标题' } });
+    if (req.path === '/api/sync/record') return failCloud?reply({message:'合成云端暂不可读'},503):reply({ kind: 'TODO', id: 'item-conflict', version: 3, fields: { title: '云端合成标题' } });
     if (req.path === '/api/reflection/guides/claim') return reply([]); // Unrelated app-shell request, not a queue write.
     if (req.method !== 'GET') requests.push(req);
     if (req.method === 'PUT' && req.path === '/api/todos/item-failed' && failNext) {
@@ -52,6 +53,7 @@ async function initialize(page: Page, { native = true, theme = 'simple' } = {}) 
   await expect(page.locator('html')).toHaveAttribute('data-ui-theme', theme);
   return {
     requests,
+    failCloud(value:boolean){failCloud=value;},
     async openSync() {
       if (native) await page.evaluate(() => { location.hash = '/sync'; });
       else await page.goto('/sync');
@@ -126,30 +128,36 @@ test('waiting and retryable failure count once; retry, compare and discard retai
   await expect(rows.locator('.sync-status')).toHaveText(['同步失败', '需要处理', '等待同步']);
   const retry = page.getByRole('button', { name: '重试队首' });
   await expect(retry.nth(0)).toBeEnabled();
-  await expect(retry.nth(1)).toBeDisabled();
-  await expect(retry.nth(2)).toBeDisabled();
+  await expect(retry).toHaveCount(1);
   await page.screenshot({ path: info.outputPath('sync-mixed-desktop.png') });
   await retry.first().click();
   await expect(page.getByText('合成请求暂不可用').first()).toBeVisible();
   await expect(counters(page)).toHaveText(['2', '1']);
   await retry.first().click();
   await expect(counters(page)).toHaveText(['1', '1']);
-  await expect(retry.first()).toBeDisabled();
+  await expect(retry).toHaveCount(0);
   await sync(page).click();
   await expect(page.getByText(/请先处理队首冲突/)).toBeVisible();
   expect(fixture.requests.map(req => req.path)).toEqual(['/api/todos/item-failed', '/api/todos/item-failed']);
+  fixture.failCloud(true);
   await page.getByRole('button', { name: '比较并重新提交' }).click();
   const dialog = page.getByRole('dialog', { name: '比较并重新提交' });
   await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('alert')).toContainText('读取云端失败');
+  fixture.failCloud(false);await dialog.getByRole('button',{name:'重新读取云端'}).click();
+  await dialog.getByRole('combobox',{name:/处理方式/}).first().press('End');
+  await dialog.getByRole('combobox',{name:/处理方式/}).first().press('Enter');
+  await expect(dialog.getByLabel(/手动填写/).last()).toHaveCSS('resize','none');
   await expect(dialog.getByRole('button', { name: '确认生成新的本机操作' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(counters(page)).toHaveText(['1', '1']);
   page.once('dialog', d => d.dismiss());
-  await rows.first().getByRole('button', { name: '放弃本地操作' }).click();
+  await rows.first().getByRole('button',{name:'比较并重新提交'}).click();
+  await dialog.getByRole('button', { name: '放弃本地操作' }).click();
   await expect(counters(page)).toHaveText(['1', '1']);
   page.once('dialog', d => d.accept());
-  await rows.first().getByRole('button', { name: '放弃本地操作' }).click();
+  await dialog.getByRole('button', { name: '放弃本地操作' }).click();
   await expect(counters(page)).toHaveText(['1', '0']);
   await expect(rows).toHaveCount(1);
   expect(fixture.requests).toHaveLength(2);
@@ -183,6 +191,19 @@ test('a delayed local read and an IndexedDB failure cannot be mistaken for an em
   await expect(page.locator('.sync-row')).toHaveCount(1);
   await expect(sync(page)).toBeEnabled();
   expect(fixture.requests).toEqual([]);
+});
+
+test('PC consistency: paging keeps queue head and totals independent of the displayed page',async({page})=>{
+ const f=await initialize(page);await seed(page,['FAILED','PENDING','PENDING','PENDING','PENDING','PENDING','CONFLICT']);await f.openSync();
+ const pager=page.getByRole('group',{name:'同步操作分页'});
+ await expect(counters(page)).toHaveText(['6','1']);await expect(page.locator('.sync-row')).toHaveCount(6);
+ await pager.getByRole('button',{name:'下一页'}).click();await expect(pager).toContainText('2 / 2');
+ await expect(page.locator('.sync-row')).toHaveCount(1);
+ await expect(page.locator('.sync-actions').getByRole('button')).toHaveText('比较并重新提交');
+ await expect(page.getByRole('button',{name:'重试队首'})).toHaveCount(0);
+ await sync(page).click();
+ await expect.poll(()=>f.requests.map(req=>req.path)).toEqual(['/api/todos/item-failed']);
+ await expect(counters(page)).toHaveText(['6','1']);
 });
 
 test('short and narrow Windows layouts stay readable offline and do not replay the queued edit', async ({ page, context }, info) => {
