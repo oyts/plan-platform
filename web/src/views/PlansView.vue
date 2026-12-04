@@ -6,7 +6,8 @@ import LocalBadge from '@/components/LocalBadge.vue';
 import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import { restDaySummary } from '@/restDays';
 import { useAuthStore } from '@/stores/auth';
-import { isSimplePlanDesktop, validPlanDate } from '@/pcPlanFields';
+import { validPlanDate } from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanTagColor from '@/components/PlanTagColor.vue';
@@ -18,7 +19,7 @@ const draft=reactive({name:'',description:'',startDate:today,endDate:today,overa
 const auth = useAuthStore();
 const showCreate = ref(false);
 const loading = ref(true), loaded = ref(false), loadError = ref('');
-const desk = computed(isSimplePlanDesktop);
+const desk = computed(hasSimpleWorkspaceLayout);
 const palette=ref(defaultTagPalette()),overallColorValid=ref(true);
 watch([showCreate,desk],([open,simple])=>{
   if(!open||!simple)return;
@@ -65,7 +66,7 @@ onMounted(load);
         </article>
         <p v-if="loaded && !loading && !loadError && !plans.length" class="empty">创建第一个计划后，它会显示在这里。</p>
       </section>
-      <AppSheet :open="showCreate" title="新建计划" title-id="create-plan-title" :busy="busy" @close="showCreate=false">
+      <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" :open="showCreate" title="新建计划" title-id="create-plan-title" :busy="busy" @close="showCreate=false">
       <form class="plan-create-form" @submit.prevent="create">
         <p v-if="error" class="error-text" role="alert">{{error}}</p>
         <router-link class="btn" to="/ai?mode=PLAN">使用 AI 构建周期计划</router-link>
