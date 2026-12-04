@@ -3,13 +3,16 @@ import {expect,test,type Page} from '@playwright/test';
 async function open(page:Page,{path='/help',theme='simple',signedIn=true,installed='0.1.30'}:{path?:string;theme?:string;signedIn?:boolean;installed?:string}={}){
  const user={id:'01000000-0000-4000-8000-000000000001',role:'USER',email:'help@example.test',displayName:'帮助合成验收'};
  const url='https://help.example.test',json=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
- const state={healthReads:0,available:true};
- await page.exposeBinding('pcHelpBridge',(_,cmd:string,args:{request?:{path:string}})=>{
+ const state={healthReads:0,available:true,writes:[] as string[]};
+ await page.exposeBinding('pcHelpBridge',(_,cmd:string,args:{request?:{path:string;method:string}})=>{
+   const request=args?.request;
+   if(request&&request.method!=='GET'&&request.path!=='/api/auth/refresh'&&request.path!=='/api/reflection/guides/claim')state.writes.push(request.path);
    switch(cmd){
     case 'desktop_info':return {version:installed,serverUrl:url,updatesEnabled:false};
     case 'reminder_status':return {enabled:false};
     case 'desktop_request':switch(args.request?.path){
      case '/api/auth/config':return json({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false});
+     case '/api/auth/login':return json({message:'合成登录未通过'},401);
      case '/api/auth/refresh':return signedIn?json({accessToken:'synthetic-help-token',user}):json({},401);
      case '/api/auth/me':return signedIn?json(user):json({},401);
      case '/api/health':state.healthReads++;return state.available?json({ok:true,service:'plan-platform-api',apiVersion:1,version:'0.1.26'}):json({message:'合成服务器暂不可用'},503);
@@ -76,6 +79,25 @@ test('PC Help separates its three versions and checks the server only on request
  await reflection.focus();await expect(reflection).toBeFocused();
  await reflection.press('Enter');await expect(page).toHaveURL(/#\/reflection$/);
 });
+
+test('PC consistency: compact demo uses distinct scenarios and resets only its local proposal on switch',async({page},info)=>{
+ const f=await open(page,{path:'/help/demo'});
+ await page.setViewportSize({width:410,height:630});
+ const back=page.getByRole('link',{name:'返回帮助'});
+ await expect(back).toHaveCSS('text-decoration-line','none');
+ await expect(page.getByRole('heading',{name:'演示：两周阅读'})).toBeVisible();
+ const preview=page.getByRole('button',{name:'查看本地示例建议'}),apply=page.getByRole('button',{name:'仅应用到演示'});
+ await preview.click();await expect(page.getByText(/20 分钟减到 15 分钟/)).toBeVisible();await apply.click();
+ await expect(page.getByText('整理章节提纲（15 分钟）')).toBeVisible();
+ await page.getByRole('button',{name:'目标路线',exact:true}).click();await expect(apply).toBeHidden();
+ await preview.click();await expect(page.getByText(/先练一次换指/)).toBeVisible();await apply.click();
+ await expect(page.getByText('练习一次开放和弦换指')).toBeVisible();
+ await page.getByRole('button',{name:'今日待办',exact:true}).click();await expect(apply).toBeHidden();
+ await preview.click();await apply.click();await expect(page.getByText('检查资料后再寄出')).toBeVisible();
+ await page.screenshot({path:info.outputPath('compact-demo-narrow.png')});
+ expect(f.writes).toEqual([]);
+});
+
 
 test('the client and direct version links place keyboard focus at visible history, including on a narrow window',async({page},info)=>{
  await open(page,{path:'/desktop'});
