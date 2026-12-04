@@ -14,7 +14,8 @@ import PlanTagColor from '@/components/PlanTagColor.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
-import { cleanChecklist, displayPlanTime, isSimplePlanDesktop, validPlanDate, validPlanTime } from '@/pcPlanFields';
+import { cleanChecklist, displayPlanTime, validPlanDate, validPlanTime } from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
 import { defaultTagPalette, readTagPalette, saveTagPalette } from '@/tagPalette';
 import { useAuthStore } from '@/stores/auth';
 import { routeStatus } from '@/routeProgress';
@@ -24,7 +25,7 @@ import '@/components/pcPlan.css';
 
 const route = useRoute();
 const router = useRouter();
-const auth=useAuthStore();const desk=computed(isSimplePlanDesktop);
+const auth=useAuthStore();const desk=computed(hasSimpleWorkspaceLayout);
 const planId = String(route.params.id);
 const plan = ref<Plan | null>(null);
 const tags = ref<Tag[]>([]);
@@ -214,7 +215,7 @@ onMounted(() => {
         <div v-if="filteredTasks.length" class="pagination-bar" aria-label="任务分页"><span>{{ taskPage + 1 }} / {{ taskPages }} 页 · {{ filteredTasks.length }} 项</span><div class="button-row"><button type="button" class="btn" :disabled="taskPage === 0" @click="taskPage--">上一页</button><button type="button" class="btn" :disabled="taskPage + 1 >= taskPages" @click="taskPage++">下一页</button></div></div>
       </section>
     </div>
-    <AppSheet :open="taskEditorOpen" :title="editingTask ? '编辑任务' : '添加任务'" title-id="task-editor-title" :busy="savingTask" @close="closeTaskEditor">
+    <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" :open="taskEditorOpen" :title="editingTask ? '编辑任务' : '添加任务'" title-id="task-editor-title" :busy="savingTask" @close="closeTaskEditor">
       <form class="sheet-form" :class="{'pc-plan-fields':desk}" @submit.prevent="saveTask">
         <p v-if="editingTask" class="helper-text">任务状态与已记录用时会被保留。</p>
         <p v-if="error" class="error-text" role="alert">{{ error }}</p>
@@ -233,7 +234,7 @@ onMounted(() => {
         <div class="button-row sheet-actions"><button class="btn" type="button" :disabled="savingTask" @click="closeTaskEditor">取消编辑</button><button class="btn primary" :disabled="savingTask">{{ savingTask ? '保存中…' : editingTask ? '保存修改' : '保存任务' }}</button></div>
       </form>
     </AppSheet>
-    <AppSheet v-if="desk" :open="tagOpen" :title="editingTag?'编辑标签':'添加标签'" title-id="plan-tag-editor" :busy="tagBusy" exact-backdrop @close="closeTag">
+    <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" v-if="desk" :open="tagOpen" :title="editingTag?'编辑标签':'添加标签'" title-id="plan-tag-editor" :busy="tagBusy" exact-backdrop @close="closeTag">
       <form v-if="tagOpen" class="sheet-form pc-plan-fields" novalidate @submit.prevent="saveTag">
         <label>标签名称<input ref="tagNameInput" v-model="tagDraft.name" maxlength="60" aria-required="true" :aria-invalid="tagNameError" :aria-describedby="tagNameError?'plan-tag-error':undefined" :disabled="tagBusy" @input="()=>{if(tagNameError){tagError='';tagNameError=false;}}"/></label>
         <p v-if="tagError" id="plan-tag-error" class="pc-plan-field-error" role="alert">{{ tagError }}</p>
