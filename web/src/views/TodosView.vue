@@ -10,7 +10,7 @@ import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanConfirm from '@/components/PlanConfirm.vue';
-import { isSimplePlanDesktop } from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
 import { validScheduleDate } from '@/scheduleWindow';
 
 const route=useRoute();
@@ -18,7 +18,7 @@ function dateLink() { return typeof route.query.date==='string' && validSchedule
 const date = ref(dateLink() || localDate()); const filter = ref('OPEN'); const query = ref('');
 const rows = ref<Todo[]>([]); const loading = ref(false); const busy = ref(false); const error = ref('');
 const quickTitle = ref(''); const page = ref(0); const pageSize = 10;
-const desk = computed(isSimplePlanDesktop);
+const desk = computed(hasSimpleWorkspaceLayout);
 const selectedRange = ref<string>();
 const range = computed({
   get:() => selectedRange.value ?? (dateLink() ? 'DAY' : (desk.value || typeof route.query.focus === 'string' ? 'INBOX' : 'DAY')),
@@ -240,7 +240,7 @@ async function confirmTrash() {
     <div v-if="filtered.length" class="pagination-bar" aria-label="待办分页"><span>{{ page + 1 }} / {{ pages }} 页 · {{ filtered.length }} 项</span><div class="button-row"><button class="btn" :disabled="page === 0" @click="page--">上一页</button><button class="btn" :disabled="page + 1 >= pages" @click="page++">下一页</button></div></div>
   </section>
   </template>
-  <AppSheet :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><div v-if="desk" class="pc-todo-date-editor"><ScheduleDatePicker v-model="draft.dueDate" label="安排日期（选填）" :disabled="busy"/><button v-if="draft.dueDate" type="button" class="btn" :disabled="busy" @click="draft.dueDate=''">清除日期</button><p v-if="editing && !draft.dueDate && !editing.done" class="helper-text">待办无需日期；如要使用 AI 调整，请先安排日期。</p></div><label v-else>安排日期<input v-model="draft.dueDate" type="date" :required="!editing || editing.dueDate !== null"/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !!draft.dueDate && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
+  <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><div v-if="desk" class="pc-todo-date-editor"><ScheduleDatePicker v-model="draft.dueDate" label="安排日期（选填）" :disabled="busy"/><button v-if="draft.dueDate" type="button" class="btn" :disabled="busy" @click="draft.dueDate=''">清除日期</button><p v-if="editing && !draft.dueDate && !editing.done" class="helper-text">待办无需日期；如要使用 AI 调整，请先安排日期。</p></div><label v-else>安排日期<input v-model="draft.dueDate" type="date" :required="!editing || editing.dueDate !== null"/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !!draft.dueDate && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
   <PlanConfirm v-if="desk" :open="!!trashTarget" title="移入待办回收站？" :message="`「${trashTarget?.title??''}」可从待办回收站恢复。`" action="移入回收站" :busy="busy" :error="trashConfirmError" @close="trashTarget=null" @confirm="confirmTrash"/>
 </div></template>
 <style scoped>

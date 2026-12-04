@@ -378,7 +378,7 @@ test('star theme keeps the original single-list state control and native input',
  await expect(page.locator('.pc-work-notice--learning')).toHaveCount(0);
 });
 
-test('ordinary web keeps the original controls and edit-on-arrival link',async({page})=>{
+test('ordinary simple web preserves edit-on-arrival with the adapted controls',async({page})=>{
  await denyResponseCache(page);
  await page.route('**/api/**',request=>{
   const path=new URL(request.request().url()).pathname;
@@ -390,9 +390,9 @@ test('ordinary web keeps the original controls and edit-on-arrival link',async({
  await page.goto('/todos?date='+date+'&focus=web');
  const sheet=page.getByRole('dialog',{name:'编辑待办'});
  await expect(sheet.getByLabel('待办标题')).toHaveValue('网页合成待办');
- await expect(sheet.getByLabel('安排日期')).toHaveValue(date);
+ await expect(sheet.getByRole('button',{name:new RegExp('安排日期.*'+date)})).toBeVisible();
  await page.keyboard.press('Escape');
- await expect(page.getByRole('combobox',{name:'状态'})).toHaveValue('OPEN');
- await expect(page.locator('.pc-todos')).toHaveCount(0);
+ await expect(page.getByRole('combobox',{name:'日期范围'})).toContainText('指定日期');
+ await expect(page.locator('.pc-todos')).toHaveCount(1);
  await expect(page.locator('.connection-bar')).toContainText('本地缓存不可用');
 });
