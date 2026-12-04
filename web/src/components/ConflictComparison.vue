@@ -7,7 +7,7 @@ import {comparisonRows,parseEditedValue,readableValue,type EditableSnapshot} fro
 import AppSheet from './AppSheet.vue';
 import ScheduleSelect from './ScheduleSelect.vue';
 import PlanGrowText from './PlanGrowText.vue';
-const props=defineProps<{operation:OfflineOperation|null;compact?:boolean;destination?:string;discarding?:boolean}>();const emit=defineEmits<{close:[];replaced:[];discard:[OfflineOperation]}>();
+const props=defineProps<{operation:OfflineOperation|null;compact?:boolean;destination?:string;discarding?:boolean;fitWebViewport?:boolean}>();const emit=defineEmits<{close:[];replaced:[];discard:[OfflineOperation]}>();
 const cloud=ref<EditableSnapshot|null>(null),error=ref(''),busy=ref(false),confirmed=ref(false);const choices=reactive<Record<string,string>>({}),edited=reactive<Record<string,string>>({});
 const reading=ref(false),readError=ref('');
 const options=[{value:'',label:'请主动选择'},{value:'CLOUD',label:'保留云端'},{value:'LOCAL',label:'采用本机'},{value:'EDIT',label:'手动填写'}];
@@ -31,7 +31,7 @@ async function submit(){const operation=props.operation,snapshot=cloud.value,own
   }catch(e){error.value=apiMessage(e);}finally{busy.value=false;}
 }
 </script>
-<template><AppSheet :open="!!operation" title="比较并重新提交" title-id="conflict-comparison-title" :busy="busy||reading||discarding" @close="emit('close')"><section class="conflict-comparison" :inert="discarding">
+<template><AppSheet :open="!!operation" title="比较并重新提交" title-id="conflict-comparison-title" :busy="busy||reading||discarding" :fit-web-viewport="fitWebViewport" @close="emit('close')"><section class="conflict-comparison" :inert="discarding">
   <p>仅比较你选择的这一条操作。不会扫描其他计划，也不会自动合并或发送修改。</p><div v-if="readError"><p class="error-text" role="alert">{{compact?'读取云端失败：':''}}{{readError}}</p><button v-if="compact" class="btn" type="button" :disabled="requiresConnection()" @click="read()">重新读取云端</button></div><p v-if="error" class="error-text" role="alert">{{compact?'未生成本机操作：':''}}{{error}}</p><p v-if="reading||busy" role="status">{{compact&&busy?'正在生成本机操作…':'正在读取最新内容…'}}</p>
   <template v-if="cloud"><p>{{operation?.base?'下方包含编辑时的共同基础、本机修改及最新云端版本。':'旧操作没有可靠共同基础，只能展示本机与云端两方内容；不推测哪一方先改。'}}</p><p>最新云端版本：{{cloud.version}}。选择后会生成新的本机操作，还需回到同步中心提交；若云端再次变化，仍会返回冲突。</p>
     <div v-if="allowed" class="button-row"><button class="btn" :disabled="busy" @click="chooseAll('CLOUD')">全部保留云端</button><button class="btn" :disabled="busy" @click="chooseAll('LOCAL')">全部采用本机</button></div>

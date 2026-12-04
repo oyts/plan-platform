@@ -6,10 +6,10 @@ import { synchronizeQueue } from '@/queueSync';
 import { requiresConnection } from '@/connectionState';
 import { useAuthStore } from '@/stores/auth';
 import ConflictComparison from '@/components/ConflictComparison.vue';
-import { isSimplePlanDesktop } from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
 const auth = useAuthStore();
 
-const desk = computed(isSimplePlanDesktop);
+const desk = computed(hasSimpleWorkspaceLayout);
 const rows = ref<OfflineOperation[]>([]);
 const readState = ref<'loading' | 'ready' | 'failed'>('loading');
 const busy = ref(false);
@@ -184,7 +184,7 @@ onUnmounted(() => {
       </div>
       <div v-else-if="!rows.length" class="sync-empty"><strong>队列为空</strong><p>{{ desk ? '这台设备没有待同步的改动。' : '当前设备没有待同步操作；独立保存的本机草稿仍需你主动提交，不代表已经上传。' }}</p></div>
     </section>
-    <ConflictComparison :operation="comparing" :compact="desk" :destination="comparing?destination(comparing):undefined" :discarding="busy" @close="comparing=null" @discard="discard" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
+    <ConflictComparison :operation="comparing" :compact="desk" :destination="comparing?destination(comparing):undefined" :discarding="busy" :fit-web-viewport="isSimpleWebWorkspace()" @close="comparing=null" @discard="discard" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
   </div>
 </template>
 

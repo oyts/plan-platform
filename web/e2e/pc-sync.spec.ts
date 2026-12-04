@@ -229,7 +229,7 @@ test('short and narrow Windows layouts stay readable offline and do not replay t
   expect(fixture.requests).toEqual([]);
 });
 
-for (const variant of [{ label: 'Windows star theme', theme: 'stars', native: true }, { label: 'mobile web', theme: 'simple', native: false }]) {
+for (const variant of [{ label: 'Windows star theme', theme: 'stars', native: true }, { label: 'mobile star web', theme: 'stars', native: false }]) {
   test(`${variant.label} retains the existing sync summary and explanation`, async ({ page }) => {
     if (!variant.native) await page.setViewportSize({ width: 390, height: 740 });
     const fixture = await initialize(page, variant);
