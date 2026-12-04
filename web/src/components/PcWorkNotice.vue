@@ -1,6 +1,6 @@
 <script setup lang="ts">
-defineProps<{ kind: 'reminder'|'queue'|'connection'|'offline'|'learning'|'release'; title: string; message?: string; compact?: boolean }>();
-const labels={reminder:'站内事项提醒',queue:'离线入队提示',connection:'连接状态',offline:'连接状态',learning:'首次使用教学',release:'本版更新亮点'};
+defineProps<{ kind: 'reminder'|'queue'|'connection'|'offline'|'learning'|'release'|'operations'; title: string; message?: string; compact?: boolean }>();
+const labels={reminder:'站内事项提醒',queue:'离线入队提示',connection:'连接状态',offline:'连接状态',learning:'首次使用教学',release:'本版更新亮点',operations:'运行状态提示'};
 const paths={
   reminder:'M5 17h14l-2-4V8a5 5 0 0 0-10 0v5Zm4 3a3 3 0 0 0 6 0M12 1v2',
   queue:'M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m0 5v-5h-5',
@@ -8,13 +8,14 @@ const paths={
   offline:'M3 8a16 16 0 0 1 3-2m4-2a15 15 0 0 1 11 4M6 12a10 10 0 0 1 3-2m5 0a10 10 0 0 1 4 2m-9 4a5 5 0 0 1 3-1m0 5h.01M3 3l18 18',
   learning:'m2 8 10-5 10 5-10 5Zm4 3v5a11 11 0 0 0 12 0v-5m4-3v9',
   release:'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8m-8 4h8',
+  operations:'M2 12h5l3-7 4 14 3-7h5',
 };
 </script>
 
 <template>
   <aside class="pc-work-notice" :class="[`pc-work-notice--${kind}`,{'pc-work-notice--paired':kind==='connection'||kind==='reminder'||kind==='learning','pc-work-notice--compact':compact}]" :role="kind==='release'?'status':undefined" :aria-label="labels[kind]">
     <span class="pc-work-notice-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path :d="paths[kind]"/></svg></span>
-    <div class="pc-work-notice-copy" :role="kind==='queue'?'status':undefined">
+    <div class="pc-work-notice-copy" :role="kind==='queue'||kind==='operations'?'status':undefined">
       <strong>{{title}}</strong>
       <p v-if="message">{{message}}</p>
       <slot name="detail"/>

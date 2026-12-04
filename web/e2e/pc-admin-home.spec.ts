@@ -49,7 +49,7 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
  if(!file)throw Error('An isolated admin fixture is required');
  const who=(JSON.parse(await readFile(file,'utf8')) as Record<Role,Identity>)[role];
  const state={headers:{} as Record<string,string>,loginStatus:0,requests:[] as {path:string;status:number}[],
-  overviewFailure:false,overviewActive:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
+  overviewFailure:false,overviewActive:false,quotaAuditFailure:false,hold:null as Promise<void>|null,metricsFailure:false,metricQueries:[] as {path:string;from:string;to:string}[],
   invitationRows:null as Record<string,unknown>[]|null,invitationReadFailure:false,loseCreateReplyOnce:false,createBodies:[] as unknown[],
   governanceFailure:false,operationsFailure:false,operations:null as ReturnType<typeof syntheticOperations>|null,feedbackListFailure:false,quotaReadFailure:false,quotaClampOnce:false,quotaQueries:[] as {query:string;page:number;size:number}[],usageFailure:false,usageQueries:[] as {from:string;to:string;page:number}[]};
  await page.exposeBinding('adminHomeBridge',async(_source,command:string,args:{request?:{path:string;method:string;query?:string;headers:Record<string,string>;body?:string}})=>{
@@ -57,6 +57,7 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
    if(command==='reminder_status')return {enabled:false};
    if(command!=='desktop_request')return null;
    const req=args.request!;
+   if(state.quotaAuditFailure&&req.path==='/api/admin/ai/audit')return {status:503,headers:{'content-type':'application/json'},body:'{"message":"合成额度审计暂不可读"}'};
    if(!req.path.startsWith('/api/')||new URL(req.path,origin).origin!==origin)throw Error('Unexpected fixture route');
    if(req.path==='/api/admin/overview'){
      if(state.hold)await state.hold;
@@ -146,6 +147,31 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
  }
  return {live:state,api};
 }
+
+test('PC consistency: quota audit retries independently, usage translates errors, and operations notice links cleanly',async({page},info)=>{
+ const f=await setup(page,'admin','simple',false,true);f.live.operations=syntheticOperations();
+ f.live.quotaAuditFailure=true;await page.evaluate(()=>{location.hash='/admin/ai';});
+ await page.getByRole('button',{name:'成员额度',exact:true}).click();
+ const quota=page.getByRole('region',{name:'AI 对话额度'});
+ await expect(quota.getByRole('button',{name:'保存默认额度'})).toBeVisible();
+ await expect(quota.getByRole('button',{name:'修改额度：管理中心合成member'})).toBeVisible();
+ await quota.getByText('最近额度修改',{exact:true}).click();
+ await expect(quota.getByRole('alert')).toContainText('合成额度审计暂不可读');
+ f.live.quotaAuditFailure=false;
+ await quota.getByRole('button',{name:'重试读取修改记录'}).click();
+ await expect(quota.getByRole('alert')).toHaveCount(0);
+ await page.getByRole('button',{name:'用量查询',exact:true}).click();
+ const usage=page.getByRole('region',{name:'AI 用量与运行状态'});
+ await usage.getByText('请求详情',{exact:true}).first().click();
+ await expect(usage.getByText(/模型返回结果待核实.*原始码：UPSTREAM_UNKNOWN/)).toBeVisible();
+ await page.evaluate(()=>{location.hash='/help';});await expect(page.getByRole('heading',{name:'帮助与版本'})).toBeVisible();
+ await page.evaluate(()=>{location.hash='/admin/ai';});
+ const notice=page.getByRole('complementary',{name:'运行状态提示'});
+ const link=notice.getByRole('link',{name:'查看运行与安全'});
+ await expect(notice).toContainText('有 1 项运行状态需要关注');await expect(link).toHaveCSS('text-decoration-line','none');
+ await page.setViewportSize({width:410,height:630});await page.screenshot({path:info.outputPath('operation-notice-narrow.png')});
+ await link.focus();await link.press('Enter');await expect(page).toHaveURL(/#\/admin\/operations/);
+});
 
 test('admin ai: preserves panel drafts, confirms live changes and keeps usage dates and pages coherent',async({page},info)=>{
  await page.setViewportSize({width:1282,height:891});
