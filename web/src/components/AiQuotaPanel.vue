@@ -10,6 +10,7 @@ const dailyLimit = ref<number | string>(0), loaded = ref(false), loading = ref(f
 const query = ref(''), page = ref(0), members = ref<AiPage<AiMember>>({ items: [], page: 0, size: 10, total: 0 }), audits = ref<AiAudit[]>([]);
 const selected = ref<AiMember | null>(null), editor = reactive({ inherit: true, dailyLimit: 0 as number | string, paused: false });
 const appliedQuery=ref(''),listError=ref('');
+const auditError=ref(''), auditLoading=ref(false);
 const compactSize=6;
 async function loadMembers(next=page.value) {
   const read=(index:number)=>api.get<AiPage<AiMember>>('/admin/ai/users',{params:{query:props.compact?appliedQuery.value:query.value,page:index,size:props.compact?compactSize:10}});
@@ -29,7 +30,12 @@ async function loadMembers(next=page.value) {
     if(props.compact)listError.value=apiMessage(reason);else throw reason;
   }
 }
-async function loadAudit() { audits.value = (await api.get<AiPage<AiAudit>>('/admin/ai/audit', { params: { page: 0, size: 5 } })).data.items; }
+async function loadAudit() {
+  auditLoading.value=true;auditError.value='';
+  try { audits.value=(await api.get<AiPage<AiAudit>>('/admin/ai/audit',{params:{page:0,size:5}})).data.items; }
+  catch(reason){if(props.compact)auditError.value=apiMessage(reason);else throw reason;}
+  finally{auditLoading.value=false;}
+}
 async function refresh() {
   loading.value = true; error.value = ''; listError.value='';
   try { policy.value = (await api.get<AiPolicy>('/admin/ai/settings')).data; dailyLimit.value = policy.value.dailyLimit; await Promise.all([loadMembers(), loadAudit()]); loaded.value = true; }
@@ -81,7 +87,7 @@ onMounted(refresh);
       <p v-if="!members.items.length" class="empty">没有找到成员。</p>
       <nav v-if="!compact" class="quota-paging" aria-label="成员额度分页"><span>共 {{ members.total }} 位成员 · 第 {{ page + 1 }} 页</span><button class="btn" :disabled="busy || loading || page === 0" @click="search(page - 1)">上一页</button><button class="btn" :disabled="busy || loading || (page + 1) * 10 >= members.total" @click="search(page + 1)">下一页</button></nav>
       </template>
-      <component :is="compact?'details':'div'" class="quota-audit"><summary v-if="compact">最近额度修改</summary><h3 v-else>最近额度修改</h3><p v-if="!audits.length">还没有修改记录。</p><ol v-else><li v-for="(audit, index) in audits" :key="index"><strong>{{ audit.target ?? '默认额度' }}</strong><span>{{ quotaRule(audit.beforeLimit) }} → {{ quotaRule(audit.afterLimit) }}<template v-if="audit.beforePaused !== audit.afterPaused">；{{ audit.afterPaused ? '暂停 AI' : '恢复 AI' }}</template></span><small>{{ audit.actor }} · {{ new Date(audit.createdAt).toLocaleString('zh-CN') }}</small></li></ol></component>
+      <component :is="compact?'details':'div'" class="quota-audit"><summary v-if="compact">最近额度修改</summary><h3 v-else>最近额度修改</h3><p v-if="compact&&auditLoading" role="status">正在读取额度修改记录…</p><div v-else-if="compact&&auditError"><p class="error-text" role="alert">额度修改记录读取失败：{{auditError}}</p><button class="btn" type="button" :disabled="busy||loading" @click="loadAudit">重试读取修改记录</button></div><p v-if="!audits.length&&(!compact||!auditError&&!auditLoading)">还没有修改记录。</p><ol v-if="audits.length"><li v-for="(audit, index) in audits" :key="index"><strong>{{ audit.target ?? '默认额度' }}</strong><span>{{ quotaRule(audit.beforeLimit) }} → {{ quotaRule(audit.afterLimit) }}<template v-if="audit.beforePaused !== audit.afterPaused">；{{ audit.afterPaused ? '暂停 AI' : '恢复 AI' }}</template></span><small>{{ audit.actor }} · {{ new Date(audit.createdAt).toLocaleString('zh-CN') }}</small></li></ol></component>
     </template><p v-else-if="loading" class="empty" role="status">正在读取额度…</p>
     <AppSheet :open="selected !== null" title="修改成员额度" title-id="ai-quota-editor-title" :busy="busy" @close="selected = null"><form class="sheet-form quota-editor" @submit.prevent="saveMember"><p>{{ selected?.displayName }} · {{ selected?.email }}</p><p v-if="error" class="error-text" role="alert">{{ error }}</p><label class="quota-check"><input v-model="editor.inherit" type="checkbox" :disabled="busy" />使用默认额度</label><label v-if="!editor.inherit">个人每日对话次数<input v-model.number="editor.dailyLimit" type="number" min="0" max="10000" step="1" inputmode="numeric" required :disabled="busy" /></label><label class="quota-check"><input v-model="editor.paused" type="checkbox" :disabled="busy" />暂停该成员 AI 新请求</label><p class="helper-text">不影响已接收的请求、账号登录或私人计划；不会清零当天用量。如提示资料已修改，请关闭面板并刷新额度。</p><div class="button-row sheet-actions"><button class="btn" type="button" :disabled="busy" @click="selected = null">取消</button><button class="btn primary" :disabled="busy">保存成员额度</button></div></form></AppSheet>
   </section>
