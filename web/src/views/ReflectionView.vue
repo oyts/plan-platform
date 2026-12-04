@@ -424,7 +424,8 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <p v-if="turn.reply" class="review-prose">{{turn.reply}}</p>
 <p v-if="turn.error" class="helper-text">{{aiFailureGuidance(turn.state,turn.error)}}</p>
 </article>
-<label>与AI讨论<textarea v-model="message" rows="4" maxlength="8000" :disabled="pending||busy||!!operation"/>
+<PlanGrowText v-if="desk" v-model="message" label="与AI讨论" :maxlength="8000" :disabled="pending||busy||!!operation"/>
+<label v-else>与AI讨论<textarea v-model="message" rows="4" maxlength="8000" :disabled="pending||busy||!!operation"/>
 </label>
 <div class="button-row">
 <button class="btn primary" :disabled="busy||pending||!message.trim()||requiresConnection()" @click="send">发送分析请求</button>
@@ -441,7 +442,7 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <component :is="desk?'h3':'h2'">从建议到调整</component>
 <details><summary>回顾最近已确认的调整</summary><p>只列当前会话保留期内的已确认调整；这是应用记录，不代表已获得效果，下一次周复盘可写下实际感受。</p><p v-if="!recentAdjustments.length">暂没有仍在保留期内的已确认调整。</p><router-link v-for="s in recentAdjustments" :key="s.id" class="reflection-item" :to="{path:'/ai',query:{session:s.id}}">{{new Date(s.createdAt).toLocaleString('zh-CN')}} · {{s.mode==='PLAN'?'周期计划':s.mode==='ROUTE'?'目标路线':'今日待办'}}调整</router-link></details>
 <p>AI分析不会修改规划。如你主动决定调整，请在上方选择本人相关规划，再进入既有调整流程：重新同意载入、逐项比较、版本校验并确认。历史与已完成事项继续受保护。</p>
-<router-link v-if="/^[a-f0-9-]{36}$/.test(target)" v-slot="{href}" :to="adjustmentLink" custom><a class="btn" :href="href" @click="checkTarget">预览所选对象的AI调整</a></router-link>
+<router-link v-if="/^[a-f0-9-]{36}$/.test(target)" v-slot="{href}" :to="adjustmentLink" custom><a class="btn" :class="{'pc-reflection-system-link':desk}" :href="href" @click="checkTarget">预览所选对象的AI调整</a></router-link>
 <p v-else>先在“选择一份相关规划”中读取并选择对象。</p>
 <p class="helper-text">也可在计划、路线或待办详情中使用“AI调整”。目标路线仍是自由推进，不强加日期；这里不会删掉重建。</p>
  </section>

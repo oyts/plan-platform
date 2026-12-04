@@ -67,6 +67,15 @@ async function setupDesktop(page:Page,theme:'simple'|'stars'='simple'){
    }};
  },{theme,id});
 }
+test('PC consistency: reflection discussion grows after consent without sending a request',async({page})=>{
+ const f=await setup(page);await setupDesktop(page);await page.goto('/#/reflection?date=2026-10-20');
+ const preview=page.getByRole('button',{name:'预览将发送的内容'});await preview.focus();await preview.press('Enter');
+ const begin=page.getByRole('button',{name:'建立分析会话，尚不调用AI'});await expect(begin).toBeDisabled();
+ await page.getByRole('checkbox',{name:/同意发送给DeepSeek处理/}).check();await begin.click();
+ const input=page.getByLabel('与AI讨论');await expect(input).toHaveCSS('resize','none');await input.fill('合成内容\n用于验证桌面讨论输入');
+ await expect(input).toBeFocused();expect(f.jobs).toBe(0);expect(f.business).toBe(0);
+});
+
 test('PC reflection switches day and week, protects editing and folds item details',async({page},info)=>{
  const f=await setup(page);f.longItems=true;await setupDesktop(page);
  await page.goto('/#/');
