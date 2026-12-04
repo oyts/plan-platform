@@ -4,8 +4,7 @@ import { api, apiMessage, currentQueueOwner } from '@/api/client';
 import LocalBadge from '@/components/LocalBadge.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import { requiresConnection } from '@/connectionState';
-import { isDesktop } from '@/desktop';
-import { uiPreferences } from '@/uiPreferences';
+import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
 import type { Progress, Task, Today } from '@/types';
 
 const today = ref<Today | null>(null);
@@ -19,7 +18,7 @@ const reviewDialog = ref<HTMLDialogElement>();
 const reviewTitle = ref<HTMLElement>();
 let returnFocus: HTMLElement | null = null;
 
-const focusedToday = computed(() => isDesktop() && uiPreferences.theme === 'simple');
+const focusedToday = computed(hasSimpleWorkspaceLayout);
 type TaskFilter = 'open' | 'completed' | 'handled' | 'all';
 type Operation = 'start' | 'pause' | 'complete';
 const actions = ref<Record<string, Operation>>({});

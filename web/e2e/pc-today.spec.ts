@@ -280,7 +280,7 @@ test('old server never receives an incomplete result as a legacy completion', as
   expect(f.writes[0].query).toBeNull();
 });
 
-test('offline stays read-only; star theme and phone viewport retain existing layout',async({page},info)=>{
+test('offline stays read-only; star theme stays legacy and ordinary mobile uses the compact layout',async({page},info)=>{
   const f=await fixture(page);
   await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
   const first=page.locator('.today-task').first();
@@ -296,8 +296,8 @@ test('offline stays read-only; star theme and phone viewport retain existing lay
   const phone=await page.context().newPage();
   await phone.setViewportSize({width:390,height:740});
   await fixture(phone,{native:false});
-  await expect(phone.locator('.today-focus-page')).toHaveCount(0);
-  await expect(phone.locator('.task-row')).toHaveCount(31);
+  await expect(phone.locator('.today-focus-page')).toHaveCount(1);
+  await expect(phone.locator('.today-task').first()).toBeVisible();
   expect(await phone.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
-  await phone.screenshot({path:info.outputPath('mobile-web-retained.png')});
+  await phone.screenshot({path:info.outputPath('mobile-web-compact.png')});
 });
