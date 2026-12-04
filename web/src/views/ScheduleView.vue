@@ -10,15 +10,14 @@ import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import { useMobileLayout } from '@/useMobileLayout';
 import { requiresConnection } from '@/connectionState';
 import { isPlanRestDay, restDaySummary } from '@/restDays';
-import { isDesktop } from '@/desktop';
-import { uiPreferences } from '@/uiPreferences';
+import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
 import { localDate, shiftDate } from '@/todos';
 import type { Milestone, Plan, Progress, Task, PageResponse } from '@/types';
 
 const route = useRoute();
 const mobile = useMobileLayout();
 const router = useRouter();
-const desk = computed(()=>isDesktop() && uiPreferences.theme==='simple');
+const desk = computed(hasSimpleWorkspaceLayout);
 const plans = ref<Plan[]>([]);
 const planId = ref(typeof route.query.plan === 'string' ? route.query.plan : '');
 const anchor = ref(validScheduleDate(route.query.date) ? route.query.date : localDate());
@@ -283,7 +282,7 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
             <p v-else class="rail-empty">{{ desk && loading ? '读取中…' : desk && error ? '本日日程尚未读取。' : dayKind(date).startsWith('休息日') ? '休息日可安排补做' : '没有安排任务' }}</p>
           </article>
         </section>
-        <component :is="mobile ? AppSheet : 'aside'" ref="inspector" :class="{ 'schedule-inspector': !mobile }" :open="Boolean(selected)" :title="selected?.title || '任务详情'" title-id="schedule-task-title" :busy="busy" @close="selected = null">
+        <component :is="mobile ? AppSheet : 'aside'" ref="inspector" :class="{ 'schedule-inspector': !mobile }" :open="Boolean(selected)" :title="selected?.title || '任务详情'" title-id="schedule-task-title" :busy="busy" :fit-web-viewport="mobile&&isSimpleWebWorkspace()" @close="selected = null">
           <div v-if="selected" :class="{ 'sheet-form': mobile }">
             <p v-if="!desk" class="eyebrow">TASK / INSPECTOR</p><span v-else class="inspector-plan">{{ planNames.get(selected.planId) }}</span><h2>{{ selected.title }}</h2><LocalBadge :state="selected.localState"/>
             <p class="inspector-meta">{{ selectedDay }} · {{ selected.tagName ?? selected.category }} · 计划 {{ selected.plannedMinutes }} 分钟</p>
