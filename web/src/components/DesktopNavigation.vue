@@ -6,6 +6,7 @@ import {workspace} from '@/workspace';
 import {navigationGroups,primaryNavigation} from '@/navigationCatalog';
 import {isNativeClient} from '@/desktop';
 import {isSimplePlanDesktop} from '@/pcPlanFields';
+import {isSimpleWebWorkspace} from '@/simpleWorkspace';
 import {requiredClientUpdate,updateRouteAllowed} from '@/clientUpdates';
 import AppSheet from './AppSheet.vue';
 import NavigationGroups from './NavigationGroups.vue';
@@ -16,7 +17,7 @@ watch(()=>route.fullPath,()=>{open.value=false;});
 const allowed=(path:string)=>!requiredClientUpdate()||updateRouteAllowed(path);
 const active=(path:string)=>path==='/'?route.path==='/':route.path===path||route.path.startsWith(path+'/');
 const utilities=computed(()=>[{path:'/overview',label:'今日与提醒'},...(isSimplePlanDesktop()?[]:[{path:'/weekly-review',label:'周复盘'}]),{path:'/templates',label:'个人模板库'},{path:'/settings',label:'设置'}]);
-const moreActive=computed(()=>isSimplePlanDesktop()
+const moreActive=computed(()=>isSimplePlanDesktop()||isSimpleWebWorkspace()
   ?![...primary.value,...utilities.value].some(item=>active(item.path))&&groups.value.some(group=>group.items.some(item=>active(item.path)))
   :!primary.value.some(item=>item.path===route.path||item.path==='/plans'&&route.path.startsWith('/plans/'))&&groups.value.some(group=>group.items.some(item=>item.path===route.path)));
 </script>
