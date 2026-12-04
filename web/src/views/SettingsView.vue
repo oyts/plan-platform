@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue';
 import { api, apiMessage } from '@/api/client';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import type { SessionInfo, User } from '@/types';
 import EmailVerificationPanel from '@/components/EmailVerificationPanel.vue';
@@ -9,17 +9,19 @@ import LegacyRecyclingPanel from '@/components/LegacyRecyclingPanel.vue';
 import EmailChangePanel from '@/components/EmailChangePanel.vue';
 import PcSettingsAppearance from '@/components/PcSettingsAppearance.vue';
 import PcBackupOverview from '@/components/PcBackupOverview.vue';
+import AiJsonFile from '@/components/AiJsonFile.vue';
 import {isSimplePlanDesktop} from '@/pcPlanFields';
 import {isDesktop} from '@/desktop';
 
 interface MigrationPreview { checksum:string; sourceVersion:string; ready:boolean; plans:number; tasks:number; mainlines:number; mainlineItems:number; reflections:number; timeEntries:number; preservedOnly:number; warnings:string[]; errors:string[] }
 interface MigrationHistory { importId:string; sourceVersion:string; checksum:string; status:string; createdAt:string; completedAt:string|null; rolledBackAt:string|null }
 
-const auth=useAuthStore(); const router=useRouter(); const sessions=ref<SessionInfo[]>([]);
+const auth=useAuthStore(); const router=useRouter(); const route=useRoute(); const sessions=ref<SessionInfo[]>([]);
 const profile=reactive({displayName:''}); const password=reactive({currentPassword:'',newPassword:'',confirmPassword:''}); const accountBusy=ref(false);
 const fileName=ref(''); const payload=ref<unknown>(null); const preview=ref<MigrationPreview|null>(null); const history=ref<MigrationHistory[]>([]); const busy=ref(false); const message=ref(''); const error=ref('');
 const pcSettingsTabs=[{id:'appearance',label:'外观偏好'},{id:'security',label:'账号与安全'},{id:'data',label:'数据管理'}] as const;
 const pcTab=ref<typeof pcSettingsTabs[number]['id']>('appearance'),readingFile=ref(false);
+watch(()=>route.query.tab,value=>{const tab=pcSettingsTabs.find(item=>item.id===value);pcTab.value=tab?.id??'appearance';},{immediate:true});
 const legacyVisited=ref(false);
 function movePcTab(event:KeyboardEvent){
   const index=pcSettingsTabs.findIndex(tab=>tab.id===pcTab.value),last=pcSettingsTabs.length-1;
@@ -52,10 +54,11 @@ async function loadProfile(){await readSetting('profile',async()=>{const {data}=
 async function saveProfile(){accountBusy.value=true;error.value='';try{const {data}=await api.patch<User>('/auth/me',{displayName:profile.displayName});auth.updateProfile(data);message.value='个人资料已保存。';}catch(reason){error.value=apiMessage(reason);}finally{accountBusy.value=false;}}
 async function changePassword(){if(password.newPassword!==password.confirmPassword){error.value='两次输入的新密码不一致。';return;}accountBusy.value=true;error.value='';try{await api.post('/auth/password',{currentPassword:password.currentPassword,newPassword:password.newPassword});await auth.logout();await router.push('/login');}catch(reason){error.value=apiMessage(reason);}finally{accountBusy.value=false;}}
 async function loadHistory(){await readSetting('history',async()=>{history.value=(await api.get<MigrationHistory[]>('/migrations/legacy')).data;});}
-async function choose(event:Event){const file=(event.target as HTMLInputElement).files?.[0];if(!file)return;fileName.value=file.name;preview.value=null;message.value='';try{payload.value=JSON.parse(await file.text());preview.value=(await api.post<MigrationPreview>('/migrations/legacy/preview',payload.value)).data;error.value=preview.value.errors.join('；');}catch(reason){payload.value=null;error.value=reason instanceof SyntaxError?'JSON 文件无法解析。':apiMessage(reason);}}
+async function choose(event:Event){const file=(event.target as HTMLInputElement).files?.[0];if(file)await previewFile(file);}
+async function previewFile(file:File){fileName.value=file.name;preview.value=null;message.value='';try{payload.value=JSON.parse(await file.text());preview.value=(await api.post<MigrationPreview>('/migrations/legacy/preview',payload.value)).data;error.value=preview.value.errors.join('；');}catch(reason){payload.value=null;error.value=reason instanceof SyntaxError?'JSON 文件无法解析。':apiMessage(reason);}}
 async function migrate(){if(!payload.value||!preview.value?.ready)return;busy.value=true;try{const{data}=await api.post('/migrations/legacy/import',payload.value);message.value=`迁移完成：${data.tasks} 个计划任务、${data.mainlineItems} 个路线步骤、${data.timeEntries} 条计时流水。`;error.value='';await loadHistory();}catch(reason){error.value=apiMessage(reason);}finally{busy.value=false;}}
 async function rollback(item:MigrationHistory){if(!confirm('将删除这一批迁移创建的周期计划和目标路线，原始 JSON 快照仍会保留。确认继续吗？'))return;busy.value=true;try{await api.post(`/migrations/legacy/${item.importId}/rollback`);message.value='迁移已回滚，原始快照仍保存在服务器。';error.value='';await loadHistory();}catch(reason){error.value=apiMessage(reason);}finally{busy.value=false;}}
-async function choosePc(event:Event){if(readingFile.value||busy.value)return;readingFile.value=true;error.value='';try{await choose(event);}finally{readingFile.value=false;}}
+async function choosePc(file:File){if(readingFile.value||busy.value)return;readingFile.value=true;error.value='';try{await previewFile(file);}finally{readingFile.value=false;}}
 onMounted(()=>{
  const work=[loadSessions(),loadProfile()];
  if(isSimplePlanDesktop())void Promise.allSettled(work);
@@ -134,7 +137,7 @@ watch(isSimplePlanDesktop,simple=>{
         <div class="pc-settings-columns pc-settings-data-columns">
       <section class="pc-settings-card" aria-labelledby="pc-migration-title">
         <h2 id="pc-migration-title">旧版备份迁移</h2><p>选择旧版导出的 JSON。先预检，确认后才会导入。</p>
-        <div class="pc-settings-file"><label for="pc-migration-file">旧版备份文件</label><input id="pc-migration-file" type="file" accept="application/json,.json" :disabled="busy||readingFile" @change="choosePc"/></div>
+        <AiJsonFile label="选择旧版备份文件" :name="fileName" :disabled="busy||readingFile" @selected="choosePc"/>
         <p v-if="readingFile" role="status">正在预检文件…</p>
         <template v-if="preview">
           <h3>预检结果</h3>

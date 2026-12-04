@@ -34,6 +34,7 @@ async function fixture(page:Page,{withRecords=false,restoreError=false,securityC
       case '/api/auth/sessions/synthetic-other-device':anotherDevice=false;return response(null,204);
       case '/api/auth/email-verification/status':return response({enabled:true,configured:true,verified:!securityCase,retryAfterSeconds:0});
       case '/api/auth/email-verification/request':return response(null,204);
+      case '/api/auth/email-verification/confirm':return response(null,204);
       case '/api/auth/email-change/status':return response(changeStatus());
       case '/api/auth/email-change/request':emailChangePending=true;return response(changeStatus());
       case '/api/migrations/legacy':
@@ -175,19 +176,33 @@ test('PC settings narrow migration is keyboard reachable and never imports befor
   await recycling.getByRole('button',{name:'重新读取批次'}).click();
   await expect(recycling.getByText('暂无已完成的旧版迁移批次。')).toBeVisible();
   await expect(page.getByRole('link',{name:'备份与恢复',exact:true})).toHaveAttribute('href','#/exports');
-  const file=page.getByLabel('旧版备份文件'),execute=page.getByRole('button',{name:'确认迁移'});
+  const file=page.getByRole('button',{name:'选择旧版备份文件'}),input=page.locator('input[type=file][aria-label="选择旧版备份文件"]'),execute=page.getByRole('button',{name:'确认迁移'});
   await file.focus();await expect(file).toBeFocused();await expect(execute).toBeDisabled();
-  await file.setInputFiles({name:'synthetic-old.json',mimeType:'application/json',buffer:Buffer.from('{"synthetic":true}')});
+  const sample={name:'synthetic-old.json',mimeType:'application/json',buffer:Buffer.from('{"synthetic":true}')};
+  const chooser=page.waitForEvent('filechooser');await file.press('Enter');await (await chooser).setFiles(sample);
   await expect(page.getByRole('heading',{name:'预检结果'})).toBeVisible();await expect(execute).toBeEnabled();
   await expect(page.getByText('合成预检提示')).toBeVisible();
   await legacy.press('Enter');await expect(file).toBeHidden();
   await legacy.press('Enter');await expect(file).toBeVisible();
   await tab(page,'账号与安全').click();await tab(page,'数据管理').click();
   await expect(file).toBeVisible();await expect(execute).toBeEnabled();
-  expect(await file.evaluate(input=>(input as HTMLInputElement).files?.[0].name)).toBe('synthetic-old.json');
-  expect(f.writes.map(r=>r.path)).toEqual(['/api/migrations/legacy/preview']);
+  await expect(page.getByText('synthetic-old.json',{exact:true})).toBeVisible();
+  await input.setInputFiles(sample);
+  await expect.poll(()=>f.writes.map(r=>r.path)).toEqual(Array(2).fill('/api/migrations/legacy/preview'));
+  await page.evaluate(()=>{location.hash='/settings?tab=security';});await expect(tab(page,'账号与安全')).toHaveAttribute('aria-selected','true');
+  await page.evaluate(()=>{location.hash='/settings?tab=unknown';});await expect(tab(page,'外观偏好')).toHaveAttribute('aria-selected','true');
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:info.outputPath('settings-narrow-migration.png')});
+});
+
+test('PC consistency: email verification returns to the security tab by keyboard',async({page})=>{
+ const f=await fixture(page);await page.evaluate(()=>{location.hash='/verify-email?token=synthetic-local-token';});
+ await page.getByRole('button',{name:'确认验证'}).click();
+ const back=page.getByRole('link',{name:'返回账号设置'});
+ await expect(back).toHaveAttribute('href','#/settings?tab=security');
+ await expect(back).toHaveCSS('text-decoration-line','none');await back.focus();await back.press('Enter');
+ await expect(tab(page,'账号与安全')).toHaveAttribute('aria-selected','true');
+ expect(f.writes.map(write=>write.path)).toEqual(['/api/auth/email-verification/confirm']);
 });
 
 test('PC settings populated backup and legacy records stay independent and recycling is read-only until confirmation',async({page},info)=>{
