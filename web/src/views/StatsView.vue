@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {compactRouteDuration} from '@/routeProgress';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import {isSimplePlanDesktop,validPlanDate} from '@/pcPlanFields';
@@ -103,8 +104,8 @@ onUnmounted(()=>{mounted=false;});
             <p v-if="!summary.taskCount" class="pc-stats-muted">所选日期没有任务。</p>
             <div class="pc-stats-overview">
               <div class="pc-duration-comparison" aria-label="计划与实际时长对比">
-                <div><span>实际投入</span><strong>{{duration(summary.actualSeconds)}}</strong><div class="pc-stats-bar" aria-hidden="true"><i :style="{width:comparable(summary.actualSeconds)+'%'}"/></div></div>
-                <div><span>计划时长</span><strong>{{duration(summary.plannedMinutes*60)}}</strong><div class="pc-stats-bar pc-stats-planned" aria-hidden="true"><i :style="{width:comparable(summary.plannedMinutes*60)+'%'}"/></div></div>
+                <div><span>实际投入</span><strong>{{compactRouteDuration(summary.actualSeconds)}}</strong><div class="pc-stats-bar" aria-hidden="true"><i :style="{width:comparable(summary.actualSeconds)+'%'}"/></div></div>
+                <div><span>计划时长</span><strong>{{compactRouteDuration(summary.plannedMinutes*60)}}</strong><div class="pc-stats-bar pc-stats-planned" aria-hidden="true"><i :style="{width:comparable(summary.plannedMinutes*60)+'%'}"/></div></div>
               </div>
               <div class="pc-completion"><span>完成率</span><strong>{{completion}}%</strong><span class="pc-completion-count">已完成 {{summary.completedCount}} / {{summary.taskCount}} 项</span></div>
             </div>
@@ -142,7 +143,7 @@ onUnmounted(()=>{mounted=false;});
                 <th scope="row"><time :datetime="row.date">{{row.date}}</time></th>
                 <td><span class="pc-cell-label" aria-hidden="true">已完成 / 任务</span>{{row.completedCount}} / {{row.taskCount}}</td>
                 <td><span class="pc-cell-label" aria-hidden="true">计划</span>{{row.plannedMinutes}} 分</td>
-                <td><span class="pc-cell-label" aria-hidden="true">实际</span>{{duration(row.actualSeconds)}}</td>
+                <td><span class="pc-cell-label" aria-hidden="true">实际</span>{{compactRouteDuration(row.actualSeconds)}}</td>
                 <td class="pc-daily-states"><span>部分 {{row.partialCount}}</span> · <span>跳过 {{row.skippedCount}}</span> · <span>延期 {{row.deferredCount}}</span></td>
               </tr></tbody>
             </table>

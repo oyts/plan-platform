@@ -54,7 +54,7 @@ async function pick(page:Page,field:string,option:string){
 test('PC stats compacts filters, shows minutes and keeps pagination in the daily heading',async({page},info)=>{
  const f=await fixture(page);await f.open();
  const summary=page.getByRole('region',{name:'投入与完成'}),ledger=page.getByRole('region',{name:'逐日明细'});
- await expect(summary).toContainText('1 小时 30 分');await expect(summary).toContainText('2 小时 0 分');await expect(summary).toContainText('63%');
+ await expect(summary).toContainText('1 小时 30 分');await expect(summary.getByText('2 小时',{exact:true})).toBeVisible();await expect(summary).toContainText('63%');
  await expect(summary.locator('.pc-stats-bar i').first()).toHaveAttribute('style','width: 75%;');
  const filters=page.getByRole('region',{name:'统计筛选'}),pager=ledger.locator('header').getByRole('group',{name:'逐日分页'});
  await expect(filters.getByText('每页天数')).toHaveCount(0);
