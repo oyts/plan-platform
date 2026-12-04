@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuthSecondaryLink from '@/components/AuthSecondaryLink.vue';
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { apiMessage } from '@/api/client';
@@ -20,11 +21,11 @@ async function submit() { if (!auth.ready || busy.value) return; busy.value = tr
       <button v-if="auth.connectionError" class="btn" type="button" :disabled="busy" @click="auth.bootstrap()">重新检查连接</button>
       <label>邮箱<input v-model="email" type="email" autocomplete="email" required /></label>
       <label>密码<input v-model="password" type="password" autocomplete="current-password" required /></label>
-      <p v-if="error" class="error-text">{{ error }}</p>
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
       <button class="btn primary" :disabled="busy || !auth.ready">{{ !auth.ready ? '正在检查连接…' : busy ? '正在登录…' : '登录' }}</button>
-      <router-link v-if="isDesktop()" to="/desktop">服务器连接与客户端更新</router-link><router-link v-else to="/welcome">返回产品首页</router-link>
-      <router-link to="/help">帮助与本地演示</router-link>
-      <router-link v-if="auth.registrationEnabled" to="/register">还没有账号？创建账号</router-link><router-link v-if="auth.passwordResetEnabled" to="/reset-password">忘记密码？</router-link>
+      <AuthSecondaryLink v-if="isDesktop()" to="/desktop">服务器连接与客户端更新</AuthSecondaryLink><AuthSecondaryLink v-else to="/welcome">返回产品首页</AuthSecondaryLink>
+      <AuthSecondaryLink to="/help">帮助与本地演示</AuthSecondaryLink>
+      <AuthSecondaryLink v-if="auth.registrationEnabled" to="/register">还没有账号？创建账号</AuthSecondaryLink><AuthSecondaryLink v-if="auth.passwordResetEnabled" to="/reset-password">忘记密码？</AuthSecondaryLink>
       <p v-if="auth.ready && !auth.registrationEnabled && !auth.connectionError" class="auth-hint">当前未开放公开注册。</p>
     </form>
   </div>

@@ -98,6 +98,17 @@ test('PC consistency: compact demo uses distinct scenarios and resets only its l
  expect(f.writes).toEqual([]);
 });
 
+test('PC consistency: login failure announces and secondary links stay keyboard reachable',async({page})=>{
+ await open(page,{path:'/login',signedIn:false});
+ await expect(page.locator('.auth-mark > strong')).toBeHidden();
+ const help=page.getByRole('link',{name:'帮助与本地演示'});
+ await expect(help).toHaveCSS('text-decoration-line','none');
+ await page.getByLabel('邮箱',{exact:true}).fill('synthetic@example.test');await page.getByLabel('密码',{exact:true}).fill('synthetic');
+ await page.getByRole('button',{name:'登录',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('合成登录未通过');
+ await help.focus();await expect(help).toBeFocused();await help.press('Enter');
+ await expect(page.getByRole('heading',{name:'帮助与版本'})).toBeVisible();
+});
 
 test('the client and direct version links place keyboard focus at visible history, including on a narrow window',async({page},info)=>{
  await open(page,{path:'/desktop'});

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuthSecondaryLink from '@/components/AuthSecondaryLink.vue';
 import {computed,ref,watch} from 'vue';
 import {useRoute,useRouter} from 'vue-router';
 import {apiMessage} from '@/api/client';
@@ -38,7 +39,7 @@ async function submit(){
         <button class="btn primary" :disabled="busy">{{busy?'正在创建…':'创建账号'}}</button>
       </template>
       <p v-else class="error-text">当前仅接受邀请注册链接注册。</p>
-      <router-link to="/login">已有账号？返回登录</router-link>
+      <AuthSecondaryLink to="/login">已有账号？返回登录</AuthSecondaryLink>
     </form>
   </div>
 </template>

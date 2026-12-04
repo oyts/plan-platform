@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AuthSecondaryLink from '@/components/AuthSecondaryLink.vue';
 import { computed, onUnmounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, apiMessage } from '@/api/client';
@@ -22,6 +23,6 @@ onUnmounted(()=>clearInterval(timer));
 <label>确认新密码<input ref="confirmationInput" v-model="confirmation" type="password" minlength="10" maxlength="72" autocomplete="new-password" :aria-invalid="error===PASSWORD_MISMATCH?'true':undefined" :disabled="busy" required /></label><p class="auth-hint">重置成功后，所有设备的刷新会话会失效，请使用新密码重新登录。</p></template>
 <p v-if="message" class="success-text" role="status">{{message}}</p><p v-if="error" class="error-text" role="alert">{{error}}</p>
 <button class="btn primary" :disabled="busy||(!confirming&&cooldown>0)">{{busy?'处理中…':confirming?'设置新密码':cooldown>0?`${cooldown} 秒后可重发`:'发送重置链接'}}</button>
-<button v-if="confirming" type="button" class="btn" :disabled="busy" @click="requestAgain">链接失效？重新获取</button><router-link to="/login">返回登录</router-link></form>
-<section v-else class="auth-card"><h2>找回密码暂未开放</h2><p>当前服务器尚未启用邮件重置服务。请联系管理员；不要将账号密码发给他人。</p><router-link to="/login">返回登录</router-link></section></div></template>
+<button v-if="confirming" type="button" class="btn" :disabled="busy" @click="requestAgain">链接失效？重新获取</button><AuthSecondaryLink to="/login">返回登录</AuthSecondaryLink></form>
+<section v-else class="auth-card"><h2>找回密码暂未开放</h2><p>当前服务器尚未启用邮件重置服务。请联系管理员；不要将账号密码发给他人。</p><AuthSecondaryLink to="/login">返回登录</AuthSecondaryLink></section></div></template>
 <style scoped>.auth-card{gap:16px}.auth-hint{font-size:.82rem;color:var(--muted);line-height:1.7;margin:0}.auth-card input[aria-invalid=true]{border-color:var(--danger)}</style>
