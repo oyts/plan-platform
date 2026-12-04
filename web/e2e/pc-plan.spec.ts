@@ -367,13 +367,13 @@ test('template and instance share one workspace; selected summary uses real deta
  expect((await form.boundingBox())!.y).toBeGreaterThan((await template.boundingBox())!.y);expect(f.writes).toHaveLength(0);
 });
 
-test('narrow PC fits and other platforms keep their original controls',async({page})=>{
+test('narrow PC fits and star web preserves the original controls',async({page})=>{
  await setup(page);await page.setViewportSize({width:900,height:600});await navigate(page,'/plans/alpha');
  await expect(page.getByRole('heading',{name:'计划标签'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
  await page.getByRole('button',{name:'添加标签'}).click();const sheet=page.getByRole('dialog',{name:'添加标签'});await expect(sheet.getByRole('button',{name:'保存标签'})).toBeVisible();
  const star=await page.context().newPage();await setup(star,{theme:'stars'});await navigate(star,'/plans/alpha');await expect(star.locator('.pc-plan')).toHaveCount(0);await expect(star.getByRole('region',{name:'计划标签'}).locator('.color-picker')).toBeVisible();await star.close();
- const phone=await page.context().newPage();await phone.setViewportSize({width:390,height:740});const mobile=await setup(phone,{native:false});await navigate(phone,'/plans/alpha/studio',false);await expect(phone.locator('.pc-plan')).toHaveCount(0);await expect(phone.getByText('选择模板并创建任务')).toBeVisible();
+ const phone=await page.context().newPage();await phone.setViewportSize({width:390,height:740});const mobile=await setup(phone,{native:false,theme:'stars'});await navigate(phone,'/plans/alpha/studio',false);await expect(phone.locator('.pc-plan')).toHaveCount(0);await expect(phone.getByText('选择模板并创建任务')).toBeVisible();
  await navigate(phone,'/organize',false);await expect(phone.locator('select[aria-label="来源"]')).toBeVisible();await expect(phone.locator('input[type=date]')).toHaveCount(2);
  await expect.poll(()=>mobile.reads.some(x=>x.path==='/api/organize/routes')).toBeTruthy();await phone.close();
  await page.keyboard.press('Escape');await page.setViewportSize({width:390,height:740});await navigate(page,'/plans');await page.getByRole('button',{name:'新建计划',exact:true}).click();

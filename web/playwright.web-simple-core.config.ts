@@ -1,8 +1,9 @@
 import {defineConfig,devices} from '@playwright/test';
-const out='../acceptance-results/ui-cross-platform-delivery-001/web/core';
+const affected=process.env.PLAN_WEB_SIMPLE_AFFECTED==='1';
+const out=`../acceptance-results/ui-cross-platform-delivery-001/web/${affected?'affected':'core'}`;
 export default defineConfig({
- testDir:'./e2e',testMatch:'web-simple-core.spec.ts',workers:1,timeout:65_000,expect:{timeout:12_000},
+ testDir:'./e2e',testMatch:affected?['pc-today.spec.ts','pc-todos.spec.ts','pc-sync.spec.ts','pc-plan.spec.ts','pc-schedule.spec.ts']:'web-simple-core.spec.ts',workers:1,timeout:65_000,expect:{timeout:12_000},
  outputDir:`${out}/browser`,reporter:[['list'],['json',{outputFile:`${out}/browser-report.json`}]],
- use:{baseURL:process.env.PLAN_WEB_SIMPLE_ORIGIN,serviceWorkers:'allow',screenshot:'only-on-failure'},
- projects:[{name:'desktop-web',use:{...devices['Desktop Chrome'],viewport:{width:1280,height:860}}},{name:'mobile-web',use:{...devices['Pixel 7'],viewport:{width:393,height:746}}}],
+ use:{baseURL:process.env.PLAN_WEB_SIMPLE_ORIGIN,serviceWorkers:affected?'block':'allow',screenshot:'only-on-failure'},
+ projects:[{name:'desktop-web',use:{...devices['Desktop Chrome'],viewport:{width:1280,height:860}}},...(!affected?[{name:'mobile-web',use:{...devices['Pixel 7'],viewport:{width:393,height:746}}}]:[])],
 });

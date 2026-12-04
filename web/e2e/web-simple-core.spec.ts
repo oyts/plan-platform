@@ -66,6 +66,13 @@ test('ordinary web opens, refreshes and syncs the undated inbox against real V35
 test('ordinary web opens plans and schedule deep links with native-only actions excluded',async({page},info)=>{
   const f=await fixture(page);const mobile=info.project.name==='mobile-web';
   await page.goto('/plans');await expect(page.locator('.plans-page.pc-plan')).toBeVisible();
+  const newName='从网页界面创建的合成计划';
+  await page.getByRole('button',{name:'新建计划',exact:true}).click();
+  const sheet=page.getByRole('dialog',{name:'新建计划'});
+  await sheet.getByLabel('计划名称').fill(newName);await sheet.getByRole('button',{name:'保存计划'}).click();
+  await expect(sheet).toBeHidden();await expect(page.getByRole('heading',{name:newName,exact:true})).toBeVisible();
+  expect((await f.call('/plans')).filter((plan:{name:string})=>plan.name===newName)).toHaveLength(1);
+  await page.goto('/plans');
   await page.getByRole('link',{name:/网页合成周期计划/}).click();
   await expect(page.getByRole('heading',{name:f.plan.name})).toBeVisible();await page.reload();
   await expect(page.getByRole('navigation',{name:'计划操作'})).toBeVisible();
