@@ -2,7 +2,8 @@
 import {compactRouteDuration} from '@/routeProgress';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
-import {isSimplePlanDesktop,validPlanDate} from '@/pcPlanFields';
+import {validPlanDate} from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
@@ -13,7 +14,7 @@ const planId = ref('');
 const from = ref('');
 const to = ref('');
 const page = ref(0);
-const desktop=computed(isSimplePlanDesktop);
+const desktop=computed(hasSimpleWorkspaceLayout);
 const compactSize=ref(7),legacySize=ref(14);
 const size=computed({
   get:()=>desktop.value?compactSize.value:legacySize.value,
