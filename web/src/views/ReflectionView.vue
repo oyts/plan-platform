@@ -7,6 +7,7 @@ import {cacheResponse} from '@/offlineCache';
 import {readPrivateDraft,writePrivateDraft,deletePrivateDraft,deletePrivateDraftIfUnchanged} from '@/privateDrafts';
 import {localDate,shiftDate} from '@/todos';
 import {isSimplePlanDesktop} from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
@@ -24,7 +25,8 @@ import {emptyReflection,reflectionStart,reflectionDraft,reflectionDefaults,refle
 const route=useRoute(),router=useRouter(),owner=currentQueueOwner()??'',scope=serverScope();let active=true,sequence=0;const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const kind=ref<ReviewKind>(route.query.kind==='WEEK'?'WEEK':'DAY'),selected=ref(typeof route.query.date==='string'?route.query.date:localDate()),start=ref('');
 const selectedKind=ref<ReviewKind>(kind.value);
-const desk=computed(isSimplePlanDesktop);
+const desk=computed(hasSimpleWorkspaceLayout);
+const separateDeviceRules=computed(isSimplePlanDesktop);
 const scopeDate=computed(()=>kind.value==='WEEK'?`${start.value}（周一）至 ${shiftDate(start.value,6)}（周日）`:start.value);
 try{start.value=reflectionStart(kind.value,selected.value);}catch{selected.value=localDate();start.value=reflectionStart(kind.value,selected.value);}
 const draft=reactive(emptyReflection()),baseVersion=ref<number|null>(null),baseline=ref(''),localClean=ref(''),current=ref<ReflectionNotes|null>(null);
@@ -82,7 +84,7 @@ async function load(){const request=++sequence;loading.value=true;error.value=''
  if(results[0].status==='fulfilled')facts.value=results[0].value.data;
  if(results[1].status==='fulfilled'){current.value=results[1].value.data;if(!keep){Object.assign(draft,content(current.value));baseVersion.value=current.value.version;baseline.value=JSON.stringify(draft);}}
  if(results[2].status==='fulfilled'){
-   if(!desk.value||!prefsBaseline.value||guidePreferenceFields.every(key=>prefs[key]===prefsBaseline.value?.[key])){Object.assign(prefs,results[2].value.data);prefsBaseline.value=results[2].value.data;}
+   if(!separateDeviceRules.value||!prefsBaseline.value||guidePreferenceFields.every(key=>prefs[key]===prefsBaseline.value?.[key])){Object.assign(prefs,results[2].value.data);prefsBaseline.value=results[2].value.data;}
    prefsError.value='';
  }else prefsError.value=apiMessage(results[2].reason);
  const choices:DraftChoice[]=[];
@@ -144,8 +146,8 @@ async function save(local=false){if(!inContext()||saving.value||localError.value
  }
  }catch(e){error.value=apiMessage(e);}finally{saving.value=false;}}
 function adopt(){if(current.value&&confirm('已比较当前草稿和下方云端内容？采用最新版本号后，请再次核对并保存。')){baseVersion.value=current.value.version;notice.value='已采用最新版本号，请核对草稿后保存。';}}
-async function savePrefs(){if(desk.value&&!prefsBaseline.value)return;busy.value=true;prefsError.value='';try{
- const result=desk.value?await saveReflectionPreferenceFields(prefsBaseline.value!,{...prefs},guidePreferenceFields,()=>inContext()&&desk.value):(await api.put<ReflectionPreferences>('/reflection/preferences',{...prefs})).data;
+async function savePrefs(){if(separateDeviceRules.value&&!prefsBaseline.value)return;busy.value=true;prefsError.value='';try{
+ const result=separateDeviceRules.value?await saveReflectionPreferenceFields(prefsBaseline.value!,{...prefs},guidePreferenceFields,()=>inContext()&&separateDeviceRules.value):(await api.put<ReflectionPreferences>('/reflection/preferences',{...prefs})).data;
  if(inContext()){Object.assign(prefs,result);prefsBaseline.value=result;notice.value='复盘引导设置已保存；系统通知仍须在本设备单独开启。';}
  }catch(e){prefsError.value=apiMessage(e);}finally{busy.value=false;}}
 const related=()=>includeTarget.value?{relatedMode:adjustMode.value,relatedId:target.value}:{};
@@ -448,7 +450,7 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
  </section>
  </Teleport>
  <details class="section pc-reflection-settings">
-<summary>{{desk?'复盘引导与节奏设置':'复盘引导与时间设置'}}</summary>
+<summary>{{separateDeviceRules?'复盘引导与节奏设置':'复盘引导与时间设置'}}</summary>
 <form class="reflection-preferences" @submit.prevent="savePrefs">
 <div class="pc-reflection-setting-grid">
 <div class="pc-reflection-setting">
@@ -457,13 +459,13 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <input v-model="prefs.completionGuide" type="checkbox" :disabled="desk&&(busy||!prefsBaseline)"/>当天适用事项首次全部完成时，显示一次轻量引导</label>
 <label v-if="desk" class="check"><input v-model="prefs.trendEnabled" type="checkbox" :disabled="busy||!prefsBaseline"/>符合两周记录和冷却条件时显示节奏讨论入口</label>
 </div>
-<div v-if="!desk" class="pc-reflection-setting">
+<div v-if="!separateDeviceRules" class="pc-reflection-setting">
 <label class="check">
 <input v-model="prefs.dailyEnabled" type="checkbox"/>日复盘定时提醒</label>
 <label>日复盘时间（北京时间）<input v-model="prefs.dailyTime" type="time" required/>
 </label>
 </div>
-<div v-if="!desk" class="pc-reflection-setting">
+<div v-if="!separateDeviceRules" class="pc-reflection-setting">
 <label class="check">
 <input v-model="prefs.weeklyEnabled" type="checkbox"/>周复盘定时提醒</label>
 <label>周复盘提醒日<select v-model.number="prefs.weekDay">
@@ -478,13 +480,13 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <input v-model="prefs.trendEnabled" type="checkbox"/>符合两周记录和冷却条件时显示节奏讨论入口</label>
 <div class="pc-reflection-settings-actions">
 <button class="btn" :disabled="busy||requiresConnection()||desk&&!prefsBaseline">保存复盘引导设置</button>
-<router-link v-if="desk" class="btn pc-reflection-system-link" to="/reminders#reflection-reminders">设置日周复盘提醒</router-link>
+<router-link v-if="separateDeviceRules" class="btn pc-reflection-system-link" to="/reminders#reflection-reminders">设置日周复盘提醒</router-link>
 </div>
 <p v-if="prefsError" class="error-text" role="alert">{{prefsError}}</p>
 <button v-if="desk&&prefsError" class="btn" type="button" :disabled="loading||busy||requiresConnection()" @click="rereadGuide">重新读取设置</button>
-<p v-if="!desk">日、周、待办收尾开关独立；相同时刻合并成一次系统通知。无适用事项、已完成对应复盘或免打扰时不发。系统通知仍须在“系统提醒”页单独开启，关闭浏览器不承诺投递。</p>
+<p v-if="!separateDeviceRules">日、周、待办收尾开关独立；相同时刻合并成一次系统通知。无适用事项、已完成对应复盘或免打扰时不发。系统通知仍须在“系统提醒”页单独开启，关闭浏览器不承诺投递。</p>
 </form>
-<router-link v-if="!desk" class="btn" to="/reminders">查看设备系统提醒</router-link>
+<router-link v-if="!separateDeviceRules" class="btn" to="/reminders">查看设备系统提醒</router-link>
 </details>
 </div>
 </template>

@@ -4,13 +4,14 @@ import { onBeforeRouteLeave } from 'vue-router';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import type { PageResponse, Plan, Reflection } from '@/types';
 import { downloadErrorMessage, downloadFile } from '@/download';
-import { isSimplePlanDesktop, validPlanDate } from '@/pcPlanFields';
+import { validPlanDate } from '@/pcPlanFields';
+import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
 import { localDate, shiftDate } from '@/todos';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 
-const desktop = computed(isSimplePlanDesktop);
+const desktop = computed(hasSimpleWorkspaceLayout);
 const plans = ref<Plan[]>([]);
 const planId = ref('');
 const reviewDate = ref('');

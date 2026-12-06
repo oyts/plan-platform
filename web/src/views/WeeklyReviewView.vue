@@ -9,12 +9,12 @@ import { mondayOf, recordedTime, type WeeklyReview, type WeekSummary } from '@/d
 import type { PageResponse } from '@/types';
 import {readPrivateDraft,writePrivateDraft,deletePrivateDraft} from '@/privateDrafts';
 import {parseWeeklyDraft,weeklyReviewSelection,type WeeklyLocalDraft} from '@/weeklyDraft';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 const owner=currentQueueOwner()??'',scope=serverScope();let active=true;const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const route=useRoute(),router=useRouter();
-const desk=computed(isSimplePlanDesktop);
+const desk=computed(hasSimpleWorkspaceLayout);
 const selected=ref(weeklyReviewSelection(route.query.date,localDate())), start=ref(mondayOf(selected.value));
 const summary=ref<WeekSummary|null>(null), current=ref<WeeklyReview|null>(null), history=ref<PageResponse<WeeklyReview>|null>(null), historyPage=ref(0);
 const loading=ref(false), saving=ref(false), error=ref(''), notice=ref('');
