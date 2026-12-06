@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
-const props = defineProps<{ open: boolean; title: string; titleId: string; busy?: boolean; exactBackdrop?: boolean; fitWebViewport?: boolean }>();
+const props = defineProps<{ open: boolean; title: string; titleId: string; busy?: boolean; initialFocus?: string; exactBackdrop?: boolean; fitWebViewport?: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 const dialog = ref<HTMLDialogElement>();
 const webViewport = ref<{height:string;bottom:string}|null>(null);
@@ -40,11 +40,12 @@ function onDialogClick(event: MouseEvent) {
   clearBackdrop();
   if (closeBackdrop) requestClose();
 }
-watch([() => props.open, dialog], ([open]) => {
+watch([() => props.open, dialog], async ([open]) => {
   if (open && dialog.value && !dialog.value.open) {
     oldOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     dialog.value.showModal();
+    if (props.initialFocus) { await nextTick(); if (props.open) dialog.value.querySelector<HTMLElement>(props.initialFocus)?.focus(); }
   } else if (!open) { clearBackdrop(); dialog.value?.close(); unlock(); }
 }, { flush: 'post', immediate: true });
 onBeforeUnmount(() => { dialog.value?.close(); unlock(); });

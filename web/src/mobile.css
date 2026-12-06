@@ -183,3 +183,7 @@
   .empty, .loading { padding: 24px 16px; font-size: .85rem; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; } }
+/* Preference controls must not inherit full-width text-field sizing. */
+html .theme-preferences .theme-options input[type="radio"],html .theme-preferences .theme-ip input[type="checkbox"]{width:20px;min-width:20px;max-width:20px;height:20px;min-height:20px;flex:0 0 20px;padding:0}
+html .theme-preferences .theme-options label,html .theme-preferences .theme-ip{display:flex;flex-direction:row;align-items:flex-start}
+html .theme-preferences .theme-options span{min-width:0;flex:1}

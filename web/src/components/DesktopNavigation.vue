@@ -9,6 +9,7 @@ import {isSimplePlanDesktop} from '@/pcPlanFields';
 import {isSimpleWebWorkspace} from '@/simpleWorkspace';
 import {requiredClientUpdate,updateRouteAllowed} from '@/clientUpdates';
 import AppSheet from './AppSheet.vue';
+import ThemeNavIcon from '@/ui-foundation/ThemeNavIcon.vue';
 import NavigationGroups from './NavigationGroups.vue';
 const auth=useAuthStore(),route=useRoute(),open=ref(false);
 const groups=computed(()=>navigationGroups(workspace.mode,auth.user?.role==='ADMIN',isNativeClient(),isSimplePlanDesktop()));
@@ -23,8 +24,11 @@ const moreActive=computed(()=>isSimplePlanDesktop()||isSimpleWebWorkspace()
 </script>
 <template>
   <nav class="desktop-navigation" aria-label="主导航">
-    <template v-for="item in primary" :key="item.path"><router-link v-if="allowed(item.path)" :to="item.path">{{item.label}}</router-link><span v-else class="unavailable-link" aria-disabled="true">{{item.label}}</span></template>
-    <button type="button" class="more-button" :class="{active:moreActive}" aria-haspopup="dialog" :aria-expanded="open" @click="open=true">更多</button>
+    <span class="nav-section-label">工作区</span>
+    <template v-for="item in primary" :key="item.path"><router-link v-if="allowed(item.path)" :to="item.path" :class="{ 'is-current':active(item.path) }"><ThemeNavIcon :path="item.path"/><span>{{item.label}}</span></router-link><span v-else class="unavailable-link" aria-disabled="true">{{item.label}}</span></template>
+    <span class="nav-section-label">工具与偏好</span>
+    <template v-for="item in utilities" :key="item.path"><router-link v-if="allowed(item.path)" :to="item.path" :class="{ 'is-current':active(item.path) }"><ThemeNavIcon :path="item.path"/><span>{{item.label}}</span></router-link></template>
+    <button type="button" class="more-button" :class="{active:moreActive}" aria-haspopup="dialog" :aria-expanded="open" @click="open=true"><ThemeNavIcon path="more"/><span>更多</span></button>
   </nav>
   <AppSheet :open="open" title="更多功能" title-id="desktop-menu-title" @close="open=false"><NavigationGroups :groups="groups" @navigate="open=false"/></AppSheet>
 </template>

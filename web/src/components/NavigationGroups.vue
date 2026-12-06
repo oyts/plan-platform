@@ -1,15 +1,19 @@
 <script setup lang="ts">
+import {useId} from 'vue';
 import type {NavigationGroup} from '@/navigationCatalog';
 import {requiredClientUpdate,updateRouteAllowed} from '@/clientUpdates';
+import ThemeNavIcon from '@/ui-foundation/ThemeNavIcon.vue';
 defineProps<{groups:NavigationGroup[]}>();
 defineEmits<{navigate:[]}>();
+const menuId=useId();
+const descriptionId=(path:string)=>`${menuId}-${path.replace(/[^a-z0-9]/gi,'_')}`;
 </script>
 <template>
   <section v-for="group in groups" :key="group.title" class="navigation-group">
     <h3>{{group.title}}</h3>
     <nav class="feature-menu" :aria-label="group.title">
       <template v-for="item in group.items" :key="item.path">
-        <router-link v-if="!requiredClientUpdate()||updateRouteAllowed(item.path)" :to="item.path" :aria-label="item.label" @click="$emit('navigate')"><strong>{{item.label}}</strong><span>{{item.description}}</span></router-link>
+        <router-link v-if="!requiredClientUpdate()||updateRouteAllowed(item.path)" :to="item.path" :aria-describedby="descriptionId(item.path)" @click="$emit('navigate')"><ThemeNavIcon :path="item.path"/><strong>{{item.label}}</strong><span :id="descriptionId(item.path)" aria-hidden="true">{{item.description}}</span></router-link>
         <div v-else class="feature-menu-disabled" aria-disabled="true"><strong>{{item.label}}</strong><span>更新客户端后可用</span></div>
       </template>
     </nav>

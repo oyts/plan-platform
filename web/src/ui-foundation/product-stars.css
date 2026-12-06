@@ -1,0 +1,21 @@
+/* Starbound: quiet mineral surfaces; character artwork is a small optional signature. */
+html[data-ui-theme="stars"] {
+  --blue:#4855a5; --blue-soft:#eef0fa; --ink:#202638; --muted:#586176;
+  --line:#e5e8f0; --line-strong:#cbd0df; --paper:#fff; --danger:#b42336; --success:#19704d;
+  --canvas:#f4f5fa; --sidebar:#f9f9fd;
+  color:var(--ink); background:var(--canvas);
+}
+html[data-ui-theme="stars"] .app-shell { background:var(--canvas); }
+html[data-ui-theme="stars"] .page-head { position:relative; isolation:isolate; background:none; color:var(--ink); }
+html[data-ui-theme="stars"] .page-head::before { display:none; }
+html[data-ui-theme="stars"][data-ui-ip="off"] .page-head::before { display:none; }
+html[data-ui-theme="simple"][data-ui-ip="on"] .page-head { background-image:none; }
+html[data-ui-ip] :is(.settings-page,.sync-page,.offline-page,.desktop-page,.feedback-page,.members-page,.admin-content) .page-head { background-image:none; }
+html[data-ui-theme="stars"] :is(.settings-page,.sync-page,.offline-page,.desktop-page,.feedback-page,.members-page,.admin-content) .page-head::before { display:none; }
+html[data-ui-theme="stars"] :is(.date-block,.rail-day--today>header,.metric--primary,.auth-mark) { background:var(--blue); color:#fff; }
+html[data-ui-theme="stars"] .product-home { background:var(--canvas); color:var(--ink); }
+html[data-ui-theme="stars"] .product-hero { background:#f4f5fa; }
+html[data-ui-theme="stars"] :is(.connection-bar,.client-update-notice,.conflict-comparison) { background-image:none; }
+.star-navigation-icon { display:none; }
+html[data-ui-theme="stars"] .star-navigation-icon { display:inline-block; }
+html[data-ui-theme="stars"] .default-navigation-icon { display:none; }

@@ -15,8 +15,11 @@ import { isSimplePlanDesktop } from '@/pcPlanFields';
 import ReflectionGuide from '@/components/ReflectionGuide.vue';
 import OperationsNotice from '@/components/OperationsNotice.vue';
 import DesktopNavigation from '@/components/DesktopNavigation.vue';
+import ThemePreferences from '@/ui-foundation/ThemePreferences.vue';
+import CharacterScene from '@/ui-foundation/CharacterScene.vue';
+import PageTrail from '@/components/PageTrail.vue';
+import { bindUiPreference, changeUiPreference, uiPreferences } from '@/uiPreferences';
 import { serverScope } from '@/api/client';
-import { bindUiPreference } from '@/uiPreferences';
 import { resetLearning } from '@/learning';
 import { workspace, bindWorkspaceContext, resetWorkspaceContext } from '@/workspace';
 import { workspaceHome } from '@/workspaceModel';
@@ -26,6 +29,7 @@ const auth = useAuthStore(); const router = useRouter();
 const productPage = computed(() => router.currentRoute.value.meta.landing || (router.currentRoute.value.path === '/' && !auth.user));
 const adminPage = computed(()=>router.currentRoute.value.meta.admin===true);
 watch(() => [auth.user?.id, serverScope()] as const, ([id, scope]) => bindUiPreference(scope, id ?? null), { immediate: true });
+const offerTheme = computed(() => auth.ready && auth.user && !uiPreferences.chosen && !requiredClientUpdate() && !productPage.value && !adminPage.value && (!router.currentRoute.value.meta.public || router.currentRoute.value.path === '/') && !['/desktop','/sync','/exports','/settings','/login'].includes(router.currentRoute.value.path));
 watch(() => auth.user?.id, id => { if (id) bindWorkspaceContext(); else { resetWorkspaceContext(); resetLearning(); } }, { immediate: true });
 const queueNotice = ref('');
 const reconnecting = ref(false); const pageRevision = ref(0);
@@ -53,10 +57,12 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
 <template>
   <div class="app-shell" :class="{ 'workspace-shell': auth.user && !productPage && !adminPage, 'pc-simple-landmark': isSimplePlanDesktop() }">
     <a class="skip-content" href="#main-content" @click.prevent="focusMain">跳到主要内容</a>
+    <CharacterScene v-if="auth.user && !productPage"/>
     <header v-if="auth.user && !productPage && !adminPage" class="site-header">
       <router-link class="brand" :to="workspaceHome(workspace.mode)"><strong>计划舱</strong><span>{{ workspace.mode === 'plan' ? '按时间安排任务' : workspace.mode === 'route' ? '按路径推进目标' : '随手记，逐项完成' }}</span></router-link>
       <WorkspaceSwitcher/>
       <DesktopNavigation/>
+      <div class="workspace-location">{{ workspace.mode === 'plan' ? '周期计划' : workspace.mode === 'route' ? '目标路线' : '今日待办' }}<span>我的工作台</span></div>
       <div class="account-tools"><PwaControl/><button class="account-button" :title="`${auth.user.displayName} · 退出`" type="button" @click="logout">{{ auth.user.displayName }} · 退出</button></div>
     </header>
     <div v-if="queueNotice&&!isSimplePlanDesktop()" class="queue-toast" role="status"><strong>已加入离线队列</strong><span>{{ queueNotice }}</span><router-link to="/sync">查看队列</router-link></div>
@@ -68,11 +74,17 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
     <ReflectionGuide v-if="auth.user && !productPage && !adminPage" :key="`reflection:${auth.user.id}:${serverScope()}`"/>
     <OperationsNotice v-if="auth.user?.role==='ADMIN'&&auth.operationsAvailable&&adminPage" :key="`${auth.user.id}:${serverScope()}`"/>
     <LearningPrompt v-if="auth.user && !productPage && !adminPage"/>
-    <main id="main-content" tabindex="-1" :inert="requiredClientUpdate() && !updateRouteAllowed(router.currentRoute.value.path)"><router-view :key="`${['/ai','/verify-email','/change-email'].includes(router.currentRoute.value.path) ? router.currentRoute.value.path : router.currentRoute.value.fullPath}:${pageRevision}`" /></main>
+    <aside v-if="offerTheme" class="theme-welcome" aria-label="首次主题选择">
+      <h2>选择适合你的界面</h2><p>不影响计划和数据，可随时在设置中修改。</p>
+      <ThemePreferences :theme="uiPreferences.theme" :show-ip="uiPreferences.showIp" @update:theme="changeUiPreference({ theme: $event })" @update:show-ip="changeUiPreference({ showIp: $event })"/>
+      <button type="button" class="btn" @click="changeUiPreference({})">稍后，使用简约</button>
+    </aside>
+    <main id="main-content" tabindex="-1" :inert="requiredClientUpdate() && !updateRouteAllowed(router.currentRoute.value.path)"><PageTrail v-if="auth.user && !adminPage"/><router-view :key="`${['/ai','/verify-email','/change-email'].includes(router.currentRoute.value.path) ? router.currentRoute.value.path : router.currentRoute.value.fullPath}:${pageRevision}`" /></main>
     <MobileNavigation v-if="auth.user && !productPage && !adminPage" @logout="logout"/>
   </div>
 </template>
 <style>
+.theme-welcome{margin:16px auto;padding:20px;max-width:960px;width:calc(100% - 32px);border:1px solid var(--line);background:var(--paper);color:var(--ink)}
 .skip-content{position:fixed;z-index:100;left:12px;top:8px;transform:translateY(-150%);padding:12px 18px;background:var(--paper);border:2px solid var(--blue);font-weight:700}.skip-content:focus{transform:none}.account-button{max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:10px 18px}.site-header{grid-template-columns:148px 136px minmax(0,1fr) auto}@media(min-width:701px) and (max-width:1000px){.site-header{grid-template-columns:110px 130px minmax(0,1fr) auto}.site-header .brand{padding:0 14px}.site-header .brand span{display:none}.account-button{max-width:126px;padding:8px}.site-header .pwa-control{display:none}}
 </style>
 <style scoped>
