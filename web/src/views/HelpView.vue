@@ -5,11 +5,11 @@ import {api,apiMessage} from '@/api/client';
 import {capabilityGuide,healthSummary} from '@/helpModel';
 import {getDesktopInfo,isNativeClient,isAndroid} from '@/desktop';
 import {useAuthStore} from '@/stores/auth';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
 import {version} from '../../package.json';
 import ReleaseHistory from '@/components/ReleaseHistory.vue';
 const auth=useAuthStore(),health=ref<ReturnType<typeof healthSummary>|null>(null),error=ref(''),busy=ref(false),checked=ref(''),installed=ref(''),alive=ref(true);
-const desk=computed(isSimplePlanDesktop),route=useRoute(),reading=ref(false),deviceError=ref('');
+const desk=computed(hasSimpleWorkspaceLayout),route=useRoute(),reading=ref(false),deviceError=ref('');
 let historyFrame=0;
 function focusHistory(){
   cancelAnimationFrame(historyFrame);
@@ -50,18 +50,18 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
       <section class="help-card" aria-labelledby="pc-help-version">
         <h2 id="pc-help-version">设备与服务器</h2>
         <dl class="help-device-facts">
-          <div><dt>本机安装 · Windows</dt><dd><strong>{{installed|| (reading?'正在读取…':'暂未读取')}}</strong>
+          <div v-if="isNativeClient()"><dt>本机安装 · Windows</dt><dd><strong>{{installed|| (reading?'正在读取…':'暂未读取')}}</strong>
             <p v-if="deviceError" class="helper-text" role="alert">{{deviceError}}</p>
             <button v-if="deviceError" class="btn" type="button" @click="readDevice">重新读取安装版本</button>
           </dd></div>
-          <div><dt>页面资源</dt><dd><strong>{{version}}</strong><p>本机加载的界面版本</p></dd></div>
+          <div><dt>页面资源</dt><dd><strong>{{version}}</strong><p>{{isNativeClient()?'本机加载的界面版本':'当前浏览器加载的界面版本'}}</p></dd></div>
           <div aria-live="polite"><dt>服务器 API</dt><dd><strong>{{health?.version||(busy?'正在检查…':error?'检查失败':'尚未检查')}}</strong>
             <p v-if="health">API {{health.apiVersion}} · {{checked}}</p><p v-else-if="error" class="error-text" role="alert">{{error}}</p>
           </dd></div>
         </dl>
         <div class="button-row help-device-actions">
           <button class="btn" type="button" :disabled="busy" @click="check">{{busy?'检查中…':'检查服务器版本'}}</button>
-          <router-link class="btn" to="/desktop">客户端连接与更新</router-link>
+          <router-link v-if="isNativeClient()" class="btn" to="/desktop">客户端连接与更新</router-link>
         </div>
       </section>
       <ReleaseHistory compact/>

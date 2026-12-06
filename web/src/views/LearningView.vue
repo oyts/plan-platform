@@ -7,10 +7,10 @@ import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import AiLearningPractice from '@/components/AiLearningPractice.vue';
 import TemplateLearningPractice from '@/components/TemplateLearningPractice.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
-import { isSimplePlanDesktop } from '@/pcPlanFields';
+import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
 import { validScheduleDate } from '@/scheduleWindow';
 const route = useRoute(); const busy = ref(false); const title = ref<HTMLElement>(); const draft = ref<Practice>(freshPractice());
-const desk=computed(isSimplePlanDesktop);
+const desk=computed(hasSimpleWorkspaceLayout);
 const lessonGroups=[
   {id:'core', title:'三种规划模式', items:lessons.filter(item=>['plan','route','todo'].includes(item.id))},
   {id:'advanced', title:'进阶练习', items:lessons.filter(item=>!['plan','route','todo'].includes(item.id))},
