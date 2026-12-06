@@ -8,7 +8,8 @@ import {localDate,shiftDate} from '@/todos';
 import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
-import {isSimplePlanDesktop,validPlanDate} from '@/pcPlanFields';
+import {validPlanDate} from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
 import type {PageResponse,Plan,MainlineItem,Todo} from '@/types';
 type RouteSummary={id:string;name:string;version:number;paused:boolean;archived:boolean;deletedAt:string|null;total:number;completed:number};
 type Preview={checksum:string;tasks:number;stages:number;tags:number;milestones:number;changes:{id:string;title:string;beforeDate:string;afterDate:string;beforeMinutes:number;afterMinutes:number;beforeTag:string|null;afterTag:string|null}[];protectedItems:{id:string;title:string;reason:string}[];warnings:string[]};
@@ -31,7 +32,7 @@ const noteDetails=computed(()=>new Map((todos.value?.content??[]).map(item=>{
 })));
 function toggleTodoNote(id:string){if(expandedTodoNotes.value.has(id))expandedTodoNotes.value.delete(id);else expandedTodoNotes.value.add(id);}
 const locked=computed(()=>busy.value||!!pending.value),canApply=computed(()=>ready.value&&!requiresConnection()&&!queue.value&&!busy.value);
-const desk=computed(isSimplePlanDesktop),batchEarliest=shiftDate(localDate(),1);
+const desk=computed(hasSimpleWorkspaceLayout),batchEarliest=shiftDate(localDate(),1);
 const placeholder={value:'',label:'请选择'};
 const mainTabs=[{value:'COPY',label:'计划复制'},{value:'BATCH',label:'批量调整'},{value:'HISTORY',label:'历史查询'}];
 const historyTabs=[{value:'ROUTES',label:'路线与步骤'},{value:'TODOS',label:'待办'}];
