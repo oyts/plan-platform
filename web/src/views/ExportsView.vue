@@ -6,12 +6,13 @@ import { downloadFile, downloadErrorMessage } from '@/download';
 import PersonalDataPanel from '@/components/PersonalDataPanel.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
-import {isSimplePlanDesktop,validPlanDate} from '@/pcPlanFields';
+import {validPlanDate} from '@/pcPlanFields';
+import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
 import {requiresConnection} from '@/connectionState';
 
 function iso(days = 0) { const value = new Date(); value.setDate(value.getDate() + days); return value.toLocaleDateString('sv-SE'); }
 const plans = ref<Plan[]>([]); const planId = ref(''); const from = ref(iso(-29)); const to = ref(iso()); const error = ref(''); const busy = ref('');
-const desk=computed(isSimplePlanDesktop),tab=ref<'exports'|'backup'>('exports'),loading=ref(false),planError=ref(''),notice=ref('');
+const desk=computed(hasSimpleWorkspaceLayout),tab=ref<'exports'|'backup'>('exports'),loading=ref(false),planError=ref(''),notice=ref('');
 function clearFeedback(){error.value='';notice.value='';}
 const validRange=computed(()=>validPlanDate(from.value)&&validPlanDate(to.value,from.value));
 const planOptions=computed(()=>[{value:'',label:'请选择计划'},...plans.value.map(plan=>({value:plan.id,label:plan.name}))]);
@@ -38,7 +39,7 @@ async function download(kind: 'tasks' | 'stats' | 'reflectionsCsv' | 'reflection
     const params = kind.startsWith('reflections') ? { from: from.value, to: to.value, format: kind === 'reflectionsMd' ? 'MARKDOWN' : 'CSV' } : { from: from.value, to: to.value };
     const response = await api.get(endpoint, { params, responseType: 'blob' });
     const saved=await downloadFile(response.data as Blob, kind === 'reflectionsMd' ? `plan-review-${params.from}-${params.to}.md` : `plan-${kind}-${params.from}-${params.to}.csv`);
-    if(desk.value)notice.value=saved?'导出文件已交给系统保存。':'已取消保存，未写入文件。';
+    if(desk.value)notice.value=saved?(isSimpleWebWorkspace()?'已请求浏览器下载导出文件。':'导出文件已交给系统保存。'):'已取消保存，未写入文件。';
   } catch (exception) { error.value = await downloadErrorMessage(exception) ?? apiMessage(exception); } finally { busy.value = ''; }
 }
 onMounted(load);

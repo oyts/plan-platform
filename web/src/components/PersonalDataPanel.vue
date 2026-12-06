@@ -4,6 +4,7 @@ import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import { requiresConnection } from '@/connectionState';
 import { listOperations, onQueueChange } from '@/offlineQueue';
 import { downloadFile, downloadErrorMessage } from '@/download';
+import { isSimpleWebWorkspace } from '@/simpleWorkspace';
 import { backupRecordLabels, readPrivateBackup, MAX_BACKUP_BYTES, type BackupPreview, type RestoreReport, type WeeklyCopy, type DailyCopy } from '@/personalData';
 import {energyLabels,burdenLabels,type Energy,type Burden} from '@/reflection';
 import type { PageResponse } from '@/types';
@@ -37,7 +38,9 @@ async function download(kind:'backup'|'routes'|'todos'|'weekly'|'daily'){
   if(busy.value||requiresConnection())return;busy.value=kind;error.value='';notice.value='';
   try{const result=await api.get(kind==='backup'?'/data/backup':`/data/export/${kind}`,{responseType:'blob',timeout:60000});if(!inContext())return;
     const saved=await downloadFile(result.data as Blob,kind==='backup'?`plan-cabin-private-${stamp()}.json`:`plan-cabin-${kind}-${stamp()}.csv`);
-    notice.value=!saved?'已取消保存，未写入文件。':kind==='backup'?'私有备份文件已交给系统保存。请确认保存位置并妥善保管；不包含本机待同步操作。':'导出文件已交给系统保存。';
+    if(!saved)notice.value='已取消保存，未写入文件。';
+    else if(isSimpleWebWorkspace())notice.value=kind==='backup'?'已请求浏览器下载私有备份。请妥善保管；不包含本机待同步操作。':'已请求浏览器下载导出文件。';
+    else notice.value=kind==='backup'?'私有备份文件已交给系统保存。请确认保存位置并妥善保管；不包含本机待同步操作。':'导出文件已交给系统保存。';
   }catch(e){const message=await downloadErrorMessage(e);if(inContext())error.value=message??apiMessage(e);}finally{busy.value='';}
 }
 async function preflight(){
