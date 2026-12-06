@@ -14,13 +14,14 @@ import { loadFeedbackDraft, removeFeedbackDraft, saveFeedbackDraft } from '@/fee
 import { downloadFile } from '@/download';
 import type { PageResponse } from '@/types';
 import { isSimplePlanDesktop } from '@/pcPlanFields';
+import { hasSimpleWorkspaceLayout, isSimpleWebWorkspace } from '@/simpleWorkspace';
 import AppSheet from '@/components/AppSheet.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
 
 const props=withDefaults(defineProps<{adminMode?:boolean}>(),{adminMode:false});
-const compact=computed(()=>!props.adminMode&&isSimplePlanDesktop());
+const compact=computed(()=>!props.adminMode&&hasSimpleWorkspaceLayout());
 const adminCompact=computed(()=>props.adminMode&&isSimplePlanDesktop());
 const sheetMode=computed(()=>compact.value||adminCompact.value);
 const auth=useAuthStore(), owner=currentQueueOwner(), scope=serverScope();
@@ -253,7 +254,7 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
       </button>
       <footer v-if="!adminCompact&&rows&&(!sheetMode||rows.totalElements>0)" class="pagination-bar"><span>共 {{rows.totalElements}} 条</span><div class="button-row" v-if="!sheetMode"><button class="btn" :disabled="busy||page===0" @click="move(-1)">上一页</button><button class="btn" :disabled="busy||page>=rows.totalPages-1" @click="move(1)">下一页</button></div></footer>
     </template>
-    <component :is="sheetMode?AppSheet:'div'" v-show="sheetMode||selected" v-bind="sheetMode?{open:sheetOpen,title:adminCompact?'处理反馈':'反馈详情',titleId:'pc-feedback-detail-heading',class:['pc-feedback-sheet',{'pc-admin-feedback-sheet':adminCompact}],busy,initialFocus:'.sheet-close',exactBackdrop:true}:{}" @close="closeDetail">
+    <component :is="sheetMode?AppSheet:'div'" v-show="sheetMode||selected" v-bind="sheetMode?{open:sheetOpen,title:adminCompact?'处理反馈':'反馈详情',titleId:'pc-feedback-detail-heading',class:['pc-feedback-sheet',{'pc-admin-feedback-sheet':adminCompact}],busy,initialFocus:'.sheet-close',exactBackdrop:true,fitWebViewport:isSimpleWebWorkspace()}:{}" @close="closeDetail">
     <p v-if="sheetMode&&!adminCompact&&detailNotice" class="success-text" role="status">{{detailNotice}}</p>
     <p v-if="sheetMode&&!adminCompact&&detailError" class="error-text" role="alert">{{detailError}}</p>
     <p v-if="sheetMode&&ticketLoading" class="helper-text" role="status">正在读取反馈详情…</p>
