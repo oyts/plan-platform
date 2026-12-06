@@ -182,8 +182,9 @@ test('stars retains the original route cards and destinations',async({page})=>{
  await expect(page.locator('.route-card').filter({hasText:'正在推进的路线'}).getByRole('link')).toHaveAttribute('href','#/mainlines?line=running');
 });
 
-test('browser keeps the legacy route card layout',async({page})=>{
+test('star-themed browser keeps the original route card layout',async({page})=>{
  const user={id:'01000000-0000-4000-8000-000000000002',role:'USER',email:'web-route@example.test',displayName:'网页路线验收'};
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',showIp:false,chosen:true})),user.id);
  await page.route('**/api/**',route=>{
   const path=new URL(route.request().url()).pathname;
   const values:Record<string,unknown>={
@@ -505,8 +506,9 @@ test('stars retains original route progress cards and totals',async({page})=>{
  await expect(page.locator('.route-card').first().getByRole('link')).toHaveAttribute('href','#/mainlines?line=pending');
 });
 
-test('browser keeps the legacy route progress layout',async({page})=>{
+test('star-themed browser keeps the original route progress layout',async({page})=>{
  const user={id:'01000000-0000-4000-8000-000000000003',role:'USER',email:'web-progress@example.test',displayName:'网页进展验收'};
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',showIp:false,chosen:true})),user.id);
  await page.route('**/api/**',route=>{
   const path=new URL(route.request().url()).pathname;
   const values:Record<string,unknown>={

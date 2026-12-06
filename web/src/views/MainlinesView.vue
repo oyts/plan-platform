@@ -13,7 +13,8 @@ import AppSheet from '@/components/AppSheet.vue';
 import LocalBadge from '@/components/LocalBadge.vue';
 import { routeGroups } from '@/routeStages';
 import { routeStatus } from '@/routeProgress';
-import { cleanChecklist, isSimplePlanDesktop } from '@/pcPlanFields';
+import { cleanChecklist } from '@/pcPlanFields';
+import { hasSimpleWorkspaceLayout, isSimpleWebWorkspace } from '@/simpleWorkspace';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanChecklist from '@/components/PlanChecklist.vue';
@@ -29,7 +30,7 @@ const creatingLine = ref(false);
 const createOpen=ref(false), createError=ref(''), createTrigger=ref<HTMLButtonElement>();
 const recycleTarget=ref<{kind:'line'|'step';id:string;name:string}|null>(null), recycling=ref(false), recycleError=ref('');
 const selected = computed(() => lines.value.find(line => line.id === selectedId.value) ?? lines.value[0]);
-const desk=computed(isSimplePlanDesktop), loading=ref(true), readError=ref('');
+const desk=computed(hasSimpleWorkspaceLayout), loading=ref(true), readError=ref('');
 function choiceStatus(line: Mainline) {
   if (line.paused) return { tone: 'paused', label: '已暂停' };
   if (!line.total) return { tone: 'pending', label: '无步骤' };
@@ -308,7 +309,7 @@ onMounted(readRoutes);
     </section>
     <p v-if="!desk" class="helper-text">阶段只负责整理步骤，不设截止日期。参考分钟用于估算练习投入，不代表每日配额。</p>
   </section><section v-else class="empty section">先创建一条目标路线。</section></div>
-  <AppSheet v-if="desk" :open="createOpen" title="新建目标路线" title-id="pc-new-route-title" :busy="creatingLine" initial-focus="#pc-new-route-name" exact-backdrop @close="closeCreate">
+  <AppSheet v-if="desk" :open="createOpen" title="新建目标路线" title-id="pc-new-route-title" :busy="creatingLine" :fit-web-viewport="isSimpleWebWorkspace()" initial-focus="#pc-new-route-name" exact-backdrop @close="closeCreate">
     <form class="route-editor pc-route-form" @submit.prevent="createLine">
       <p v-if="createError" class="error-text" role="alert">{{createError}}</p>
       <label>路线名称<input id="pc-new-route-name" v-model="lineDraft.name" maxlength="120" placeholder="新路线名称" required :disabled="creatingLine"/></label>
@@ -320,7 +321,7 @@ onMounted(readRoutes);
     </form>
   </AppSheet>
   <PlanConfirm v-if="desk" :open="!!recycleTarget" :title="recycleTarget?.kind==='step'?'将步骤移入回收站？':'将路线移入回收站？'" :message="`「${recycleTarget?.name??''}」可在回收站中查看和恢复。`" action="移入回收站" :busy="recycling" :error="recycleError" @close="recycleTarget=null" @confirm="recycle"/>
-  <AppSheet :open="sheet !== null" :title="sheet === 'step' ? (editingItem ? '编辑步骤' : '添加步骤') : sheet === 'line' ? '路线设置' : '管理阶段'" title-id="route-editor-title" :busy="saving" @close="sheet = null">
+  <AppSheet :open="sheet !== null" :title="sheet === 'step' ? (editingItem ? '编辑步骤' : '添加步骤') : sheet === 'line' ? '路线设置' : '管理阶段'" title-id="route-editor-title" :busy="saving" :fit-web-viewport="isSimpleWebWorkspace()" @close="sheet = null">
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <form v-if="sheet === 'step'" class="route-editor" @submit.prevent="saveStep">
       <label>步骤标题<input v-model="itemDraft.title" maxlength="180" required/></label><template v-if="desk"><PlanGrowText v-model="itemDraft.description" label="步骤说明" :maxlength="2000" :disabled="saving"/><PlanChecklist v-model="acceptanceItems" :disabled="saving"/></template><template v-else><label>步骤说明<textarea v-model="itemDraft.description" maxlength="2000" rows="4"/></label><label>验收项（每行一项）<textarea v-model="itemDraft.acceptanceText" rows="3"/></label></template><label>参考分钟<input v-model.number="itemDraft.plannedMinutes" type="number" min="1" required/></label>

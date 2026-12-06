@@ -3,9 +3,9 @@ import { computed, onMounted, ref } from 'vue';
 import { api, apiMessage } from '@/api/client';
 import { compactRouteDuration, nextRouteItem, routeDuration, routeStatus } from '@/routeProgress';
 import type { Mainline } from '@/types';
-import { isSimplePlanDesktop } from '@/pcPlanFields';
+import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
 const lines = ref<Mainline[]>([]); const error = ref(''); const loading = ref(true);
-const desk=computed(isSimplePlanDesktop), readingCache=ref(false), page=ref(1), pageSize=4;
+const desk=computed(hasSimpleWorkspaceLayout), readingCache=ref(false), page=ref(1), pageSize=4;
 const choices=computed(()=>lines.value.map(line=>{
   const next=nextRouteItem(line);
   const state=line.paused?'路线已暂停':!line.total?'尚未拆分步骤':line.completed===line.total?'路线已完成':next?
