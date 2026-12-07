@@ -1,5 +1,12 @@
 {
-  "version": "0.1.26",
+  "version": "0.1.31",
+  "release0131": {
+    "baseline": {"webApi": "0.1.26", "windows": "0.1.30", "android": "0.1.30/35", "flyway": "V34"},
+    "candidate": {"webApi": "0.1.31", "windows": "0.1.31", "android": "0.1.31/36", "flyway": "V35"},
+    "priorEvidence": "UI-CROSS-PLATFORM-DELIVERY-001; reuse reviewed isolated browser, Windows and narrow layout evidence without claiming formal native acceptance",
+    "migrationAcceptance": "Real prior V34 schema and old dated API inputs/responses, V35 null and dated items, isolated test database only",
+    "releaseGates": ["signature and exact identity", "installed-device retention and focused UI", "production backup and migration drill", "verified downloads and rollback plan"]
+  },
   "coreFreeze":{
     "status":"stage6-complete-three-platform0126-published-and-archived",
     "baselineVersion":"0.1.25","candidateVersion":"0.1.26","androidCode":31,"scope":"scripts/core-freeze-scope.json",
@@ -408,8 +415,8 @@
       "signed release and production confirmation"
     ]
   },
-  "reason": "Stage6 once-only core-chain regression and UI handoff in progress. Candidate0.1.26 fixes historical weekly selection on reopen and protects unsaved same-route navigation. No API/schema, formal identity or visual redesign. Current production remains0.1.25; independent native, signed release, fresh backup/restore and formal retention gates remain pending. Never treat source completion as release acceptance.",
-  "frontendUnit": ["src/weeklyDraft.test.ts","src/releaseNotes.test.ts","src/router/scroll.test.ts"],
+  "reason": "0.1.31 cross-platform UI, undated todo and V35; verify changed navigation, themes, offline queues, release metadata and changed server queries. Production and installed-device gates are separate.",
+  "frontendUnit": ["src/uiPreferences.test.ts","src/releaseNotes.test.ts","src/workspace.test.ts","src/offlineQueue.test.ts","src/queueSync.test.ts"],
   "personalTemplateLibrary": {
     "status":"unreleased-stage5-on-0.1.18-baseline",
     "reason":"Private whole-structure PLAN/ROUTE and saved new-AI-draft templates; common copy writer, strict nested whitelist, V28, schema4 backup, manual pending replay. Typed task-time reads/writes affect structural copies directly. No unrelated full regression.",
@@ -444,10 +451,10 @@
     "mysqlFollowup":"V25 to V27 plus prior-start backfill, 47-table restore and actual 0.1.17 read compatibility passed in reflectionWorkspace; production unchanged",
     "details":"docs/native-reminders-progress.md"
   },
-  "browser": ["e2e/client-updates.spec.ts","e2e/update-experience.spec.ts"],
-  "browserConfig": "playwright.updates.config.ts",
+  "browser": ["e2e/web-simple-core.spec.ts","e2e/web-simple-related.spec.ts"],
+  "browserConfig": "playwright.web-simple-core.config.ts",
   "windowsRustTests": ["update_policy","update_tls"],
-  "backend": ["ApiContractTest","ApiErrorContractTest"],
+  "backend": ["TodoNullableMigrationTest","TodoIntegrationTest","AuthPlanIntegrationTest","FeedbackIntegrationTest","GovernanceOperationsIntegrationTest","AiUsageIntegrationTest"],
   "android": ["cn.zijun701.plan.mobile.UpdateRulesTest"],
   "dailyExperience": {
     "status": "released-0.1.14",

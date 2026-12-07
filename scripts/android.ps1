@@ -1,5 +1,6 @@
-param([ValidateSet('check','build','test','release')][string]$Action = 'build', [string]$ArtifactDirectory = '', [switch]$DirectMavenCentral, [ValidateSet('affected','full')][string]$TestScope = 'affected')
+param([ValidateSet('check','build','test','release')][string]$Action = 'build', [string]$ArtifactDirectory = '', [switch]$DirectMavenCentral, [ValidateSet('affected','full')][string]$TestScope = 'affected', [switch]$Offline)
 $ErrorActionPreference = 'Stop'
+if ($Offline) { $env:npm_config_offline = 'true' }
 $projectRoot = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $projectRoot
 if ($env:PLAN_ANDROID_UPDATE_PROBE -eq '1' -and ($Action -eq 'release' -or $env:PLAN_NATIVE_REGRESSION -ne '1' -or -not $env:PLAN_ANDROID_TEST_UPDATE_CERT -or $env:PLAN_ANDROID_UPDATE_URL -ne 'https://127.0.0.1:43133/android/latest.json' -or -not $env:PLAN_ANDROID_TEST_VERSION -or -not $env:PLAN_ANDROID_TEST_VERSION_CODE)) { throw 'Update probe requires isolated debug identity, explicit versions and fixed local TLS.' }
@@ -40,6 +41,13 @@ if (-not $env:GRADLE_USER_HOME) {
     } else { $env:GRADLE_USER_HOME = $oldGradleCache }
 }
 if ($env:GRADLE_USER_HOME -match '[^\x00-\x7F]') { throw 'Use an ASCII GRADLE_USER_HOME path for Windows test workers.' }
+if ($Offline -and $Action -ne 'check') {
+    $wrapperProperties = Get-Content -LiteralPath (Join-Path $projectRoot 'web/android/gradle/wrapper/gradle-wrapper.properties') -Raw
+    if ($wrapperProperties -notmatch 'distributionUrl=[^\r\n]*/([^/\r\n]+)\.zip') { throw 'Cannot identify the existing Gradle wrapper distribution.' }
+    $wrapperCache = Join-Path $env:GRADLE_USER_HOME ("wrapper/dists/" + $Matches[1])
+    $cachedDistribution = if (Test-Path -LiteralPath $wrapperCache) { Get-ChildItem -LiteralPath $wrapperCache -Filter '*.zip.ok' -Recurse -File | Where-Object { Get-ChildItem -LiteralPath $_.DirectoryName -Filter gradle.bat -Recurse -File | Select-Object -First 1 } | Select-Object -First 1 }
+    if (-not $cachedDistribution) { throw 'Offline build requires the complete existing Gradle distribution cache; no download was attempted.' }
+}
 if ($projectRoot -match '[^\x00-\x7F]' -and -not $env:PLAN_ANDROID_BUILD_ROOT) {
     $env:PLAN_ANDROID_BUILD_ROOT = Join-Path ([IO.Path]::GetTempPath()) 'plan-cabin-android-build'
 }
@@ -83,7 +91,7 @@ $version = (Get-Content 'package.json' -Raw -Encoding UTF8 | ConvertFrom-Json).v
 $androidGradle = Get-Content 'android/app/build.gradle' -Raw
 if ($androidGradle -notmatch ('versionName[^\r\n]*"' + [regex]::Escape($version) + '"')) { throw 'Android versionName differs from web/package.json. Align the release versions first.' }
 if ($env:PLAN_ANDROID_TEST_VERSION) { $version = $env:PLAN_ANDROID_TEST_VERSION }
-if (-not (Test-Path 'node_modules/@capacitor/cli')) { & npm.cmd ci; if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' } }
+if (-not (Test-Path 'node_modules/@capacitor/cli')) { if ($Offline) { throw 'Offline build requires existing frontend dependencies; npm ci was not run.' }; & npm.cmd ci; if ($LASTEXITCODE -ne 0) { throw 'npm ci failed.' } }
 Push-Location $projectRoot
 try { Invoke-ReleaseFrontendTests $TestScope } finally { Pop-Location }
 & npm.cmd run build:android-web
@@ -99,7 +107,10 @@ elseif (@($affectedTests.android).Count) {
 }
 if ($Action -ne 'test') { $tasks += $(if ($Action -eq 'release') { ':app:assembleRelease' } else { ':app:assembleDebug' }) }
 if ($tasks.Count) {
-    & ./gradlew.bat --no-daemon --console=plain @tasks
+    $gradleArguments = @('--no-daemon','--console=plain')
+    if ($Offline) { $gradleArguments += '--offline' }
+    $gradleArguments += $tasks
+    & ./gradlew.bat @gradleArguments
     if ($LASTEXITCODE -ne 0) { throw 'Android build or selected unit tests failed. Keep the error above.' }
 }
 if ($Action -eq 'test') { exit 0 }

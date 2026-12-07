@@ -16,6 +16,10 @@ describe('bundled plain release notes', () => {
         expect(visibleHistory('0.1.23').map(r => r.version)).toEqual(['0.1.23', '0.1.22', '0.1.21']);
     });
     it('orders the new history, labels local and formal releases and respects Android builds', () => {
+        const current = {version:'0.1.31',versionCode:36,serverUrl:'',updatesEnabled:true};
+        expect(installedRelease('0.1.31', current)).toMatchObject({date:'2026-12-07',channel:'正式发布'});
+        expect(installedRelease('0.1.31', {...current,versionCode:35})).toBeNull();
+        expect(visibleHistory('0.1.31', current).slice(0,2).map(item=>item.version)).toEqual(['0.1.31','0.1.30']);
         const android = {version:'0.1.30',versionCode:35,serverUrl:'',updatesEnabled:true};
         expect(installedRelease('0.1.30', android)).toMatchObject({date:'2026-11-19',channel:'正式发布'});
         expect(installedRelease('0.1.30', {...android,versionCode:34})).toBeNull();

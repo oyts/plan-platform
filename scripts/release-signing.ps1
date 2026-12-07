@@ -5,7 +5,8 @@ param(
     [string]$BackupPassphraseFile = '',
     [switch]$Rehearsal,
     [switch]$DirectMavenCentral,
-    [ValidateSet('affected','full')][string]$TestScope = 'affected'
+    [ValidateSet('affected','full')][string]$TestScope = 'affected',
+    [switch]$Offline
 )
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
@@ -236,6 +237,7 @@ try {
         $env:PLAN_ANDROID_UPDATE_URL = 'https://plan.zijun701.cn/api/client-updates/android/latest'
         $androidArguments = @('-NoProfile','-ExecutionPolicy','Bypass','-File','scripts/android.ps1','-Action','release','-ArtifactDirectory',$output,'-TestScope',$TestScope)
         if ($DirectMavenCentral) { $androidArguments += '-DirectMavenCentral' }
+        if ($Offline) { $androidArguments += '-Offline' }
         & powershell @androidArguments
     } else {
         $env:TAURI_SIGNING_PRIVATE_KEY = $privateKey; $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $credentials.windows

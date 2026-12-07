@@ -9,6 +9,11 @@ export interface ReleaseNote {
 }
 // Authored, bundled plain text. Server versions and remote HTML never populate history.
 export const releaseHistory: ReleaseNote[] = [
+    { version: '0.1.31', date: '2026-12-07', androidCode: 36, channel: '正式发布', highlights: [
+        '简约主题整理了 Windows 工作区，桌面网页与手机网页可使用新版导航、日程和常用工具布局。',
+        '随手待办可以不填日期，未完成事项可集中查看；完成后保留记录，也可重新打开。',
+        '可预加载一周日程，断网时查看已缓存内容；重连后待同步改动仍由你确认提交。'
+    ], cautions: ['三端同版更新；Android 继续通过受邀账号获取。更新可选，自动下载默认关闭。'] },
     { version: '0.1.30', date: '2026-11-19', androidCode: 35, channel: '正式发布', highlights: [
         '累计更新：简约与星下同路主题、新版桌面侧栏和手机导航，以及独立的双灵显示偏好。',
         '累计更新：设置分为外观、账号安全和数据管理；三种工作模式保留各自上次停留的位置。',
