@@ -9,7 +9,7 @@ export interface ReleaseNote {
 }
 // Authored, bundled plain text. Server versions and remote HTML never populate history.
 export const releaseHistory: ReleaseNote[] = [
-    { version: '0.1.31', date: '2026-12-07', androidCode: 36, channel: '正式发布', highlights: [
+    { version: '0.1.31', date: '2026-12-10', androidCode: 36, channel: '正式发布', highlights: [
         '简约主题整理了 Windows 工作区，桌面网页与手机网页可使用新版导航、日程和常用工具布局。',
         '随手待办可以不填日期，未完成事项可集中查看；完成后保留记录，也可重新打开。',
         '可预加载一周日程，断网时查看已缓存内容；重连后待同步改动仍由你确认提交。'
