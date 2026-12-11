@@ -232,9 +232,9 @@ onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeun
 </article>
 <div v-if="list&&(!desk||displayTotalPages>1)" class="button-row pc-template-pagination">
 <span v-if="desk" aria-live="polite">第 {{displayPage+1}} / {{displayTotalPages}} 页</span>
-<span v-else>共 {{list.totalElements}} 份 · 第 {{page+1}} 页</span>
-<button class="btn" :disabled="busy||(desk?displayPage:page)===0" @click="turnPage(-1)">上一页模板</button>
-<button class="btn" :disabled="busy||(desk?displayPage:page)+1>=(desk?displayTotalPages:list.totalPages)" @click="turnPage(1)">下一页模板</button>
+<span v-else>共 {{list.totalElements}} 份<template v-if="list.totalPages>1"> · 第 {{page+1}} 页</template></span>
+<template v-if="(desk?displayTotalPages:list.totalPages)>1"><button class="btn" :disabled="busy||(desk?displayPage:page)===0" @click="turnPage(-1)">上一页模板</button>
+<button class="btn" :disabled="busy||(desk?displayPage:page)+1>=(desk?displayTotalPages:list.totalPages)" @click="turnPage(1)">下一页模板</button></template>
 </div>
 </section>
 <div class="template-detail-column" id="pc-template-detail">
@@ -264,7 +264,7 @@ onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeun
 </label>
 <p v-if="desk&&loadedSource===form.source&&!sourceOptions.length" class="helper-text">没有可选的来源。</p>
 <button v-if="desk&&loadedSource!==form.source&&!busy" class="btn" type="button" @click="run(()=>loadSources(true))">重新读取来源</button>
-<div v-if="form.source==='ROUTE'" class="source-query"><label>搜索来源路线<input v-model="sourceSearch" maxlength="120"/></label><div class="button-row"><button class="btn" type="button" @click="sourcePage=0;run(()=>loadSources())">查询来源路线</button><button class="btn" type="button" :disabled="sourcePage===0" @click="sourcePage--;run(()=>loadSources())">上一页来源</button><button class="btn" type="button" :disabled="sourcePage+1>=sourcePages" @click="sourcePage++;run(()=>loadSources())">下一页来源</button></div><p v-if="!desk">第 {{sourcePage+1}} 页，服务器每页读取20条未归档路线。</p></div>
+<div v-if="form.source==='ROUTE'" class="source-query"><label>搜索来源路线<input v-model="sourceSearch" maxlength="120"/></label><div class="button-row"><button class="btn" type="button" @click="sourcePage=0;run(()=>loadSources())">查询来源路线</button><template v-if="sourcePages>1"><button class="btn" type="button" :disabled="sourcePage===0" @click="sourcePage--;run(()=>loadSources())">上一页来源</button><button class="btn" type="button" :disabled="sourcePage+1>=sourcePages" @click="sourcePage++;run(()=>loadSources())">下一页来源</button></template></div><p v-if="!desk">第 {{sourcePage+1}} 页，服务器每页读取20条未归档路线。</p></div>
 <label>模板名称<input v-model="form.name" maxlength="120" required/>
 </label>
 <PlanGrowText v-if="desk" v-model="form.description" label="模板说明" :maxlength="1000" :disabled="locked"/>

@@ -18,12 +18,12 @@ async function denyResponseCache(page:Page){
   };
  });
 }
-async function fixture(page:Page, data:Todo[], theme='simple') {
+async function fixture(page:Page, data:Todo[], theme='simple', showRelease=false) {
  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00+08:00'));
  const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null,reconnectHold:null as Promise<void>|null,reconnectFailure:false,reminderEnabled:false,reminderIncludes:[] as string[]};
  const reply=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  await page.exposeBinding('todoBridge',async(_,cmd:string, args:{request?:{path:string;method:string;query?:string;body?:string}})=>{
-  if(cmd==='desktop_info')return {serverUrl:url,version:'0.1.30',updatesEnabled:false};
+  if(cmd==='desktop_info')return {serverUrl:url,version:showRelease?'0.1.31':'0.1.30',updatesEnabled:false};
   if(cmd==='reminder_status')return {enabled:false};
   if(cmd!=='desktop_request')return null;
   const {path,method,query,body}=args.request!;
@@ -301,6 +301,49 @@ test('PC separates loading, recovery, undated deep links and the real offline qu
  await pending.press('Enter');await expect(page).toHaveURL(/#\/sync$/);
  await expect(pending).toBeVisible();
  expect(state.writes).toHaveLength(0);
+});
+
+test('polish: the PC update highlights align with the two standard notice cards',async({page},info)=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const state=await fixture(page,[record('notice-seed','用于读取缓存的合成待办')],'simple',true);await inbox(page);
+ await expect(page.getByRole('heading',{name:'用于读取缓存的合成待办'})).toBeVisible();
+ const connection=page.getByRole('complementary',{name:'连接状态'});
+ await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+ await expect(connection).toContainText('离线工作区');
+ const quick=page.getByRole('textbox',{name:'快速记录'});await quick.fill('通知布局合成待办');await quick.press('Enter');
+ await expect(connection.getByRole('link',{name:'待同步 1'})).toBeVisible();
+ await page.evaluate(()=>window.dispatchEvent(new Event('online')));await connection.getByRole('button',{name:'恢复连接'}).click();
+ await expect(connection).toContainText('已连接服务器');
+ state.reminderEnabled=true;await page.evaluate(()=>window.dispatchEvent(new Event('plan-platform:reminders-changed')));
+ const reminder=page.getByRole('complementary',{name:'站内事项提醒'}),release=page.getByRole('status',{name:'本版更新亮点'});
+ await expect(release).toContainText('本版更新亮点 0.1.31');
+ await expect(release).toHaveClass(/pc-work-notice--paired/);await expect(release).not.toHaveClass(/pc-work-notice--compact/);
+ await expect(page.getByRole('complementary',{name:'首次使用教学'})).toHaveClass(/pc-work-notice--compact/);
+ const history=release.getByRole('link',{name:'查看版本说明'});
+ await expect(history).toHaveClass(/\bprimary\b/);await expect(history).toHaveCSS('text-decoration-line','none');
+ await expect(release.getByRole('button',{name:'知道了'})).toHaveClass(/notice-quiet/);
+ await expect(page.locator('.pc-work-notice--queue')).toBeHidden({timeout:6500});
+ await page.mouse.move(0,0);
+ for(const width of [1282,410]){
+  await page.setViewportSize({width,height:width===1282?860:650});
+  const cards=await Promise.all([connection,release,reminder].map(card=>card.evaluate(node=>({
+   background:getComputedStyle(node).backgroundColor,border:getComputedStyle(node).borderInlineStartColor,
+   actions:[...node.querySelectorAll('.pc-work-notice-actions .btn')].map(button=>{
+    const {left,right,height}=button.getBoundingClientRect();
+    return {left,right,height,color:getComputedStyle(button).backgroundColor};
+   })
+  }))));
+  for(const card of cards){
+   expect(card.background).toBe(cards[0].background);expect(card.border).toBe(cards[0].border);expect(card.actions).toHaveLength(2);
+   for(const [i,action] of card.actions.entries()){
+    for(const key of ['left','right','height'] as const)expect(Math.abs(action[key]-cards[0].actions[i][key])).toBeLessThan(2);
+    expect(action.color).toBe(cards[0].actions[i].color);
+   }
+  }
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath(`release-notice-${width}.png`)});
+ }
+ await release.getByRole('button',{name:'知道了'}).click();await expect(release).toBeHidden();expect(state.writes).toHaveLength(0);
 });
 
 test('connection notice keeps the online cache warning without inventing a queue',async({page})=>{

@@ -67,7 +67,7 @@ onBeforeUnmount(()=>{disposed=true;void autosave.cancel();});
 defineExpose({saveNow});
 </script>
 <template>
-  <section class="ai-shelf" aria-label="规划草稿箱">
+  <section class="ai-shelf" :class="{'pc-ai-shelf':desktopSimple}" aria-label="规划草稿箱">
     <div v-if="desktopSimple" class="shelf-console">
       <div class="shelf-summary"><h2>规划草稿箱</h2><p><span>本机 <strong>{{ locals.length }}</strong></span><span>云端 <strong v-if="cloudState==='loaded'">{{ cloud.length }}</strong><span v-else>{{ cloudState==='failed'?'暂不可读':'读取中' }}</span></span></p><span class="shelf-state" role="status">{{ status }}</span></div>
       <div class="shelf-actions">
@@ -79,7 +79,13 @@ defineExpose({saveNow});
     <div v-else class="shelf-bar"><button class="text-btn" type="button" :aria-expanded="expanded" @click="expanded=!expanded">规划草稿箱 · 本机 {{locals.length}} / 云端 {{cloud.length}}</button><span role="status">{{status}}</span><button class="btn" type="button" :disabled="busy||!hasContent" @click="saveNow">保存到本机</button><button class="btn" type="button" :disabled="busy||!hasContent||!ready" @click="saveCloud()">保存到云端草稿箱</button></div>
     <p v-if="error" class="error-text" role="alert">{{error}}</p>
     <p v-if="skippedNames.length" class="helper-text" role="status">未删除的草稿：{{skippedNames.join('、')}}。请等待请求结束或刷新版本后再选择；未取消任何 AI 请求。</p>
-    <div v-if="recovery" class="shelf-recovery"><p>发现此工作区上次的本机内容。恢复只载入编辑区，不发送请求、不恢复生成确认；云端版本不同会保留两份供比较。</p><button class="btn" @click="restoreLocal(recovery)">恢复本机草稿</button><button class="btn" @click="recovery=null">暂不恢复</button></div>
+    <div v-if="recovery" class="shelf-recovery">
+      <p v-if="!desktopSimple">发现此工作区上次的本机内容。恢复只载入编辑区，不发送请求、不恢复生成确认；云端版本不同会保留两份供比较。</p>
+      <div class="button-row shelf-recovery-actions">
+        <button type="button" class="btn" :class="{primary:desktopSimple}" @click="restoreLocal(recovery)">恢复本机草稿</button>
+        <button type="button" class="btn" @click="recovery=null">暂不恢复</button>
+      </div>
+    </div>
     <div v-show="expanded" id="ai-saved-shelf-body" class="shelf-body"><label>保存名称<input v-model="name" maxlength="120"/></label><p class="helper-text">本机和云端分别最多 30 份，每份 240 KiB；云端保存草稿独立保留至你删除，不随 30 天对话到期消失。仅保存编辑区，不含对话记录、账号凭据或同步队列。导出文件含你的私人规划，请妥善保管。</p>
       <div class="button-row"><button class="btn" :disabled="!hasContent" @click="exportCurrent">导出当前草稿 JSON</button><label v-if="!desktopSimple" class="btn">导入已导出草稿<input type="file" accept="application/json,.json" :disabled="busy||pending||readingFile" @change="importSaved"/></label><button v-if="saved" class="btn" :disabled="busy||pending||saved.processing" @click="resume">新建对话继续此草稿</button><button class="text-btn danger-text" :disabled="!locals.length||pending" @click="deleteLocal(locals.map(v=>v.id))">清空本机草稿箱</button><button class="text-btn danger-text" :disabled="!cloud.length||busy" @click="clearCloud(cloud)">清空云端保存草稿</button></div>
       <AiJsonFile v-if="desktopSimple" label="导入已导出草稿" :name="openedFile" :disabled="busy||pending||readingFile" @selected="openFile"/>
@@ -90,4 +96,6 @@ defineExpose({saveNow});
 </template>
 <style scoped>
 .ai-shelf{border:1px solid var(--line);background:#fff;margin:16px 0}.shelf-bar{padding:12px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.shelf-bar>span{font-size:.8rem;margin-right:auto}.shelf-body,.shelf-recovery{border-top:1px solid var(--line);padding:16px}.shelf-body>label{display:grid;gap:8px;max-width:420px;font-size:.8rem;font-weight:700}.shelf-columns{display:grid;grid-template-columns:1fr 1fr;gap:24px}.shelf-columns section{min-width:0}.shelf-columns article{border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 0}.shelf-columns article>div{flex:1;min-width:120px;overflow-wrap:anywhere}.shelf-columns small{display:block;color:var(--muted);font-size:.75rem;margin-top:6px}.shelf-columns h3,.shelf-conflict h3{font-size:1rem}.shelf-conflict{border:1px solid var(--blue);padding:16px;margin-top:16px}.shelf-conflict pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font-size:.75rem}.shelf-body .button-row{flex-wrap:wrap;gap:8px}.ai-shelf>p{padding:0 16px}.shelf-recovery p{font-size:.85rem;line-height:1.7}@media(max-width:900px){.shelf-columns{grid-template-columns:1fr}.shelf-bar>.btn{flex:1;font-size:.8rem}.shelf-bar>span{flex-basis:100%}.shelf-body .button-row>.btn{flex-basis:100%}}
+.shelf-recovery-actions{flex-wrap:wrap}
+.pc-ai-shelf .shelf-conflict>details+.btn{margin-top:12px}
 </style>

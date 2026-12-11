@@ -13,11 +13,16 @@ const desk=computed(hasSimpleWorkspaceLayout),route=useRoute(),reading=ref(false
 let historyFrame=0;
 function focusHistory(){
   cancelAnimationFrame(historyFrame);
-  if(!desk.value||route.path!=='/help'||route.hash!=='#release-history')return;
+  if(route.path!=='/help'||route.hash!=='#release-history')return;
   historyFrame=requestAnimationFrame(()=>{
     const target=document.getElementById('release-history');
-    target?.scrollIntoView({block:'start'});
-    target?.focus({preventScroll:true});
+    if(!target||route.path!=='/help'||route.hash!=='#release-history')return;
+    const header=document.querySelector<HTMLElement>('.site-header');
+    if(header&&['sticky','fixed'].includes(getComputedStyle(header).position)){
+      target.style.setProperty('--release-history-top',`${header.offsetHeight+12}px`);
+    }
+    target.scrollIntoView({block:'start',behavior:'instant'});
+    target.focus({preventScroll:true});
   });
 }
 watch([()=>route.hash,desk],focusHistory,{flush:'post'});

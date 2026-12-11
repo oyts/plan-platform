@@ -120,6 +120,12 @@ test('backup tab keeps selection and preflight when switching and requires expli
  await restore.click();await expect(page.getByRole('status').filter({hasText:'恢复批次 synthetic-batch 已完成'})).toBeVisible();
  expect(state.restores[0]).toMatchObject({backup:file,checksum,confirmed:true});
  await expect(page.getByRole('heading',{name:'恢复批次',exact:true})).toBeVisible();
+ await expect(page.getByText('共 1 批',{exact:true})).toBeVisible();
+ await expect(button(page,'前一页批次')).toHaveCount(0);
+ await expect(button(page,'后一页批次')).toHaveCount(0);
+ await button(page,'读取周复盘副本').click();await expect(page.getByText('共 0 份',{exact:true})).toBeVisible();
+ await button(page,'读取日复盘副本').click();await expect(page.getByText('共 0 份日复盘',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/[前后]一页(副本|日复盘)/})).toHaveCount(0);
  await page.setViewportSize({width:420,height:730});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:info.outputPath('backup-narrow.png')});

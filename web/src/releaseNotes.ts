@@ -2,13 +2,18 @@ import type { DesktopInfo, DesktopUpdate } from './desktop';
 export interface ReleaseNote {
     version: string;
     date: string;
-    androidCode: number;
+    androidCode: number | null;
     channel?: '本地体验' | '正式发布';
     highlights: string[];
     cautions: string[];
 }
 // Authored, bundled plain text. Server versions and remote HTML never populate history.
 export const releaseHistory: ReleaseNote[] = [
+    { version: '0.1.32', date: '2026-12-11', androidCode: null, channel: '正式发布', highlights: [
+        '跨工作区复盘的事项明细保留结果总数，只有多页才显示翻页。其他常用列表也收起了用不到的分页按钮。',
+        '拉开复盘分页、AI 草稿箱和同步页的操作间距，窄窗口中也更容易辨认。',
+        '整理本机草稿恢复提示；从本版更新亮点可以直接定位到版本历史。'
+    ], cautions: ['本次更新 Windows 和网页，Android 继续使用 0.1.31。Windows 更新可选，自动下载默认关闭。'] },
     { version: '0.1.31', date: '2026-12-10', androidCode: 36, channel: '正式发布', highlights: [
         '简约主题整理了 Windows 工作区，桌面网页与手机网页可使用新版导航、日程和常用工具布局。',
         '随手待办可以不填日期，未完成事项可集中查看；完成后保留记录，也可重新打开。',
@@ -52,7 +57,7 @@ export function installedRelease(version: string, info?: DesktopInfo | null): Re
 export function visibleHistory(version: string, info?: DesktopInfo | null): ReleaseNote[] {
     if (!/^\d+\.\d+\.\d+$/.test(version))
         return [];
-    return releaseHistory.filter(r => compareVersions(r.version, version) <= 0 && (r.version !== version || !info?.versionCode || r.androidCode === info.versionCode));
+    return releaseHistory.filter(r => compareVersions(r.version, version) <= 0 && (info?.versionCode === undefined || (r.androidCode !== null && (r.version !== version || r.androidCode === info.versionCode))));
 }
 export function targetHighlights(update: DesktopUpdate): string[] {
     const release = targetRelease(update);

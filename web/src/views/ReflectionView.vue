@@ -277,8 +277,8 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 </router-link>
 <div v-if="items" class="button-row">
 <span>共 {{items.totalElements}} 项</span>
-<button class="btn" :disabled="page===0" @click="page--;loadItems()">上一页事项</button>
-<button class="btn" :disabled="page>=items.totalPages-1" @click="page++;loadItems()">下一页事项</button>
+<template v-if="items.totalPages>1"><button class="btn" :disabled="page===0" @click="page--;loadItems()">上一页事项</button>
+<button class="btn" :disabled="page>=items.totalPages-1" @click="page++;loadItems()">下一页事项</button></template>
 </div>
  </component>
  </Teleport>
@@ -347,7 +347,7 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
    <p v-if="weekHistoryLoading" role="status">正在读取历史…</p>
    <div v-if="weekHistoryError"><p class="error-text" role="alert">{{weekHistoryError}}</p><button type="button" class="btn" @click="retryWeeks">重新读取历史</button></div>
    <template v-if="weekMonth?.rows.length">
-     <div class="pc-week-history-head"><h3>{{weekMonthLabel}}</h3><div class="button-row" role="group" aria-label="按月翻阅周复盘">
+     <div class="pc-week-history-head"><h3>{{weekMonthLabel}}</h3><div v-if="weekMonth.older||weekMonth.first>0" class="button-row" role="group" aria-label="按月翻阅周复盘">
        <button type="button" class="btn" :disabled="weekHistoryLoading||!weekMonth.older" @click="moveWeekMonth(1)">上一月</button>
        <button type="button" class="btn" :disabled="weekHistoryLoading||weekMonth.first===0" @click="moveWeekMonth(-1)">下一月</button>
      </div></div>
@@ -391,8 +391,8 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 </div>
 <div class="button-row">
 <button class="btn" :disabled="requiresConnection()||busy" @click="loadTargets">读取本人对象</button>
-<button v-if="targets" class="btn" :disabled="targetPage===0" @click="targetPage--;loadTargets()">上一页对象</button>
-<button v-if="targets" class="btn" :disabled="targetPage>=targets.totalPages-1" @click="targetPage++;loadTargets()">下一页对象</button>
+<button v-if="targets&&targets.totalPages>1" class="btn" :disabled="targetPage===0" @click="targetPage--;loadTargets()">上一页对象</button>
+<button v-if="targets&&targets.totalPages>1" class="btn" :disabled="targetPage>=targets.totalPages-1" @click="targetPage++;loadTargets()">下一页对象</button>
 </div>
 <label class="check">
 <input v-model="includeTarget" type="checkbox" :disabled="!target||busy"/>在本次分析中附带这份规划的必要结构与说明</label>
@@ -523,6 +523,8 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 .pc-reflection .reflection-metrics strong{font-size:1.25rem;font-weight:700;white-space:nowrap}
 .pc-reflection .reflection-metrics strong small{font-size:.72rem;font-weight:400}
 .pc-reflection .pc-reflection-items,.pc-reflection .pc-reflection-explain{margin-bottom:9px;padding:9px 15px;border:1px solid var(--line);border-radius:8px;background:var(--paper)}
+.pc-reflection .pc-reflection-items[open]{padding-bottom:16px}
+.pc-reflection .pc-reflection-items>.button-row,.pc-reflection .pc-ai-prepare>details>.button-row{margin-top:12px}
 .pc-reflection-details summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 .pc-reflection-details .reflection-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto) 16px;align-items:center;gap:6px 12px;text-decoration:none;color:var(--ink);padding:9px 8px;border-radius:6px;overflow-wrap:anywhere}
 .pc-reflection-details .reflection-item:hover,.pc-reflection-details .reflection-item:focus-visible{background:var(--blue-soft);color:var(--blue)}

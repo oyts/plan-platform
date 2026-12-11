@@ -128,8 +128,8 @@ onUnmounted(()=>{mounted=false;});
             <div class="pc-ledger-title"><h2 id="pc-stats-ledger">逐日明细</h2><span v-if="ledger">{{ledger.totalElements}} 天</span></div>
             <div class="pc-ledger-pager" role="group" aria-label="逐日分页">
               <ScheduleSelect :model-value="String(size)" label="每页天数" :options="sizes" @update:model-value="size=Number($event)"/>
-              <div class="button-row">
-                <span v-if="ledger&&ledger.totalPages>0" aria-live="polite">第 {{ledger.page+1}} / {{ledger.totalPages}} 页</span>
+              <div v-if="ledger&&ledger.totalPages>1" class="button-row">
+                <span aria-live="polite">第 {{ledger.page+1}} / {{ledger.totalPages}} 页</span>
                 <button class="btn" type="button" :disabled="!ledger||ledger.page===0" @click="setPage(page-1)">上一页</button>
                 <button class="btn" type="button" :disabled="!ledger||ledger.page+1>=ledger.totalPages" @click="setPage(page+1)">下一页</button>
               </div>
@@ -180,7 +180,7 @@ onUnmounted(()=>{mounted=false;});
       <section class="stats-panel daily-panel">
         <header class="section-title"><div><p class="eyebrow">DAILY LEDGER / PAGINATED</p><h2>逐日计划与实际</h2></div><span>{{ ledger?.totalElements ?? 0 }} 天</span></header>
         <div class="table-scroll"><table><thead><tr><th>日期</th><th>任务</th><th>完成</th><th>计划</th><th>实际</th><th>状态</th></tr></thead><tbody><tr v-for="row in ledger?.content" :key="row.date"><td>{{ row.date }}</td><td>{{ row.taskCount }}</td><td>{{ row.completedCount }}</td><td>{{ row.plannedMinutes }} 分</td><td>{{ duration(row.actualSeconds) }}</td><td>{{ row.partialCount }} 部分 / {{ row.skippedCount }} 跳过 / {{ row.deferredCount }} 延期</td></tr></tbody></table></div>
-        <footer class="pagination-bar"><span>第 {{ (ledger?.page ?? 0) + 1 }} / {{ Math.max(ledger?.totalPages ?? 0, 1) }} 页</span><div class="button-row"><button class="btn" :disabled="!ledger || ledger.page === 0" @click="setPage((ledger?.page ?? 0) - 1)">上一页</button><button class="btn" :disabled="!ledger || ledger.page >= ledger.totalPages - 1" @click="setPage((ledger?.page ?? 0) + 1)">下一页</button></div></footer>
+        <footer v-if="ledger&&ledger.totalPages>1" class="pagination-bar"><span>第 {{ ledger.page + 1 }} / {{ ledger.totalPages }} 页</span><div class="button-row"><button class="btn" :disabled="!ledger || ledger.page === 0" @click="setPage((ledger?.page ?? 0) - 1)">上一页</button><button class="btn" :disabled="!ledger || ledger.page >= ledger.totalPages - 1" @click="setPage((ledger?.page ?? 0) + 1)">下一页</button></div></footer>
       </section>
     </template>
   </div>

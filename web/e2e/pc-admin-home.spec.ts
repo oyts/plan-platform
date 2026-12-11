@@ -279,6 +279,11 @@ test('admin ai: stars keep the three sections and native date fields',async({pag
  await expect(page.locator('.usage-filter input[type=date]')).toHaveCount(2);
  await expect(page.getByRole('button',{name:'查询请求'})).toHaveCount(0);
  await expect.poll(()=>f.live.quotaQueries.at(-1)?.size).toBe(10);
+ for(const name of ['运行配置审计分页','成员额度分页','AI 请求分页']){
+   const footer=page.getByRole('navigation',{name,exact:true});
+   await expect(footer).toContainText(/共 \d+ (项|位成员)/);
+   await expect(footer.getByRole('button',{name:/[上下]一页/})).toHaveCount(0);
+ }
 });
 
 test('usage history: real 53 requests, paged daily tables and recent filters over all dates',async({page},info)=>{
@@ -606,6 +611,11 @@ test('members: star theme keeps embedded governance and operations keeps its own
  await setup(page,'secondAdmin','stars');await locate(page,'/admin/members');
  await expect(page.getByRole('heading',{name:'成员状态与审计'})).toBeVisible();
  await expect(page.getByRole('navigation',{name:'成员与邀请功能'})).toHaveCount(0);
+ await expect(page.locator('.operations-page .pagination-bar')).toContainText(/共 \d+ 人/);
+ await expect(page.getByRole('button',{name:/[上下]一页成员/})).toHaveCount(0);
+ await page.getByRole('button',{name:'成员审计',exact:true}).click();
+ await expect(page.locator('.operations-page .pagination-bar')).toContainText(/共 \d+ 条/);
+ await expect(page.getByRole('button',{name:/[上下]一页审计/})).toHaveCount(0);
  await locate(page,'/admin/operations');await expect(page.getByRole('navigation',{name:'治理功能'}).getByRole('button',{name:'保留预览'})).toBeVisible();
 });
 

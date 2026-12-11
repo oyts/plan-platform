@@ -163,7 +163,7 @@ test('records keeps independent errors and ignores late options and ledger resul
  await pick(ledger(page),'计划','合成阅读');
  await expect(ledger(page).getByText('正在读取标签和任务…')).toBeVisible();
  await expect(ledger(page).getByText('正在读取计时流水…')).toBeVisible();
- await expect(ledger(page).getByRole('button',{name:'下一页'})).toBeDisabled();
+ await expect(ledger(page).getByRole('button',{name:'下一页'})).toHaveCount(0);
  f.fail({options:true});await pick(ledger(page),'计划','合成写作');
  await expect(ledger(page).getByRole('alert')).toHaveText('计划选项暂不可读');
  await expect(ledger(page).getByRole('cell',{name:'写作记录 1',exact:true})).toBeVisible();

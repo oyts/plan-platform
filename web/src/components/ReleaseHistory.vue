@@ -28,7 +28,7 @@ function changeOlderPage(delta:number){
 }
 </script>
 <template>
-  <section id="release-history" class="release-history section" :class="{'compact-release-history':compact}" aria-label="版本说明与历史" :tabindex="compact?-1:undefined">
+  <section id="release-history" class="release-history section" :class="{'compact-release-history':compact}" aria-label="版本说明与历史" tabindex="-1">
     <h2>版本说明与历史</h2>
     <p v-if="compact">随包提供，按本机安装版本展示。展开任意版本可查看说明。</p>
     <p v-else>{{isNativeClient()?'按本机安装版本／构建展示，不把服务器版本当作已安装。':'按当前已加载的网页界面版本展示，不代表后台已更新或网页壳已刷新。'}} 说明来自随包文本；缺少旧版本说明不会阻止安全更新。</p>
@@ -50,9 +50,9 @@ function changeOlderPage(delta:number){
     </template>
   </section>
 </template>
-<style scoped>.release-history{padding:24px;scroll-margin-top:24px}.release-history>p{color:var(--muted);line-height:1.7}.release-history details{padding:18px 0;border-top:1px solid var(--line)}summary{font-weight:700;cursor:pointer}li{margin:10px 0;overflow-wrap:anywhere}@media(max-width:700px){.release-history{padding:18px}}</style>
+<style scoped>.release-history{padding:24px;scroll-margin-top:var(--release-history-top,84px)}.release-history>p{color:var(--muted);line-height:1.7}.release-history details{padding:18px 0;border-top:1px solid var(--line)}summary{font-weight:700;cursor:pointer}li{margin:10px 0;overflow-wrap:anywhere}@media(max-width:700px){.release-history{padding:18px}}</style>
 <style scoped>
-.compact-release-history{padding:16px;scroll-margin-top:84px}
+.compact-release-history{padding:16px}
 .compact-release-history details{padding:10px 0}
 .compact-release-history summary{overflow-wrap:anywhere}
 .compact-release-history :is(summary,button):focus-visible{outline:2px solid var(--blue);outline-offset:3px}

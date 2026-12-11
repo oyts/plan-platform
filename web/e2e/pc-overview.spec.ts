@@ -129,6 +129,8 @@ test('overdue uses five rows with the same 20-row server batches, including last
   await choose(page,'模式','周期计划');await expect(rows.first()).toHaveText('逾期事项 1');
   await expect(region.getByText('共 6 项 · 第 1 / 2 页')).toBeVisible();
   expect(reads().at(-1)?.get('page')).toBe('0');
+  f.setOverdue(5);await page.getByRole('button',{name:'刷新事项'}).click();
+  await expect(region.getByText('共 5 项',{exact:true})).toBeVisible();await expect(nextPage).toHaveCount(0);await expect(previous).toHaveCount(0);
 });
 
 test('actual reminder deep link opens the single form near the top and collapsing preserves its route-leave guard',async({page},info)=>{

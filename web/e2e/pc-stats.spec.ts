@@ -101,7 +101,7 @@ test('PC stats keeps current results after competing reads and supports independ
  f.summary(false);await summary.getByRole('button',{name:'重新读取统计'}).click();await expect(summary).toContainText('63%');
  f.daily(true);f.hold();await pick(page,'计划','合成写作');
  await expect(ledger.getByText('正在读取逐日明细…')).toBeVisible();
- await expect(ledger.getByRole('button',{name:'下一页'})).toBeDisabled();
+ await expect(ledger.getByRole('button',{name:'下一页'})).toHaveCount(0);
  await expect.poll(()=>f.reads.filter(r=>r.path.includes('plan-b')).length).toBe(2);
  await pick(page,'计划','合成阅读');await expect(ledger.getByRole('alert')).toHaveText('逐日读取失败');
  await expect(page.getByText('合成阅读标签')).toBeVisible();
@@ -130,6 +130,7 @@ test('PC stats renders an empty daily result without a fake current page',async(
  const ledger=page.getByRole('region',{name:'逐日明细'});
  await expect(ledger.getByText('所选日期没有逐日明细。')).toBeVisible();
  await expect(ledger.getByText(/第 .* 页/)).toHaveCount(0);
- await expect(ledger.getByRole('button',{name:'上一页'})).toBeDisabled();
- await expect(ledger.getByRole('button',{name:'下一页'})).toBeDisabled();
+ await expect(ledger.getByRole('button',{name:'上一页'})).toHaveCount(0);
+ await expect(ledger.getByRole('button',{name:'下一页'})).toHaveCount(0);
+ await expect(ledger.getByRole('combobox',{name:'每页天数'})).toBeVisible();
 });

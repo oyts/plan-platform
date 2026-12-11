@@ -1,5 +1,12 @@
 {
-  "version": "0.1.31",
+  "version": "0.1.32",
+  "release0132": {
+    "baseline": {"webApi":"0.1.31","windows":"0.1.31","android":"0.1.31/36","flyway":"V35"},
+    "candidate": {"webApi":"0.1.32","windows":"0.1.32","android":"unchanged 0.1.31/36","flyway":"V35"},
+    "sourceEvidence": "090de2e and prior accepted UI commits: 23 targeted list checks; focused notice, recovery, anchor and spacing evidence retained",
+    "affected": ["bundled release notes and Android filtering", "cross-workspace reflection and representative single/multi-page lists", "AI local recovery and help history", "existing Windows updater signature", "V35 compatibility and existing Android API contracts"],
+    "releaseGates": ["signed Windows and matching Web/API artifacts", "Windows original session and queue read-only device acceptance", "current backup and isolated restoration before cloud activation", "unchanged restricted Android manifest, version, and bytes", "verified optional Windows discovery and public download"]
+  },
   "release0131": {
     "baseline": {"webApi": "0.1.26", "windows": "0.1.30", "android": "0.1.30/35", "flyway": "V34"},
     "candidate": {"webApi": "0.1.31", "windows": "0.1.31", "android": "0.1.31/36", "flyway": "V35"},

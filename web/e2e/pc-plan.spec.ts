@@ -215,6 +215,7 @@ test('PC studio edits milestones and paginated templates in place, then creates 
  await edit.getByRole('button',{name:'添加验收项'}).click();await edit.getByRole('textbox',{name:'验收项 2'}).fill('模板新验收');await edit.getByRole('button',{name:'保存模板'}).click();
  await expect(edit).not.toBeVisible();await expect(library.getByText('第 2 / 4 页 · 23 项')).toBeVisible();expect(f.writes.at(-1)?.body).toMatchObject({category:'料理实验',acceptance:['原验收标准','模板新验收'],version:3});
  await library.getByLabel('搜索模板').fill('料理 · 模板 23');await expect(library.locator('article')).toHaveCount(1);
+ await expect(library.locator('.pagination-bar')).toHaveText('1 项');await expect(library.getByRole('button',{name:'下一页'})).toHaveCount(0);
  await library.getByRole('button',{name:'删除模板 料理 · 模板 23'}).click();const remove=page.getByRole('dialog',{name:'删除任务模板'});await expect(remove.getByRole('button',{name:'取消'})).toBeFocused();await page.keyboard.press('Escape');await expect(library.locator('article')).toHaveCount(1);
  const make=page.getByRole('region',{name:'创建任务实例'});await expect(make.getByRole('combobox',{name:'选择模板'})).toBeVisible();
  await choose(make.getByRole('combobox',{name:'选择模板'}),'料理 · 模板 01');await choose(make.getByRole('combobox',{name:'标签'}),'料理准备');await choose(make.getByRole('combobox',{name:'重复规则'}),'每天');
@@ -266,7 +267,8 @@ test('dense view paginates milestones and tasks and keeps draft checks and versi
  await navigate(page,'/plans/alpha');const pager=page.getByLabel('任务分页');
  await expect(page.locator('.task-row')).toHaveCount(6);await pager.getByRole('button',{name:'下一页'}).click();await expect(page.locator('.task-row')).toHaveCount(6);
  await pager.getByRole('button',{name:'下一页'}).click();await expect(page.locator('.task-row')).toHaveCount(1);await expect(page.getByRole('heading',{name:'批量合成任务 13'})).toBeVisible();
- await page.getByLabel('搜索任务').fill('练习备菜');await expect(page.locator('.task-row')).toHaveCount(1);await expect(pager).toContainText('1 / 1 页');
+ await page.getByLabel('搜索任务').fill('练习备菜');await expect(page.locator('.task-row')).toHaveCount(1);await expect(pager).toHaveText('1 项');
+ await expect(pager.getByRole('button',{name:'下一页'})).toHaveCount(0);
 });
 
 test('new PC plan groups the total label and aligns weekdays; only successful creation remembers color',async({page},info)=>{

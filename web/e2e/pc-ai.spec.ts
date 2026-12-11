@@ -9,13 +9,14 @@ const limits={items:100,stages:30,draftChars:128000,workspaceBytes:245760,contex
 const sample=(mode:AiMode='PLAN'):AiDraft=>({schemaVersion:1,mode,revision:0,title:'合成阶段草稿',startDate:mode==='PLAN'?begin:null,endDate:mode==='PLAN'?end:null,restDays:mode==='PLAN'?[7]:[],stages:mode==='ROUTE'?[{localId:'s1',title:'基础阶段'},{localId:'s2',title:'实践阶段'}]:[],items:Array.from({length:21},(_,i)=>({localId:`i${i}`,title:`合成事项 ${i+1}`,note:'合成事项说明，帮助检查长内容是否被折叠。',dueDate:mode==='ROUTE'?null:begin,plannedMinutes:30,stageId:mode==='ROUTE'?'s1':null,prerequisites:[]}))});
 const material=(draft:AiDraft)=>({format:'plan-cabin-ai-collaboration',schemaVersion:1,reference:'synthetic-reference',mode:draft.mode,instructions:'仅调整合成事项',protectedItemIds:[],draft,prompt:'合成协作'});
 type Request={path:string;method:string;query:string|null;body:string|null};
-async function fixture(page:Page,{enabled=true,existing=false,mode='PLAN',theme='simple',adjustment=false}:{enabled?:boolean;existing?:boolean;mode?:AiMode;theme?:string;adjustment?:boolean}={}){
+async function fixture(page:Page,{enabled=true,existing=false,mode='PLAN',theme='simple',adjustment=false,native=true}:{enabled?:boolean;existing?:boolean;mode?:AiMode;theme?:string;adjustment?:boolean;native?:boolean}={}){
  let value:AiSession|null=existing?{id:sid,mode,recommendedMode:mode,version:0,draft:sample(mode),applied:null,requirementsText:'已记录目标和时间，保留每周休息日。',expiresAt:'2027-01-02T00:00:00Z',turns:Array.from({length:18},(_,i)=>({id:`turn-${i}`,state:'SUCCEEDED',message:`历史要求 ${i+1}`,reply:'这是一段不会调用外部服务的合成回复，用来验收长历史。'.repeat(6),error:null,createdAt:'2026-11-22T00:00:00Z'}))}:null;
  const calls:{path:string;method:string;body:any}[]=[];
  if(value&&adjustment)value.adjustment={original:sample(mode),protectedItems:['i0'],path:'/plans/alpha'};
  let unblock:()=>void=()=>undefined,held:Promise<void>|null=null;
+ let conflictOnUpdate=false;
  const cloud=new Map(Array.from({length:12},(_,i)=>{const id=`cloud-${i+1}`;return [id,{id,name:`合成云端草稿 ${i+1}`,version:1,updatedAt:'2026-11-22T00:00:00Z',processing:false,adjustment:false,content:{schemaVersion:1,mode,message:'',importJson:'',draft:sample(mode),sourceSessionId:null,sourceVersion:null}}];}));
- await page.exposeBinding('pcAiApi',async(_,req:Request)=>{
+ const respond=async(req:Request)=>{
   const reply=(data:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(data)});
   const p=req.path,m=req.method,body=req.body?JSON.parse(req.body):{};
   if(p==='/api/auth/refresh')return reply({accessToken:'local-pc-ai-fixture',expiresInSeconds:3600,user:person});
@@ -41,25 +42,121 @@ async function fixture(page:Page,{enabled=true,existing=false,mode='PLAN',theme=
   if(p==='/api/ai/saved-drafts')return reply([...cloud.values()].map(({content,...info})=>info));
   if(p.startsWith('/api/ai/saved-drafts/')){
    const id=p.split('/').at(-1)!;
-   if(m==='PUT'){const content=JSON.parse(body.contentJson);const saved={id,name:body.name,version:body.version+1,updatedAt:'2026-11-22T00:00:00Z',processing:false,adjustment:false,content};cloud.set(id,saved);return reply(saved);}
+   if(m==='PUT'){if(conflictOnUpdate&&cloud.has(id))return reply({message:'合成云端草稿版本已变化'},409);const content=JSON.parse(body.contentJson);const saved={id,name:body.name,version:body.version+1,updatedAt:'2026-11-22T00:00:00Z',processing:false,adjustment:false,content};cloud.set(id,saved);return reply(saved);}
    return reply(cloud.get(id));
   }
   if(p==='/api/dashboard/today')return reply({date:begin,tasks:[],total:0,completed:0,actualSeconds:0,plannedMinutes:0});
   return reply([]);
+ };
+ if(native) await page.exposeBinding('pcAiApi',(_,req:Request)=>respond(req));
+ else await page.route('**/api/**',async route=>{
+   const request=route.request(),url=new URL(request.url());
+   await route.fulfill(await respond({path:url.pathname,query:url.search,method:request.method(),body:request.postData()}));
  });
- await page.addInitScript(({theme,owner,server})=>{
+ await page.addInitScript(({theme,owner,server,native})=>{
   localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(server)}:${owner}`,JSON.stringify({version:1,theme,showIp:false,chosen:true}));
+  if(!native)return;
   const w=window as typeof window&{isTauri:boolean;__TAURI_INTERNALS__:unknown;pcAiApi:(x:Request)=>Promise<unknown>};
   w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(cmd:string,args:{request:Request})=>cmd==='desktop_info'?{version:'0.1.30',serverUrl:server,updatesEnabled:false}:cmd==='desktop_request'?w.pcAiApi(args.request):cmd==='reminder_status'?{enabled:false}:null};
- },{theme,owner,server});
- await page.goto('/#/');
- await expect(page.getByRole('button',{name:'PC AI 模拟账号 · 退出'})).toBeVisible();
+ },{theme,owner,server:native?server:'web:/api',native});
+ await page.goto(native?'/#/':'/help');
+ if(native&&(page.viewportSize()?.width??1280)<=480)await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();
+ else await expect(page.getByRole('button',{name:'PC AI 模拟账号 · 退出'})).toBeVisible();
  await expect(page).not.toHaveURL(/#\/login/);
- return {calls,current:()=>value,hold:()=>{held=new Promise<void>(resolve=>{unblock=resolve;});},release:()=>{unblock();held=null;}};
+ return {calls,current:()=>value,conflictOnUpdate:()=>{conflictOnUpdate=true;},hold:()=>{held=new Promise<void>(resolve=>{unblock=resolve;});},release:()=>{unblock();held=null;}};
 }
 
 async function onPath(page:Page,path:string){await page.evaluate(to=>{location.hash=to;},path);await expect(page).toHaveURL(url=>url.hash==='#'+path);}
 async function ai(page:Page,existing=false){await onPath(page,existing?`/ai?session=${sid}`:'/ai');await expect(page.getByRole('heading',{name:'AI 规划助手',exact:true})).toBeVisible();}
+
+for(const width of [1280,410])test(`action spacing: desktop draft conflict actions at ${width}px`,async({page},info)=>{
+ await page.setViewportSize({width,height:850});const f=await fixture(page,{existing:true});await ai(page,true);
+ const shelf=page.getByRole('region',{name:'规划草稿箱'}),save=shelf.getByRole('button',{name:'保存到云端草稿箱'});
+ await save.click();await expect(shelf).toContainText('已保存云端');f.conflictOnUpdate();
+ await shelf.getByRole('button',{name:'打开草稿箱'}).click();await save.click();
+ const conflict=shelf.locator('.shelf-conflict'),details=conflict.locator('details'),summary=details.locator('summary');
+ const copy=conflict.getByRole('button',{name:'将本机内容另存新草稿'});await expect(copy).toBeVisible();
+ const measure=async()=>{const a=await details.boundingBox(),b=await copy.boundingBox();return b!.y-a!.y-a!.height;};
+ const closed=await measure();expect.soft(closed).toBeGreaterThanOrEqual(12);
+ await summary.focus();await summary.press('Enter');await expect(details).toHaveAttribute('open','');
+ const opened=await measure();expect.soft(opened).toBeGreaterThanOrEqual(12);
+ await info.attach('geometry',{body:JSON.stringify({width,closed,opened}),contentType:'application/json'});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await summary.press('Enter');await expect(details).not.toHaveAttribute('open');
+ await conflict.evaluate(el=>el.scrollIntoView({block:'center'}));
+ await conflict.screenshot({path:info.outputPath('draft-conflict-spacing.png')});
+ await copy.focus();await copy.press('Enter');await expect(conflict).toHaveCount(0);
+ expect(f.calls.filter(x=>x.path.startsWith('/api/ai/saved-drafts/')&&x.method==='PUT').map(x=>x.body.version)).toEqual([-1,0,-1]);
+ expect(f.calls.filter(x=>x.path.endsWith('/jobs'))).toHaveLength(0);
+});
+
+test('polish: local recovery actions stay separate and preserve the draft without sending',async({page})=>{
+ const {calls}=await fixture(page,{existing:true});await ai(page,true);
+ const shelf=page.getByRole('region',{name:'规划草稿箱'}),message=page.getByRole('textbox',{name:'你的目标或修改要求'});
+ await message.fill('仅存在本机的合成草稿');await shelf.getByRole('button',{name:'保存到本机',exact:true}).click();
+ await expect(shelf.getByRole('status').first()).toHaveText('已存本机');
+ await page.reload();
+ const restore=shelf.getByRole('button',{name:'恢复本机草稿'}),later=shelf.getByRole('button',{name:'暂不恢复'}),row=restore.locator('..');
+ await expect(restore).toBeVisible();await expect(row.locator('..')).not.toContainText('发现此工作区上次的本机内容');
+ await expect(restore).toHaveClass(/\bprimary\b/);await expect(later).not.toHaveClass(/\bprimary\b/);
+ const fits=async()=>{const a=await restore.boundingBox(),b=await later.boundingBox();expect(a&&b&&(b.x>=a.x+a.width+7||b.y>=a.y+a.height+7)).toBeTruthy();};
+ await fits();await page.setViewportSize({width:410,height:600});await expect(row).toHaveCSS('flex-wrap','wrap');await fits();
+ await restore.focus();await page.keyboard.press('Tab');await expect(later).toBeFocused();await page.keyboard.press('Enter');
+ await expect(restore).toBeHidden();await expect(message).not.toHaveValue('仅存在本机的合成草稿');
+ await page.reload();await restore.click();await expect(message).toHaveValue('仅存在本机的合成草稿');
+ expect(calls.filter(x=>x.path.startsWith('/api/ai/'))).toHaveLength(0);
+});
+
+test('polish: star web recovery keeps the description and gives both actions space',async({page})=>{
+ const {calls}=await fixture(page,{existing:true,native:false,theme:'stars'});
+ await page.goto(`/ai?session=${sid}`);
+ const shelf=page.getByRole('region',{name:'规划草稿箱'}),message=page.getByRole('textbox',{name:'你的目标或修改要求'});
+ await message.fill('星主题合成本机草稿');await shelf.getByRole('button',{name:'保存到本机',exact:true}).click();
+ await expect(shelf.getByRole('status').first()).toHaveText('已存本机');await page.reload();
+ await expect(shelf.getByText(/发现此工作区上次的本机内容/)).toBeVisible();
+ const restore=shelf.getByRole('button',{name:'恢复本机草稿'}),later=shelf.getByRole('button',{name:'暂不恢复'});
+ await expect(restore).not.toHaveClass(/\bprimary\b/);await expect(restore.locator('..')).toHaveCSS('flex-wrap','wrap');
+ for(const width of [1280,410]){
+   await page.setViewportSize({width,height:650});
+   const a=await restore.boundingBox(),b=await later.boundingBox();expect(a&&b&&(b.x>=a.x+a.width+7||b.y>=a.y+a.height+7)).toBeTruthy();
+ }
+ await restore.click();await expect(message).toHaveValue('星主题合成本机草稿');expect(calls.filter(x=>x.path.startsWith('/api/ai/'))).toHaveLength(0);
+});
+
+async function expectReleaseHistoryInView(page:Page){
+ const region=page.getByRole('region',{name:'版本说明与历史',exact:true});
+ await expect(region).toBeFocused();
+ await expect.poll(()=>region.getByRole('heading').evaluate(title=>{
+   const rect=title.getBoundingClientRect(),header=document.querySelector('.site-header')?.getBoundingClientRect();
+   return rect.top>=Math.max(0,header?.bottom??0)&&rect.bottom<=window.innerHeight;
+ })).toBe(true);
+}
+
+test('polish: button links keep text centered and focus visible without changing ordinary links',async({page})=>{
+ await page.route('**/api/**',r=>{
+   const path=new URL(r.request().url()).pathname;
+   return r.fulfill({json:path==='/api/auth/refresh'?{accessToken:'local-pc-ai-fixture',expiresInSeconds:3600,user:person}:path==='/api/auth/me'?person:path==='/api/auth/config'?{apiVersion:1}:[]});
+ });
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',showIp:false,chosen:true})),owner);
+ await page.goto('/help');
+ const history=page.getByRole('link',{name:'回看版本说明'});
+ await expect(history).toBeVisible();await expect(history).toHaveCSS('text-decoration-line','none');await expect(history).toHaveCSS('justify-content','center');
+ await page.keyboard.press('Tab');await history.focus();await expect(history).toHaveCSS('outline-style','solid');
+ await page.setViewportSize({width:410,height:600});await expect(history).toHaveCSS('text-decoration-line','none');
+ await history.press('Enter');await expect(page).toHaveURL(/\/help#release-history$/);
+ await expectReleaseHistoryInView(page);
+ const ordinary=page.locator('.help-capabilities a:not(.btn)').first();await expect(ordinary).toHaveCSS('text-decoration-line','underline');
+});
+
+for(const theme of ['simple','stars']){
+ test(`polish: native ${theme} update notice scrolls to visible version history`,async({page})=>{
+  await fixture(page,{theme});
+  const link=page.getByRole('link',{name:theme==='simple'?'查看版本说明':'回看版本说明',exact:true});
+  await expect(link).toBeVisible();await expect(link).toHaveCSS('text-decoration-line','none');
+  await link.click();await expect(page).toHaveURL(/#\/help#release-history$/);
+  await expectReleaseHistoryInView(page);
+ });
+}
 function tab(page:Page,name:string){return page.getByRole('tab',{name:new RegExp(`^${name}`)});}
 async function choose(select:Locator,label:string){await select.click();await select.page().getByRole('listbox').getByRole('option',{name:label,exact:true}).click();}
 const file=(name:string,value:unknown)=>({name,mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});

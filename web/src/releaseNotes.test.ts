@@ -6,7 +6,7 @@ describe('bundled plain release notes', () => {
             expect(r.highlights.length).toBeGreaterThanOrEqual(3);
             expect(r.highlights.length).toBeLessThanOrEqual(5);
             expect(r.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-            expect(r.androidCode).toBeGreaterThan(0);
+            if (r.androidCode !== null) expect(r.androidCode).toBeGreaterThan(0);
         }
     });
     it('matches installed Android code and never infers an unknown installation from the server', () => {
@@ -14,6 +14,13 @@ describe('bundled plain release notes', () => {
         expect(installedRelease('9.0.0')).toBeNull();
         expect(visibleHistory('unknown')).toEqual([]);
         expect(visibleHistory('0.1.23').map(r => r.version)).toEqual(['0.1.23', '0.1.22', '0.1.21']);
+    });
+    it('does not present a Windows and web release as an Android build', () => {
+        const android = {version:'0.1.31',versionCode:36,serverUrl:'',updatesEnabled:true};
+        expect(installedRelease('0.1.32')).toMatchObject({date:'2026-12-11',androidCode:null,channel:'正式发布'});
+        expect(installedRelease('0.1.32', {...android, version:'0.1.32'})).toBeNull();
+        expect(visibleHistory('0.1.32', android)[0]?.version).toBe('0.1.31');
+        expect(visibleHistory('0.1.32')[0]?.version).toBe('0.1.32');
     });
     it('orders the new history, labels local and formal releases and respects Android builds', () => {
         const current = {version:'0.1.31',versionCode:36,serverUrl:'',updatesEnabled:true};

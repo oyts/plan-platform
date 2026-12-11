@@ -94,7 +94,8 @@ test('daily review opens from More, aligns the editor and history, and isolates 
  await ledger.getByRole('button',{name:'下一页'}).click();
  await expect(ledger.getByText('第 2 / 3 页')).toBeVisible();
  await chooseDate(page,'历史开始日期',10);
- await expect(ledger.getByText('第 1 / 1 页')).toBeVisible();
+ await expect(ledger.locator('.pc-review-history-head > div:first-child')).toContainText('5 条');
+ await expect(ledger.getByRole('button',{name:'下一页'})).toHaveCount(0);
  expect(f.reads.filter(r=>r.size!==1).at(-1)).toMatchObject({from:day(10),page:0,size:5});
  await expect(finished(page)).toHaveValue('阅读记录 14');
  await pick(page,'每页','10 条');
@@ -102,7 +103,8 @@ test('daily review opens from More, aligns the editor and history, and isolates 
  await chooseDate(page,'历史开始日期',28);
  await expect(ledger.getByText('所选范围没有已保存的复盘。')).toBeVisible();
  await expect(ledger.getByText(/第 .* 页/)).toHaveCount(0);
- await expect(ledger.getByRole('button',{name:'下一页'})).toBeDisabled();
+ await expect(ledger.getByRole('button',{name:'下一页'})).toHaveCount(0);
+ await expect(ledger.getByRole('combobox',{name:'每页'})).toBeVisible();
  await page.setViewportSize({width:830,height:495});
  await expect.poll(async()=>Math.round((await ledger.boundingBox())!.x)).toBe(Math.round((await editor(page).boundingBox())!.x));
  await expect(ledger.getByText('导出',{exact:true})).toHaveAttribute('aria-disabled','false');

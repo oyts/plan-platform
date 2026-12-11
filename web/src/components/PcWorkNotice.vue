@@ -13,7 +13,7 @@ const paths={
 </script>
 
 <template>
-  <aside class="pc-work-notice" :class="[`pc-work-notice--${kind}`,{'pc-work-notice--paired':kind==='connection'||kind==='reminder'||kind==='learning','pc-work-notice--compact':compact}]" :role="kind==='release'?'status':undefined" :aria-label="labels[kind]">
+  <aside class="pc-work-notice" :class="[`pc-work-notice--${kind}`,{'pc-work-notice--paired':kind==='connection'||kind==='reminder'||kind==='learning'||kind==='release','pc-work-notice--compact':compact}]" :role="kind==='release'?'status':undefined" :aria-label="labels[kind]">
     <span class="pc-work-notice-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path :d="paths[kind]"/></svg></span>
     <div class="pc-work-notice-copy" :role="kind==='queue'||kind==='operations'?'status':undefined">
       <strong>{{title}}</strong>

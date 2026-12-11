@@ -212,7 +212,7 @@ onMounted(() => {
         </article>
         <p v-if="!tasks.length && !loading && !loadError" class="empty">点击“添加任务”，安排第一项任务。</p>
         <p v-else-if="!filteredTasks.length" class="empty">没有匹配的任务，试试其他关键词或状态。</p>
-        <div v-if="filteredTasks.length" class="pagination-bar" aria-label="任务分页"><span>{{ taskPage + 1 }} / {{ taskPages }} 页 · {{ filteredTasks.length }} 项</span><div class="button-row"><button type="button" class="btn" :disabled="taskPage === 0" @click="taskPage--">上一页</button><button type="button" class="btn" :disabled="taskPage + 1 >= taskPages" @click="taskPage++">下一页</button></div></div>
+        <div v-if="filteredTasks.length" class="pagination-bar" aria-label="任务分页"><span><template v-if="taskPages>1">{{ taskPage + 1 }} / {{ taskPages }} 页 · </template>{{ filteredTasks.length }} 项</span><div v-if="taskPages>1" class="button-row"><button type="button" class="btn" :disabled="taskPage === 0" @click="taskPage--">上一页</button><button type="button" class="btn" :disabled="taskPage + 1 >= taskPages" @click="taskPage++">下一页</button></div></div>
       </section>
     </div>
     <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" :open="taskEditorOpen" :title="editingTask ? '编辑任务' : '添加任务'" title-id="task-editor-title" :busy="savingTask" @close="closeTaskEditor">

@@ -1,10 +1,10 @@
 {
   "openapi" : "3.0.3",
   "info" : {
-    "version" : "0.1.26-source",
-    "title" : "计划舱当前源码路由与声明DTO契约",
     "x-contract-coverage" : "all-mvc-api-routes-declared-types-and-reviewed-service-delegations; unresolved dynamic fields explicitly marked",
-    "description" : "当前源码契约，实际发布状态见对应版本记录。路由、参数与声明DTO由Spring MVC及Java类型提取；已审查的包装响应从实际服务泛型提取。旧JSON按明确的宽容接收约定和标准字段指南描述，不新增严格验证器。default响应及基础设施错误不承诺穷尽结构或状态。业务限制、所有权、功能开关及事务语义见core-api.md。没有真实用户样本。"
+    "description" : "当前源码契约，实际发布状态见对应版本记录。路由、参数与声明DTO由Spring MVC及Java类型提取；已审查的包装响应从实际服务泛型提取。旧JSON按明确的宽容接收约定和标准字段指南描述，不新增严格验证器。default响应及基础设施错误不承诺穷尽结构或状态。业务限制、所有权、功能开关及事务语义见core-api.md。没有真实用户样本。",
+    "version" : "0.1.32-source",
+    "title" : "计划舱当前源码路由与声明DTO契约"
   },
   "servers" : [ {
     "url" : "/api"
@@ -1098,6 +1098,24 @@
             "type" : "integer",
             "x-spring-default" : "10"
           }
+        }, {
+          "name" : "member",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "nullable" : true,
+            "x-spring-default" : ""
+          }
+        }, {
+          "name" : "state",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "nullable" : true,
+            "x-spring-default" : ""
+          }
         } ],
         "x-response-source" : "reviewed-service-delegation",
         "responses" : {
@@ -1311,6 +1329,15 @@
             "type" : "integer",
             "x-spring-default" : "20"
           }
+        }, {
+          "name" : "action",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "enum" : [ "DISABLE", "RESTORE" ],
+            "nullable" : true
+          }
         } ],
         "responses" : {
           "200" : {
@@ -1444,6 +1471,14 @@
             "type" : "string",
             "nullable" : true,
             "x-spring-default" : ""
+          }
+        }, {
+          "name" : "enabled",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "nullable" : true
           }
         } ],
         "responses" : {
@@ -3357,7 +3392,8 @@
                               },
                               "due_date" : {
                                 "type" : "string",
-                                "format" : "date"
+                                "format" : "date",
+                                "nullable" : true
                               },
                               "done" : {
                                 "type" : "boolean"
@@ -5488,6 +5524,14 @@
             "format" : "date",
             "nullable" : true
           }
+        }, {
+          "name" : "includePlaced",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "x-spring-default" : "false"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -5815,7 +5859,7 @@
         "parameters" : [ {
           "name" : "from",
           "in" : "query",
-          "required" : true,
+          "required" : false,
           "schema" : {
             "type" : "string",
             "format" : "date",
@@ -5824,10 +5868,18 @@
         }, {
           "name" : "to",
           "in" : "query",
-          "required" : true,
+          "required" : false,
           "schema" : {
             "type" : "string",
             "format" : "date",
+            "nullable" : true
+          }
+        }, {
+          "name" : "scope",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
             "nullable" : true
           }
         }, {
@@ -7682,7 +7734,8 @@
                               },
                               "due_date" : {
                                 "type" : "string",
-                                "format" : "date"
+                                "format" : "date",
+                                "nullable" : true
                               },
                               "done" : {
                                 "type" : "boolean"
@@ -8513,7 +8566,8 @@
                               },
                               "due_date" : {
                                 "type" : "string",
-                                "format" : "date"
+                                "format" : "date",
+                                "nullable" : true
                               },
                               "done" : {
                                 "type" : "boolean"
@@ -9344,7 +9398,8 @@
                               },
                               "due_date" : {
                                 "type" : "string",
-                                "format" : "date"
+                                "format" : "date",
+                                "nullable" : true
                               },
                               "done" : {
                                 "type" : "boolean"
@@ -10243,7 +10298,8 @@
                               },
                               "due_date" : {
                                 "type" : "string",
-                                "format" : "date"
+                                "format" : "date",
+                                "nullable" : true
                               },
                               "done" : {
                                 "type" : "boolean"
@@ -11224,7 +11280,8 @@
                                   },
                                   "due_date" : {
                                     "type" : "string",
-                                    "format" : "date"
+                                    "format" : "date",
+                                    "nullable" : true
                                   },
                                   "done" : {
                                     "type" : "boolean"
@@ -12055,7 +12112,8 @@
                                   },
                                   "due_date" : {
                                     "type" : "string",
-                                    "format" : "date"
+                                    "format" : "date",
+                                    "nullable" : true
                                   },
                                   "done" : {
                                     "type" : "boolean"
@@ -12886,7 +12944,8 @@
                                   },
                                   "due_date" : {
                                     "type" : "string",
-                                    "format" : "date"
+                                    "format" : "date",
+                                    "nullable" : true
                                   },
                                   "done" : {
                                     "type" : "boolean"
@@ -13785,7 +13844,8 @@
                                   },
                                   "due_date" : {
                                     "type" : "string",
-                                    "format" : "date"
+                                    "format" : "date",
+                                    "nullable" : true
                                   },
                                   "done" : {
                                     "type" : "boolean"
@@ -15086,6 +15146,30 @@
             "type" : "string",
             "nullable" : true
           }
+        }, {
+          "name" : "keepPlacement",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "x-spring-default" : "false"
+          }
+        }, {
+          "name" : "useAcceptanceResult",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "x-spring-default" : "false"
+          }
+        }, {
+          "name" : "taskVersion",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "nullable" : true
+          }
         } ],
         "responses" : {
           "200" : {
@@ -15871,9 +15955,9 @@
         "type" : "http"
       },
       "reminderKey" : {
-        "type" : "apiKey",
         "in" : "header",
-        "name" : "X-Reminder-Key"
+        "name" : "X-Reminder-Key",
+        "type" : "apiKey"
       }
     },
     "schemas" : {
@@ -23464,10 +23548,11 @@
           },
           "dueDate" : {
             "type" : "string",
-            "format" : "date"
+            "format" : "date",
+            "nullable" : true
           }
         },
-        "required" : [ "title", "dueDate" ]
+        "required" : [ "title" ]
       },
       "todo.TodoDtos.Response" : {
         "type" : "object",
@@ -23522,7 +23607,8 @@
           },
           "dueDate" : {
             "type" : "string",
-            "format" : "date"
+            "format" : "date",
+            "nullable" : true
           },
           "done" : {
             "type" : "boolean"
@@ -23535,7 +23621,7 @@
             "minimum" : 0
           }
         },
-        "required" : [ "title", "dueDate", "done", "deleted", "version" ]
+        "required" : [ "title", "done", "deleted", "version" ]
       },
       "legacy.CanonicalEnvelopes" : {
         "allOf" : [ {

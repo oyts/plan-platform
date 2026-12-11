@@ -3,7 +3,7 @@ const id='20000000-0000-4000-8000-000000000001',sessionId='30000000-0000-4000-80
 const notes=()=>({wins:'',blockers:'',nextFocus:'',energy:'UNSPECIFIED',burden:'UNSPECIFIED',reviewed:false,openToIncrease:false,version:null as number|null,updatedAt:null as string|null});
 async function setup(page:Page,week=false){
  const state={notes:notes(),offline:false,conflict:false,puts:0,jobs:0,analyses:0,business:0,guide:false,guideClaimed:false,includeTarget:false,trend:true,
- longItems:false,weeklyDates:[] as string[],weekBatches:[] as number[],failWeekBatch:false,failPreferencesRead:false,failPreferencesWrite:false,preferencesWrites:0,prefs:{completionGuide:true,dailyEnabled:false,dailyTime:'22:30',weeklyEnabled:false,weekDay:7,weeklyTime:'22:30',trendEnabled:true,version:null as number|null}};
+ longItems:false,longTargets:false,weeklyDates:[] as string[],weekBatches:[] as number[],failWeekBatch:false,failPreferencesRead:false,failPreferencesWrite:false,preferencesWrites:0,prefs:{completionGuide:true,dailyEnabled:false,dailyTime:'22:30',weeklyEnabled:false,weekDay:7,weeklyTime:'22:30',trendEnabled:true,version:null as number|null}};
  await page.route('**/api/**',async route=>{if(state.offline)return route.abort('failed');const request=route.request(),path=new URL(request.url()).pathname,params=new URL(request.url()).searchParams;
   if(path==='/api/auth/config')return route.fulfill({json:{apiVersion:1,serverVersion:'0.1.17',registrationEnabled:false,invitationEnabled:true}});
   if(path==='/api/auth/refresh')return route.fulfill({json:{accessToken:'synthetic-review-only',user:{id,displayName:'复盘合成用户',email:'reflection@example.test',role:'USER'}}});
@@ -27,13 +27,17 @@ async function setup(page:Page,week=false){
   }
   if(path==='/api/reminders/preferences')return route.fulfill({json:{zone:'Asia/Shanghai',advanceEnabled:false,advanceMinutes:15,startEnabled:false,todoEnabled:false,todoTime:'21:00',quietEnabled:false,quietFrom:'23:00',quietUntil:'07:00',hideDetails:true,primaryDeviceId:null,version:null}});
   if(path==='/api/reflection/items'){
-   const pg=Number(params.get('page')??0),total=state.longItems?23:1;
+   const pg=Number(params.get('page')??0),total=params.get('bucket')==='ACTUAL'?0:params.get('bucket')==='OPEN'?1:state.longItems?23:1;
    const content=Array.from({length:Math.min(20,total-pg*20)},(_,index)=>({kind:params.get('mode'),id:index===0&&pg===0?id:`${String(pg*20+index+1).padStart(8,'0')}-0000-4000-8000-000000000001`,parentId:id,title:index===0&&pg===0?'合成事项：按所选口径显示'+(state.longItems?'，这是一段用来验收窄窗中可以完整换行的较长任务名称。':''):`合成明细 ${pg*20+index+1}`,arrangedDate:'2026-10-20',status:'PENDING',completedAt:null}));
    return route.fulfill({json:{content,totalElements:total,totalPages:Math.ceil(total/20),page:pg,size:20}});
   }
   if(path==='/api/reflection/trend')return route.fulfill({json:{eligible:state.trend,reason:state.trend?'已有两周有效记录，可以先讨论阻塞与负担；完成率不等于还有精力。':'上次节奏讨论后的14天冷却中，可先回顾调整感受。',nextEligibleAt:state.trend?null:'2026-11-03T02:00:00Z',increaseAllowed:false,weeks:[],lastDecision:state.trend?null:'DECLINED'}});
   if(path.endsWith('/decision')){state.trend=false;return route.fulfill({json:{eligible:false,reason:'主动提示冷却14天，手动分析仍可用。',nextEligibleAt:'2026-11-03T02:00:00Z',increaseAllowed:false,weeks:[],lastDecision:'DECLINED'}});}
-  if(path==='/api/reflection/targets')return route.fulfill({json:{content:[{id,name:'合成选中周期计划'}],totalElements:1,totalPages:1,page:0,size:20}});
+  if(path==='/api/reflection/targets'){
+   const pg=Number(params.get('page')??0),size=Number(params.get('size')??20),total=params.get('mode')==='TODO'?0:state.longTargets&&params.get('mode')!=='ROUTE'?size+1:1;
+   const content=Array.from({length:Math.min(size,total-pg*size)},(_,i)=>({id:i?`${String(i).padStart(8,'0')}-0000-4000-8000-000000000002`:id,name:pg?'第二页合成计划':i?`合成规划 ${i+1}`:'合成选中周期计划'}));
+   return route.fulfill({json:{content,totalElements:total,totalPages:Math.ceil(total/size),page:pg,size}});
+  }
   if(path==='/api/reflection/analysis-preview'){const b=request.postDataJSON();state.includeTarget=!!b.relatedId;return route.fulfill({json:{kind:b.kind,start:b.start,fingerprint:'a'.repeat(64),contentJson:JSON.stringify({kind:b.kind,facts:{planActuallyCompleted:2},notesIncluded:b.includeNotes,...(b.relatedId?{selectedPlanning:{name:'合成选中周期计划'}}:{})})}});}
   if(path==='/api/reflection/analyses'){if(request.method()==='POST'){state.analyses++;return route.fulfill({json:session()});}return route.fulfill({json:state.analyses?[{id:sessionId,version:0,kind:week?'WEEK':'DAY',start:'2026-10-20',createdAt:'2026-10-20T02:00:00Z',expiresAt:'2026-11-19T02:00:00Z'}]:[]});}
   if(path===`/api/ai/sessions/${sessionId}/jobs`){state.jobs++;return route.fulfill({status:202,json:{id:'synthetic-job',state:'SUCCEEDED',error:null}});}
@@ -67,6 +71,43 @@ async function setupDesktop(page:Page,theme:'simple'|'stars'='simple'){
    }};
  },{theme,id});
 }
+for(const width of [1280,410])test(`action spacing: reflection details and AI object pagination at ${width}px`,async({page},info)=>{
+ await page.setViewportSize({width,height:850});const f=await setup(page);f.longItems=true;f.longTargets=true;
+ await setupDesktop(page);await page.goto('/#/reflection?date=2026-10-20');
+ await page.getByText('查看事项明细',{exact:true}).click();
+ const box=page.locator('.pc-reflection-items'),last=box.locator('.reflection-item').last();
+ const next=box.getByRole('button',{name:'下一页事项'}),prev=box.getByRole('button',{name:'上一页事项'});
+ await expect(box.locator('.reflection-item')).toHaveCount(20);
+ const gap=async(upper:ReturnType<Page['locator']>,lower:ReturnType<Page['locator']>)=>{
+  const a=await upper.boundingBox(),b=await lower.boundingBox();return b!.y-a!.y-a!.height;
+ };
+ const itemGap=await gap(last,box.locator('.button-row'));
+ const bottomGap=await box.evaluate(el=>el.getBoundingClientRect().bottom-el.lastElementChild!.getBoundingClientRect().bottom);
+ expect.soft(itemGap,'space after the last item').toBeGreaterThanOrEqual(12);
+ expect.soft(bottomGap,'space below item paging').toBeGreaterThanOrEqual(16);
+ await next.focus();await next.press('Enter');await expect(last).toContainText('合成明细 23');
+ await box.evaluate(el=>el.scrollIntoView({block:'center'}));
+ await box.screenshot({path:info.outputPath('reflection-item-pager.png')});
+ await prev.focus();await prev.press('Enter');await expect(last).toContainText('合成明细 20');
+ const picker=page.locator('.pc-ai-prepare details');await picker.locator('summary').click();
+ await picker.getByRole('button',{name:'读取本人对象'}).click();
+ const nextTarget=picker.getByRole('button',{name:'下一页对象'}),prevTarget=picker.getByRole('button',{name:'上一页对象'});
+ const targetBefore=await gap(picker.locator('.self-report'),picker.locator('.button-row'));
+ const targetAfter=await gap(picker.locator('.button-row'),picker.locator('.check'));
+ expect.soft(targetBefore,'space between chooser and its actions').toBeGreaterThanOrEqual(12);
+ expect.soft(targetAfter,'space between actions and inclusion option').toBeGreaterThanOrEqual(12);
+ await nextTarget.focus();await nextTarget.press('Enter');
+ const target=picker.getByRole('combobox',{name:'本人相关规划'});await target.click();
+ await expect(page.getByRole('option',{name:'第二页合成计划'})).toBeVisible();await target.press('Escape');
+ await prevTarget.focus();await prevTarget.press('Enter');await target.click();
+ await expect(page.getByRole('option',{name:'合成选中周期计划'})).toBeVisible();await target.press('Escape');
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ expect(f.jobs).toBe(0);expect(f.business).toBe(0);
+ await info.attach('geometry',{body:JSON.stringify({width,itemGap,bottomGap,targetBefore,targetAfter}),contentType:'application/json'});
+ await picker.evaluate(el=>el.scrollIntoView({block:'center'}));
+ await picker.screenshot({path:info.outputPath('reflection-ai-objects.png')});
+});
+
 test('PC consistency: reflection discussion grows after consent without sending a request',async({page})=>{
  const f=await setup(page);await setupDesktop(page);await page.goto('/#/reflection?date=2026-10-20');
  const preview=page.getByRole('button',{name:'预览将发送的内容'});await preview.focus();await preview.press('Enter');
@@ -74,6 +115,28 @@ test('PC consistency: reflection discussion grows after consent without sending 
  await page.getByRole('checkbox',{name:/同意发送给DeepSeek处理/}).check();await begin.click();
  const input=page.getByLabel('与AI讨论');await expect(input).toHaveCSS('resize','none');await input.fill('合成内容\n用于验证桌面讨论输入');
  await expect(input).toBeFocused();expect(f.jobs).toBe(0);expect(f.business).toBe(0);
+});
+
+test('single page: reflection preserves counts on empty and one-page filtered lists',async({page})=>{
+ const f=await setup(page);f.longItems=true;f.longTargets=true;f.weeklyDates=['2026-10-12'];
+ await page.setViewportSize({width:410,height:850});await setupDesktop(page);await page.goto('/#/reflection?kind=WEEK&date=2026-10-12');
+ await expect(page.getByText('2026-10-12 这一周')).toBeVisible();await expect(page.getByRole('group',{name:'按月翻阅周复盘'})).toHaveCount(0);
+ await page.getByText('查看事项明细',{exact:true}).click();const region=page.locator('.pc-reflection-items');
+ const prev=region.getByRole('button',{name:'上一页事项'}),next=region.getByRole('button',{name:'下一页事项'});
+ await expect(region.getByText('共 23 项')).toBeVisible();await expect(prev).toBeDisabled();await next.press('Enter');
+ await expect(region.getByText('合成明细 23')).toBeVisible();await expect(next).toBeDisabled();
+ const bucket=region.getByRole('combobox',{name:'列表口径'});
+ await bucket.click();await page.getByRole('option',{name:/本期安排且当前未完成/}).click();
+ await expect(region.getByText('共 1 项')).toBeVisible();await expect(prev).toHaveCount(0);await expect(next).toHaveCount(0);
+ await bucket.click();await page.getByRole('option',{name:'本期实际完成'}).click();
+ await expect(region.getByText('共 0 项')).toBeVisible();await expect(region.getByText('所选口径暂无事项。')).toBeVisible();await expect(next).toHaveCount(0);
+ const picker=page.locator('.pc-ai-prepare details');await picker.locator('summary').click();
+ const read=picker.getByRole('button',{name:'读取本人对象'}),targetNext=picker.getByRole('button',{name:'下一页对象'}),targetPrev=picker.getByRole('button',{name:'上一页对象'});
+ await read.click();await expect(targetNext).toBeEnabled();await expect(targetPrev).toBeDisabled();
+ const type=picker.getByRole('combobox',{name:'相关对象类型'});await type.click();await page.getByRole('option',{name:'目标路线'}).click();
+ await expect(targetNext).toHaveCount(0);await expect(targetPrev).toHaveCount(0);await expect(read).toBeEnabled();
+ await type.click();await page.getByRole('option',{name:'今日待办'}).click();await expect(targetNext).toHaveCount(0);await expect(read).toBeEnabled();
+ expect(f.jobs).toBe(0);
 });
 
 test('PC reflection switches day and week, protects editing and folds item details',async({page},info)=>{

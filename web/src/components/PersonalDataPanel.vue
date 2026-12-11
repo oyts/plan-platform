@@ -156,7 +156,7 @@ onUnmounted(()=>{active=false;stopQueue?.();});
 </article>
 <footer v-if="history" class="pagination-bar">
 <span>共 {{history.totalElements}} 批</span>
-<div class="button-row">
+<div v-if="history.totalPages>1" class="button-row">
 <button class="btn" :disabled="historyPage===0||!!busy" @click="moveHistory(-1)">前一页批次</button>
 <button class="btn" :disabled="historyPage>=history.totalPages-1||!!busy" @click="moveHistory(1)">后一页批次</button>
 </div>
@@ -183,13 +183,13 @@ onUnmounted(()=>{active=false;stopQueue?.();});
 </details>
 <footer v-if="copies" class="pagination-bar">
 <span>共 {{copies.totalElements}} 份</span>
-<div class="button-row">
+<div v-if="copies.totalPages>1" class="button-row">
 <button class="btn" :disabled="copyPage===0||!!busy" @click="moveCopies(-1)">前一页副本</button>
 <button class="btn" :disabled="copyPage>=copies.totalPages-1||!!busy" @click="moveCopies(1)">后一页副本</button>
 </div>
 </footer>
 </section>
-<section class="data-history"><header class="data-section-head"><h2>恢复的三模式日复盘副本</h2><button class="btn" :disabled="!!busy||requiresConnection()" @click="loadDayCopies">读取日复盘副本</button></header><p>保留原日期、文字和自述，不覆盖当前复盘，不触发系统提醒或AI。</p><p v-if="dayCopies&&!dayCopies.content.length">还没有恢复的日复盘副本。</p><details v-for="item in dayCopies?.content" :key="item.id"><summary>{{item.date}} · 只读副本</summary><p>精力：{{energyLabels[item.energy as Energy]}} · 负担：{{burdenLabels[item.burden as Burden]}} · {{item.reviewed?'已完成复盘':'尚未完成复盘'}}</p><dl><dt>收获</dt><dd>{{item.wins||'未填写'}}</dd><dt>阻塞</dt><dd>{{item.blockers||'未填写'}}</dd><dt>下一步</dt><dd>{{item.nextFocus||'未填写'}}</dd></dl></details><footer v-if="dayCopies" class="pagination-bar"><span>共 {{dayCopies.totalElements}} 份日复盘</span><div class="button-row"><button class="btn" :disabled="dayCopyPage===0||!!busy" @click="moveDayCopies(-1)">前一页日复盘</button><button class="btn" :disabled="dayCopyPage>=dayCopies.totalPages-1||!!busy" @click="moveDayCopies(1)">后一页日复盘</button></div></footer></section>
+<section class="data-history"><header class="data-section-head"><h2>恢复的三模式日复盘副本</h2><button class="btn" :disabled="!!busy||requiresConnection()" @click="loadDayCopies">读取日复盘副本</button></header><p>保留原日期、文字和自述，不覆盖当前复盘，不触发系统提醒或AI。</p><p v-if="dayCopies&&!dayCopies.content.length">还没有恢复的日复盘副本。</p><details v-for="item in dayCopies?.content" :key="item.id"><summary>{{item.date}} · 只读副本</summary><p>精力：{{energyLabels[item.energy as Energy]}} · 负担：{{burdenLabels[item.burden as Burden]}} · {{item.reviewed?'已完成复盘':'尚未完成复盘'}}</p><dl><dt>收获</dt><dd>{{item.wins||'未填写'}}</dd><dt>阻塞</dt><dd>{{item.blockers||'未填写'}}</dd><dt>下一步</dt><dd>{{item.nextFocus||'未填写'}}</dd></dl></details><footer v-if="dayCopies" class="pagination-bar"><span>共 {{dayCopies.totalElements}} 份日复盘</span><div v-if="dayCopies.totalPages>1" class="button-row"><button class="btn" :disabled="dayCopyPage===0||!!busy" @click="moveDayCopies(-1)">前一页日复盘</button><button class="btn" :disabled="dayCopyPage>=dayCopies.totalPages-1||!!busy" @click="moveDayCopies(1)">后一页日复盘</button></div></footer></section>
 </component>
   </div>
 </section>

@@ -189,7 +189,7 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.pc-sync-pager{justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:0 12px 10px}
+.pc-sync-pager{justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:12px 12px 10px}
 .pc-sync .pc-sync-head { justify-content:flex-start; align-items:center; gap:10px 24px; padding-bottom:0; }
 .pc-sync-totals { display:flex; flex-wrap:wrap; align-items:stretch; gap:8px; margin:0; font-variant-numeric:tabular-nums; }
 .pc-sync-totals > div { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:6px 12px; border:1px solid var(--line); border-radius:8px; background:var(--paper); }

@@ -193,14 +193,20 @@ test('a delayed local read and an IndexedDB failure cannot be mistaken for an em
   expect(fixture.requests).toEqual([]);
 });
 
-test('PC consistency: paging keeps queue head and totals independent of the displayed page',async({page})=>{
+for(const width of [1280,410])test(`action spacing: sync paging preserves queue head and totals at ${width}px`,async({page},info)=>{
+ await page.setViewportSize({width,height:850});
  const f=await initialize(page);await seed(page,['FAILED','PENDING','PENDING','PENDING','PENDING','PENDING','CONFLICT']);await f.openSync();
  const pager=page.getByRole('group',{name:'同步操作分页'});
  await expect(counters(page)).toHaveText(['6','1']);await expect(page.locator('.sync-row')).toHaveCount(6);
- await pager.getByRole('button',{name:'下一页'}).click();await expect(pager).toContainText('2 / 2');
+ const geometry=await pager.evaluate(el=>{const buttons=[...el.querySelectorAll('button')].map(b=>b.getBoundingClientRect());return {before:Math.min(...buttons.map(b=>b.top))-el.previousElementSibling!.getBoundingClientRect().bottom,after:el.nextElementSibling!.getBoundingClientRect().top-Math.max(...buttons.map(b=>b.bottom))};});
+ expect.soft(geometry.before).toBeGreaterThanOrEqual(10);expect.soft(geometry.after).toBeGreaterThanOrEqual(10);
+ await info.attach('geometry',{body:JSON.stringify({width,...geometry}),contentType:'application/json'});
+ const next=pager.getByRole('button',{name:'下一页'});await next.focus();await next.press('Enter');await expect(pager).toContainText('2 / 2');
  await expect(page.locator('.sync-row')).toHaveCount(1);
  await expect(page.locator('.sync-actions').getByRole('button')).toHaveText('比较并重新提交');
  await expect(page.getByRole('button',{name:'重试队首'})).toHaveCount(0);
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('sync-spacing.png'),fullPage:true});
  await sync(page).click();
  await expect.poll(()=>f.requests.map(req=>req.path)).toEqual(['/api/todos/item-failed']);
  await expect(counters(page)).toHaveText(['6','1']);
