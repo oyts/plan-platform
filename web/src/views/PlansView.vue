@@ -7,7 +7,8 @@ import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import { restDaySummary } from '@/restDays';
 import { useAuthStore } from '@/stores/auth';
 import { validPlanDate } from '@/pcPlanFields';
-import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
+import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanTagColor from '@/components/PlanTagColor.vue';
@@ -19,7 +20,8 @@ const draft=reactive({name:'',description:'',startDate:today,endDate:today,overa
 const auth = useAuthStore();
 const showCreate = ref(false);
 const loading = ref(true), loaded = ref(false), loadError = ref('');
-const desk = computed(hasSimpleWorkspaceLayout);
+const desk = computed(usesWorkspaceLayout);
+const starSurfaces = computed(usesStarboundFields);
 const palette=ref(defaultTagPalette()),overallColorValid=ref(true);
 watch([showCreate,desk],([open,simple])=>{
   if(!open||!simple)return;
@@ -53,7 +55,7 @@ async function create(){
 onMounted(load);
 </script>
 <template>
-  <div class="page plans-page" :class="{'pc-plan':desk}">
+  <div class="page plans-page" :class="{'pc-plan':desk,'pc-plan--star':starSurfaces}">
     <section class="page-head"><div><h1>周期计划</h1><p>把目标安排进日程，留出休息与调整的空间。</p></div><div class="page-actions"><router-link class="btn" to="/organize">复制与批量调整</router-link><button class="btn primary" type="button" @click="showCreate=true">新建计划</button></div></section>
     <p v-if="error" class="error-text">{{error}}</p>
       <section class="section">
@@ -66,7 +68,7 @@ onMounted(load);
         </article>
         <p v-if="loaded && !loading && !loadError && !plans.length" class="empty">创建第一个计划后，它会显示在这里。</p>
       </section>
-      <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" :open="showCreate" title="新建计划" title-id="create-plan-title" :busy="busy" @close="showCreate=false">
+      <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" :open="showCreate" title="新建计划" title-id="create-plan-title" :busy="busy" @close="showCreate=false">
       <form class="plan-create-form" @submit.prevent="create">
         <p v-if="error" class="error-text" role="alert">{{error}}</p>
         <router-link class="btn" to="/ai?mode=PLAN">使用 AI 构建周期计划</router-link>

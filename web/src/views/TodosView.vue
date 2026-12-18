@@ -10,15 +10,17 @@ import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanConfirm from '@/components/PlanConfirm.vue';
-import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
+import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
 import { validScheduleDate } from '@/scheduleWindow';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 
 const route=useRoute();
 function dateLink() { return typeof route.query.date==='string' && validScheduleDate(route.query.date) ? route.query.date : ''; }
 const date = ref(dateLink() || localDate()); const filter = ref('OPEN'); const query = ref('');
 const rows = ref<Todo[]>([]); const loading = ref(false); const busy = ref(false); const error = ref('');
 const quickTitle = ref(''); const page = ref(0); const pageSize = 10;
-const desk = computed(hasSimpleWorkspaceLayout);
+const desk = computed(usesWorkspaceLayout);
+const starField = computed(usesStarboundFields);
 const selectedRange = ref<string>();
 const range = computed({
   get:() => selectedRange.value ?? (dateLink() ? 'DAY' : (desk.value || typeof route.query.focus === 'string' ? 'INBOX' : 'DAY')),
@@ -154,7 +156,7 @@ async function confirmTrash() {
   } else trashConfirmError.value=error.value||'无法移入回收站，请刷新后再试。';
 }
 </script>
-<template><div class="page todos-page" :class="{'pc-todos':desk}">
+<template><div class="page todos-page" :class="{'pc-todos':desk,'pc-todos--star':desk&&starField}">
   <template v-if="desk">
     <header class="pc-todo-head">
       <div><h1>今日待办</h1><p>随手记一件事，日期和备注都可以以后再补。</p></div>
@@ -164,15 +166,15 @@ async function confirmTrash() {
       </nav>
     </header>
     <section class="pc-todo-workspace" aria-label="记录和筛选待办">
-      <form v-if="range !== 'TRASH'" class="pc-todo-quick" @submit.prevent="quickAdd">
-        <label>快速记录<input v-model="quickTitle" maxlength="180" placeholder="输入待办标题" :disabled="busy" required/></label>
+      <form v-if="range !== 'TRASH'" class="pc-todo-quick" :class="{ 'pc-todo-quick--star':starField }" @submit.prevent="quickAdd">
+        <label :class="{ 'starbound-field':starField }">快速记录<input v-model="quickTitle" maxlength="180" placeholder="输入待办标题" :disabled="busy" required/></label>
         <button class="btn primary" :disabled="busy || !quickTitle.trim()">记一件事</button>
         <button class="btn" type="button" :disabled="busy" @click="openEditor()">添加待办</button>
       </form>
       <div class="pc-todo-controls" :class="{'pc-todo-controls--no-date':range==='INBOX' || range==='TRASH'}">
         <ScheduleSelect v-model="range" label="日期范围" :options="rangeOptions" :disabled="busy"/>
         <ScheduleDatePicker v-if="range === 'DAY' || range === 'RECENT'" v-model="date" label="查看日期" :disabled="busy" required/>
-        <label>搜索<input v-model="query" type="search" placeholder="标题或备注"/></label>
+        <label :class="{ 'starbound-field':starField }">搜索<input v-model="query" type="search" placeholder="标题或备注"/></label>
       </div>
       <p v-if="range === 'RECENT'" class="pc-todo-scope">{{period.from}} 至 {{period.to}}</p>
     </section>
@@ -240,7 +242,7 @@ async function confirmTrash() {
     <div v-if="filtered.length" class="pagination-bar" aria-label="待办分页"><span><template v-if="pages>1">{{ page + 1 }} / {{ pages }} 页 · </template>{{ filtered.length }} 项</span><div v-if="pages>1" class="button-row"><button class="btn" :disabled="page === 0" @click="page--">上一页</button><button class="btn" :disabled="page + 1 >= pages" @click="page++">下一页</button></div></div>
   </section>
   </template>
-  <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><div v-if="desk" class="pc-todo-date-editor"><ScheduleDatePicker v-model="draft.dueDate" label="安排日期（选填）" :disabled="busy"/><button v-if="draft.dueDate" type="button" class="btn" :disabled="busy" @click="draft.dueDate=''">清除日期</button><p v-if="editing && !draft.dueDate && !editing.done" class="helper-text">待办无需日期；如要使用 AI 调整，请先安排日期。</p></div><label v-else>安排日期<input v-model="draft.dueDate" type="date" :required="!editing || editing.dueDate !== null"/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !!draft.dueDate && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
+  <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk,'pc-todo-editor--star':starField}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><div v-if="desk" class="pc-todo-date-editor"><ScheduleDatePicker v-model="draft.dueDate" label="安排日期（选填）" :disabled="busy"/><button v-if="draft.dueDate" type="button" class="btn" :disabled="busy" @click="draft.dueDate=''">清除日期</button><p v-if="editing && !draft.dueDate && !editing.done" class="helper-text">待办无需日期；如要使用 AI 调整，请先安排日期。</p></div><label v-else>安排日期<input v-model="draft.dueDate" type="date" :required="!editing || editing.dueDate !== null"/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !!draft.dueDate && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
   <PlanConfirm v-if="desk" :open="!!trashTarget" title="移入待办回收站？" :message="`「${trashTarget?.title??''}」可从待办回收站恢复。`" action="移入回收站" :busy="busy" :error="trashConfirmError" @close="trashTarget=null" @confirm="confirmTrash"/>
 </div></template>
 <style scoped>
@@ -262,6 +264,7 @@ async function confirmTrash() {
 .pc-todo-workspace label{display:grid;gap:4px;min-width:0;font-size:.83rem}
 .pc-todo-workspace input,.pc-todo-workspace :deep(.calendar-trigger),.pc-todo-workspace :deep(.select-trigger){min-width:0;width:100%;height:36px;min-height:36px;padding:5px 8px}
 .pc-todo-workspace .btn{min-height:36px;white-space:nowrap}
+.pc-todo-quick.pc-todo-quick--star>.btn{min-height:44px}
 .pc-todo-scope{font-size:.78rem;color:var(--muted);margin:7px 0 0;font-variant-numeric:tabular-nums}
 .pc-todo-lists{display:grid;gap:9px;margin-top:10px}
 .pc-todo-update{margin:0;color:var(--blue);font-size:.85rem}
@@ -290,6 +293,7 @@ async function confirmTrash() {
 .pc-todo-editor{display:grid;gap:10px}
 .pc-todo-date-editor{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 9px;align-items:end}
 .pc-todo-date-editor p{grid-column:1/-1;margin:0}
+.pc-todo-editor--star .pc-todo-date-editor>.btn{min-height:42px}
 .pc-todo-editor .sheet-actions{justify-content:flex-end}
 @media(max-width:680px){
   .pc-todo-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -306,4 +310,36 @@ async function confirmTrash() {
 @media(max-width:330px){
   .pc-todo-controls{grid-template-columns:minmax(0,1fr)}
 }
+.pc-todos--star{
+  --todo-star-band:#f5edf8;
+  --todo-star-border:#d6c6e4;
+  --todo-star-ink:#513280;
+  --todo-star-accent:#533487;
+}
+.pc-todos--star .pc-todo-head{
+  padding:12px 14px;border-color:var(--todo-star-border);border-inline-start:3px solid #bc465b;
+  border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--todo-star-band));
+}
+.pc-todos--star .pc-todo-head h1{color:var(--todo-star-ink)}
+.pc-todos--star :is(.pc-todo-workspace,.pc-todo-group,.pc-todo-state){border-color:var(--todo-star-border);border-radius:10px}
+.pc-todos--star .pc-todo-quick{
+  margin:-9px -12px 8px;padding:9px 12px;border-color:var(--todo-star-border);
+  border-start-start-radius:inherit;border-start-end-radius:inherit;background:var(--todo-star-band);
+}
+.pc-todos--star .pc-todo-group-head{
+  border-color:var(--todo-star-border);border-start-start-radius:inherit;border-start-end-radius:inherit;background:var(--todo-star-band);
+}
+.pc-todos--star .pc-todo-group-head h2{color:var(--todo-star-ink)}
+.pc-todos--star .pc-todo-status-switch{flex-wrap:wrap}
+.pc-todos--star .btn:not(.primary,.danger):not(:disabled){color:var(--todo-star-ink);border-color:var(--todo-star-border)}
+.pc-todos--star .btn:not(.primary,.danger):hover:not(:disabled){background:#eee3f7;border-color:var(--todo-star-ink)}
+.pc-todos--star .pc-todo-status-switch .btn[aria-pressed=true]{
+  border-color:var(--todo-star-accent);background:var(--todo-star-accent);color:#fff;
+}
+.pc-todos--star .pc-todo-status-switch .btn[aria-pressed=true]:hover{background:#43276f;border-color:#43276f}
+.pc-todos--star .pc-todo-quick .btn.primary:not(:disabled){background:var(--todo-star-accent);border-color:var(--todo-star-accent);color:#fff}
+.pc-todos--star .pc-todo-quick .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-todos--star .pc-todo-item+.pc-todo-item{border-color:var(--todo-star-border)}
+.pc-todos--star .pc-todo-item:focus-within{background:var(--todo-star-band)}
+.pc-todos--star :is(a.btn,button.btn,summary,.pc-todo-item>input):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 </style>

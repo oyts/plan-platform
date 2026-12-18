@@ -1,6 +1,7 @@
 import {expect,test,type Page} from '@playwright/test';
 import {writeFile} from 'node:fs/promises';
 import type {Todo} from '../src/types';
+import {rect,sameCenter} from './starbound-control-geometry';
 
 const date='2026-12-01', from='2026-11-01';
 const record=(id:string,title:string,options:Partial<Todo>={}):Todo=>({id,title,note:'',dueDate:date,done:false,deleted:false,version:1,updatedAt:date+'T07:00:00Z',...options});
@@ -18,25 +19,27 @@ async function denyResponseCache(page:Page){
   };
  });
 }
-async function fixture(page:Page, data:Todo[], theme='simple', showRelease=false) {
+async function fixture(page:Page, data:Todo[], theme='simple', showRelease=false, reminderEnabled=false, notices:{guide?:boolean;admin?:boolean}={}) {
+ const sessionUser=notices.admin?{...user,role:'ADMIN'}:user;
  await page.clock.setFixedTime(new Date('2026-12-01T12:00:00+08:00'));
- const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null,reconnectHold:null as Promise<void>|null,reconnectFailure:false,reminderEnabled:false,reminderIncludes:[] as string[]};
+ const state={data,reads:[] as Record<string,string>[],writes:[] as {method:string,path:string,body:Partial<Todo>}[],readFail:false,conflict:false,hold:null as Promise<void>|null,reconnectHold:null as Promise<void>|null,reconnectFailure:false,reminderEnabled,reminderIncludes:[] as string[]};
  const reply=(body:unknown,status=200)=>({status,headers:{'content-type':'application/json'},body:JSON.stringify(body)});
  await page.exposeBinding('todoBridge',async(_,cmd:string, args:{request?:{path:string;method:string;query?:string;body?:string}})=>{
-  if(cmd==='desktop_info')return {serverUrl:url,version:showRelease?'0.1.31':'0.1.30',updatesEnabled:false};
+  if(cmd==='desktop_info')return {serverUrl:url,version:'0.1.30',updatesEnabled:false};
   if(cmd==='reminder_status')return {enabled:false};
   if(cmd!=='desktop_request')return null;
   const {path,method,query,body}=args.request!;
-  if(path==='/api/auth/config'){if(state.reconnectHold)await state.reconnectHold;return reply({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false});}
-  if(path==='/api/auth/refresh'){if(state.reconnectFailure)throw Error('Synthetic reconnect failure');return reply({accessToken:'synthetic-todo-session',user});}
-  if(path==='/api/auth/me')return reply(user);
+  if(path==='/api/auth/config'){if(state.reconnectHold)await state.reconnectHold;return reply({apiVersion:1,serverVersion:'0.1.26',invitationEnabled:true,registrationEnabled:false,operationsAvailable:!!notices.admin});}
+  if(path==='/api/auth/refresh'){if(state.reconnectFailure)throw Error('Synthetic reconnect failure');return reply({accessToken:'synthetic-todo-session',user:sessionUser});}
+  if(path==='/api/auth/me')return reply(sessionUser);
   if(path==='/api/daily/reminders')return reply({enabled:state.reminderEnabled,includePlans:false,includeTodos:true,showOverdue:false,lookAheadDays:2,version:1});
   if(path==='/api/daily/summary'){
    const q=new URLSearchParams(query);state.reminderIncludes.push(q.get('days')??'');
    return reply({date,through:'2026-12-03',plan:{today:20,upcoming:10,overdue:4},todo:{today:1,upcoming:2,overdue:8},activeRoutes:0});
   }
   if(path==='/api/daily/items')return reply({content:[],totalElements:0,totalPages:0,page:0,size:20});
-  if(path==='/api/reflection/guides/claim')return reply(null);
+  if(path==='/api/reflection/guides/claim')return reply(notices.guide?[{message:'合成日复盘引导',path:'/reflection?kind=DAY&date='+date}]:null);
+  if(path==='/api/admin/operations/alerts')return reply(notices.admin?[{active:true},{active:false}]:[]);
   if(!/^\/api\/todos(?:\/|$)/.test(path))return reply([]);
   if(method==='GET'){
    const q=Object.fromEntries(new URLSearchParams(query));state.reads.push(q);
@@ -54,12 +57,12 @@ async function fixture(page:Page, data:Todo[], theme='simple', showRelease=false
   state.data=state.data.map(row=>row.id===next.id?next:row);
   return reply(next);
  });
- await page.addInitScript(({id,url,theme})=>{
+ await page.addInitScript(({id,url,theme,showRelease})=>{
   localStorage.setItem(`plan-platform:ui:v1:${encodeURIComponent(url)}:${encodeURIComponent(id)}`,JSON.stringify({version:1,chosen:true,theme,showIp:false}));
-  localStorage.setItem('plan-platform:release-highlights-seen',JSON.stringify([JSON.stringify(['native','0.1.30',''])]));
+  if(!showRelease)localStorage.setItem('plan-platform:release-highlights-seen',JSON.stringify([JSON.stringify(['native','0.1.30',''])]));
   const win=window as unknown as {todoBridge:(cmd:string,args:unknown)=>unknown};
   Object.assign(win,{isTauri:true,__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>win.todoBridge(cmd,args)}});
- },{id:user.id,url,theme});
+ },{id:user.id,url,theme,showRelease});
  await page.goto('/#/help');
  await expect(page.locator('#main-content').getByRole('link',{name:'反馈与诊断',exact:true})).toBeVisible();
  return state;
@@ -68,6 +71,130 @@ async function selectRange(page:Page,label:string){
  await page.getByRole('combobox',{name:'日期范围'}).click();
  await page.getByRole('option',{name:label,exact:true}).click();
 }
+
+test('Starbound learning notices share the standard card on all six entry points',async({page},info)=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const state=await fixture(page,[],'stars',true,true);await inbox(page);
+ const teaching=page.getByRole('complementary',{name:'首次使用教学'});
+ const release=page.getByRole('status',{name:'本版更新亮点'});
+ const reminder=page.getByRole('complementary',{name:'站内事项提醒'});
+ const start=teaching.getByRole('link',{name:'开始教学'});
+ const later=teaching.getByRole('button',{name:'稍后再看'});
+ await expect(teaching).toContainText('第一次使用今日待办？');
+ const expectGuidance=async()=>{
+  await expect(teaching.locator('.pc-work-notice-copy p')).toHaveText('4 步练习，使用示例数据。');
+  await expect(teaching.locator('.learning-reopen')).toHaveText('随时从“使用教学”重新打开。');
+ };
+ await expect(start).toHaveClass(/\bprimary\b/);
+ await expect(later).toHaveClass(/notice-quiet/);
+ const measure=(node:Element)=>{
+  const css=getComputedStyle(node);
+  const square=node.querySelector('.pc-work-notice-icon')!.getBoundingClientRect();
+  return {paper:css.backgroundColor,rule:css.borderInlineStartColor,ruleWidth:css.borderInlineStartWidth,icon:[square.width,square.height],
+   actions:[...node.querySelectorAll('.pc-work-notice-actions .btn')].map(btn=>{const {left,width,height}=btn.getBoundingClientRect();return [left,width,height];})};
+ };
+ for(const width of [1282,410]){
+  await page.setViewportSize({width,height:860});
+  await expect(reminder).toBeVisible();await expect(release).toBeVisible();
+  await expectGuidance();
+  expect(await teaching.evaluate(measure)).toEqual(await release.evaluate(measure));
+  expect(await teaching.evaluate(measure)).toEqual(await reminder.evaluate(measure));
+  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  await page.screenshot({path:info.outputPath(`star-learning-stack-${width}.png`)});
+ }
+ await start.focus();
+ await page.keyboard.press('Tab');
+ await expect(later).toBeFocused();await expect(later).toHaveCSS('outline-style','solid');
+ await page.keyboard.press('Enter');
+ await expect(teaching).toHaveCount(0);
+ await page.goto('/#/help');await inbox(page);await expect(teaching).toHaveCount(0);
+ for(const [path,id] of [['/plans','plan'],['/routes','route'],['/ai','ai'],['/templates','template'],['/sync','sync']]){
+  await page.evaluate(target=>location.hash=target,path);
+  await expect(start).toHaveAttribute('href',`#/learn/${id}`);
+  await expect(start).toHaveClass(/\bprimary\b/);
+  await expect(teaching).not.toHaveClass(/pc-work-notice--compact/);
+  for(const width of [1282,410]){
+   await page.setViewportSize({width,height:860});
+   await expectGuidance();
+   expect(await teaching.evaluate(measure)).toEqual(await release.evaluate(measure));
+  }
+ }
+ await start.press('Enter');await expect(page).toHaveURL(/#\/learn\/sync$/);
+ expect(state.writes).toHaveLength(0);
+});
+
+test('Starbound learning notice audit aligns reflection and single-action operations cards',async({page,browser})=>{
+ await fixture(page,[],'stars',true,false,{guide:true});await inbox(page);
+ const guide=page.getByRole('complementary',{name:'日复盘引导'});
+ const release=page.getByRole('status',{name:'本版更新亮点'});
+ await expect(guide).toHaveClass(/pc-work-notice--paired/);
+ await expect(guide).toContainText('合成日复盘引导');
+ await expect(guide.getByRole('link',{name:'回顾今天'})).toHaveAttribute('href','#/reflection?kind=DAY&date='+date);
+ const background=await release.evaluate(el=>getComputedStyle(el).backgroundColor);
+ await expect(guide).toHaveCSS('background-color',background);
+ await guide.getByRole('button',{name:'暂时不用'}).press('Enter');
+ await expect(guide).toHaveCount(0);
+ const desktop=await browser.newPage({baseURL:new URL(page.url()).origin});
+ try{
+  await fixture(desktop,[],'stars',false,false,{admin:true});
+  await desktop.goto('/#/admin');
+  const ops=desktop.locator('.pc-work-notice--operations');
+  await expect(ops).toContainText('有 1 项运行状态需要关注');
+  await expect(ops).not.toHaveClass(/compact|paired/);
+  await expect(ops).toHaveCSS('border-inline-start-width','3px');
+  await expect(ops).toHaveCSS('background-color',background);
+  await expect(ops.getByRole('link')).toHaveCount(1);
+  await expect(ops.getByRole('link')).toHaveAttribute('href','#/admin/operations');
+ }finally{await desktop.close();}
+});
+
+test('Starbound todo surfaces keep independent groups and focus without changing state colors',async({page},info)=>{
+ const state=await fixture(page,Array.from({length:14},(_,i)=>record('theme-'+i,'待办样例 '+i,{done:i>=7})),'stars');
+ await inbox(page);
+ const root=page.locator('.pc-todos--star');
+ await expect(root.locator('.pc-todo-quick')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ const open=statusSwitch(page,'待完成'), done=statusSwitch(page,'已完成');
+ await expect(open).toHaveAttribute('aria-pressed','true');
+ await expect(open).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(root.locator('.pc-todo-item>input').first()).toHaveCSS('accent-color','rgb(143, 69, 111)');
+ await expect(root.locator('.pc-todo-actions .danger').first()).toHaveCSS('color','rgb(173, 40, 75)');
+ await group(page,'待完成').getByRole('button',{name:'下一页'}).click();
+ await open.focus();
+ await page.keyboard.press('Tab');
+ await expect(done).toBeFocused();
+ await expect(done).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Space');
+ await expect(done).toHaveAttribute('aria-pressed','true');
+ await expect(group(page,'已完成').getByText('1 / 2 页')).toBeVisible();
+ await expect(group(page,'已完成').locator('.pc-todo-item--done')).toHaveCount(6);
+ await open.press('Enter');
+ await expect(group(page,'待完成').getByText('2 / 2 页')).toBeVisible();
+ await root.getByLabel('快速记录').fill('新的随手记');
+ await root.getByRole('button',{name:'记一件事'}).click();
+ await expect.poll(()=>state.writes.at(-1)?.body).toMatchObject({title:'新的随手记',dueDate:null});
+ await page.screenshot({path:info.outputPath('star-todos-wide.png')});
+ await page.setViewportSize({width:410,height:780});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(410);
+ await done.press('Enter');
+ await page.screenshot({path:info.outputPath('star-todos-410.png')});
+});
+
+test('Starbound todo surfaces stay off simple Windows and ordinary star Web',async({page,browser})=>{
+ await fixture(page,[record('regular','简约待办')]);await inbox(page);
+ await expect(page.getByText('简约待办',{exact:true})).toBeVisible();
+ await expect(page.locator('.pc-todos--star')).toHaveCount(0);
+ const web=await browser.newPage();
+ try{
+  await web.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+  await web.route('**/api/**',req=>{
+   const data:Record<string,unknown>={'/api/auth/config':{apiVersion:1,serverVersion:'0.1.32'},'/api/auth/refresh':{accessToken:'synthetic-web-todo',user},'/api/auth/me':user,'/api/todos':[record('web','网页星主题待办')]};
+   return req.fulfill({json:data[new URL(req.request().url()).pathname]??[]});
+  });
+  await web.goto(new URL('/todos?date='+date,page.url()).href);
+  await expect(web.getByText('网页星主题待办',{exact:true})).toBeVisible();
+  await expect(web.locator('.pc-todos--star')).toHaveCount(0);
+ }finally{await web.close();}
+});
 
 test('PC inbox records without a date by default and the sheet can set or clear the date',async({page},info)=>{
  const f=await fixture(page,[record('read','阅读资料'),record('previous','很久以前的待办',{dueDate:'2026-09-01'}),record('later','未来的待办',{dueDate:'2027-01-01'}),record('untimed','另一个无日期',{dueDate:null})]);
@@ -118,6 +245,37 @@ test('PC inbox records without a date by default and the sheet can set or clear 
  await expect(sheet).toBeHidden();
  expect(f.writes).toHaveLength(3);
  await page.screenshot({path:info.outputPath('todos-wide.png')});
+});
+
+test('Starbound fields to-do quick entry and search keep their native behavior',async({page})=>{
+ const f=await fixture(page,[record('read','阅读资料')],'stars');await inbox(page);
+ const quick=page.getByRole('textbox',{name:'快速记录'}),search=page.getByRole('searchbox',{name:'搜索'});
+ await expect(quick).toHaveCSS('border-top-color','rgb(188, 170, 207)');await expect(search).toHaveCSS('border-top-color','rgb(188, 170, 207)');
+ await quick.fill('相册整理');await quick.press('Enter');
+ await expect(group(page,'待完成').getByRole('heading',{name:'相册整理'})).toBeVisible();
+ expect(f.writes[0].body).toEqual({title:'相册整理',note:'',dueDate:null});
+ await search.fill('相册');await expect(group(page,'待完成').getByRole('heading',{name:'阅读资料'})).toHaveCount(0);
+ await search.fill('');await expect(group(page,'待完成').getByRole('heading',{name:'阅读资料'})).toBeVisible();
+});
+
+test('Starbound alignment keeps the todo quick, date and search actions together',async({page})=>{
+ await fixture(page,[record('a','测试待办')],'stars');await inbox(page);
+ const quick=page.getByRole('textbox',{name:'快速记录'}),action=page.getByRole('button',{name:'记一件事'});
+ await sameCenter(quick,action);
+ await selectRange(page,'指定日期');
+ const search=await rect(page.getByRole('searchbox',{name:'搜索'}));
+ const datePicker=await rect(page.getByRole('button',{name:/查看日期/}));
+ const range=await rect(page.getByRole('combobox',{name:'日期范围'}));
+ expect.soft(Math.abs(search.y+search.height-datePicker.y-datePicker.height)).toBeLessThanOrEqual(1);
+ expect.soft(Math.abs(search.y+search.height-range.y-range.height)).toBeLessThanOrEqual(1);
+ await page.getByRole('button',{name:'添加待办',exact:true}).click();
+ const sheet=page.getByRole('dialog',{name:'添加待办'}),opener=sheet.getByRole('button',{name:/安排日期/});
+ await opener.click();await page.getByRole('dialog',{name:'选择安排日期（选填）'}).getByRole('button',{name:'今天',exact:true}).click();
+ const clear=sheet.getByRole('button',{name:'清除日期',exact:true});
+ await sameCenter(opener,clear);
+ await page.setViewportSize({width:410,height:700});
+ await sameCenter(opener,clear);
+ await clear.click();await expect(clear).toHaveCount(0);
 });
 
 test('PC trash confirmation cancels without a write and preserves versions and errors',async({page})=>{
@@ -316,9 +474,11 @@ test('polish: the PC update highlights align with the two standard notice cards'
  await expect(connection).toContainText('已连接服务器');
  state.reminderEnabled=true;await page.evaluate(()=>window.dispatchEvent(new Event('plan-platform:reminders-changed')));
  const reminder=page.getByRole('complementary',{name:'站内事项提醒'}),release=page.getByRole('status',{name:'本版更新亮点'});
- await expect(release).toContainText('本版更新亮点 0.1.31');
+ await expect(release).toContainText('本版更新亮点 0.1.30');
  await expect(release).toHaveClass(/pc-work-notice--paired/);await expect(release).not.toHaveClass(/pc-work-notice--compact/);
- await expect(page.getByRole('complementary',{name:'首次使用教学'})).toHaveClass(/pc-work-notice--compact/);
+ const compactTeaching=page.getByRole('complementary',{name:'首次使用教学'});
+ await expect(compactTeaching).toHaveClass(/pc-work-notice--compact/);
+ await expect(compactTeaching.locator('.pc-work-notice-copy p,.learning-reopen')).toHaveCount(0);
  const history=release.getByRole('link',{name:'查看版本说明'});
  await expect(history).toHaveClass(/\bprimary\b/);await expect(history).toHaveCSS('text-decoration-line','none');
  await expect(release.getByRole('button',{name:'知道了'})).toHaveClass(/notice-quiet/);

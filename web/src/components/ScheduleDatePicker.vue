@@ -2,9 +2,12 @@
 import { computed, nextTick, ref, useId } from 'vue';
 import { localDate, shiftDate } from '@/todos';
 import { scheduleWeek, validScheduleDate } from '@/scheduleWindow';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { uiPreferences } from '@/uiPreferences';
 
 const props=withDefaults(defineProps<{modelValue:string; min?:string; max?:string; label?:string; required?:boolean; disabled?:boolean; describedBy?:string; invalid?:boolean; today?:string}>(),{label:'补做日期'});
 const emit=defineEmits<{'update:modelValue':[date:string]}>();
+const starPicker=computed(()=>usesDesktopWorkspaceLayout()&&uiPreferences.theme==='stars');
 const id=useId(), calendar=ref<HTMLDialogElement>(), trigger=ref<HTMLButtonElement>();
 const today=()=>props.today||localDate();
 const active=ref(today()), isOpen=ref(false);
@@ -71,14 +74,14 @@ function gridKey(event:KeyboardEvent){
 </script>
 
 <template>
-  <div class="schedule-date-control">
+  <div class="schedule-date-control" :class="{ 'schedule-date-control--star':starPicker }">
     <span :id="`${id}-label`" class="calendar-label">{{ label }}</span>
     <button ref="trigger" type="button" class="calendar-trigger" :aria-labelledby="`${id}-label ${id}-value`" aria-haspopup="dialog"
       :aria-expanded="isOpen" :aria-controls="`${id}-calendar`" :aria-describedby="describedBy" :aria-invalid="invalid" :disabled="disabled" @click="open" @keydown.down.prevent="open">
       <span :id="`${id}-value`">{{ modelValue || '请选择日期' }}</span>
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16m-11 4h.01m4 0h.01m-4 3h.01"/></svg>
     </button>
-    <dialog :id="`${id}-calendar`" ref="calendar" class="schedule-calendar" :aria-labelledby="`${id}-heading`" @cancel.prevent="close" @click.self="close">
+    <dialog :id="`${id}-calendar`" ref="calendar" class="schedule-calendar" :class="{ 'schedule-calendar--star':starPicker }" :aria-labelledby="`${id}-heading`" @cancel.prevent="close" @click.self="close">
       <section>
         <header>
           <h2 :id="`${id}-heading`">选择{{ label }}</h2>
@@ -86,7 +89,7 @@ function gridKey(event:KeyboardEvent){
         </header>
         <div class="picker-month">
           <button type="button" class="btn arrow" aria-label="上个月" :disabled="month<=minMonth" @click="moveMonths(-1,false)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4"/></svg></button>
-          <strong :id="`${id}-month`" aria-live="polite">{{ title }}</strong>
+          <strong :id="`${id}-month`" aria-live="polite"><svg v-if="starPicker" class="star-date-mark" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M16 84C25 40 52 15 86 12 81 47 58 75 16 84Z"/><path d="M16 84 72 27M39 60l-1-17M51 48l-1-15M43 57l16 1M56 44l15 1"/></svg>{{ title }}</strong>
           <button type="button" class="btn arrow" aria-label="下个月" :disabled="month>=maxMonth" @click="moveMonths(1,false)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button>
         </div>
         <table role="grid" :aria-labelledby="`${id}-month`" @keydown="gridKey">
@@ -127,4 +130,31 @@ svg { width:16px; fill:none; stroke:#002fa7; stroke-width:1.7; stroke-linecap:ro
 .calendar-day.outside:not(.chosen) { color:var(--muted); }
 .calendar-day:disabled { opacity:.43; cursor:not-allowed; }
 .schedule-calendar footer { margin-top:12px; display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; }
+
+.schedule-date-control--star .calendar-trigger { border-color:#b7a8c9; border-radius:8px; }
+.schedule-date-control--star .calendar-trigger svg { stroke:#65409a; }
+.schedule-calendar--star { width:min(calc(100vw - 32px),360px); color:#251d38; border-color:#cbb9dc; border-radius:16px; box-shadow:0 18px 60px #21103555; }
+.schedule-calendar--star::backdrop { background:#1a123f70; }
+.schedule-calendar--star section { padding:0 16px 16px; }
+.schedule-calendar--star header { position:relative; isolation:isolate; overflow:hidden; margin:0 -16px 14px; padding:14px 16px; color:#fff; background:linear-gradient(120deg,#342149,#1d3260); }
+.schedule-calendar--star header::after { content:""; position:absolute; z-index:-1; inset:2px -14px auto auto; width:128px; height:54px; pointer-events:none; border-block:2px solid; border-top-color:#ea819b; border-bottom-color:#80a5f1; border-radius:50%; transform:rotate(-12deg); opacity:.6; }
+.schedule-calendar--star header h2 { display:block; margin:0; color:inherit; }
+.schedule-calendar--star header p { margin:4px 0 0; color:#f1eafb; overflow-wrap:anywhere; }
+.schedule-calendar--star .picker-month { gap:8px; }
+.schedule-calendar--star .picker-month strong { display:flex; align-items:center; gap:7px; text-align:center; }
+.schedule-calendar--star .star-date-mark { width:19px; height:19px; flex:none; stroke:#3d639f; stroke-width:5; }
+.schedule-calendar--star .picker-month .arrow { width:38px; height:38px; flex:none; color:#4f287c; border:1px solid #cdbbdb; border-radius:50%; background:#f4effb; }
+.schedule-calendar--star .picker-month .arrow svg { stroke:currentColor; }
+.schedule-calendar--star .picker-month .arrow:not(:disabled):hover,.schedule-calendar--star footer .btn:not(:disabled):hover { background:#eee5fa; }
+.schedule-calendar--star .calendar-day { position:relative; min-height:37px; color:#251d38; border-radius:8px; }
+.schedule-calendar--star .calendar-day:not(:disabled):hover { background:#f0e9fa; }
+.schedule-calendar--star .calendar-day.outside:not(.chosen) { color:#6d6277; text-decoration:underline dotted; text-underline-offset:3px; }
+.schedule-calendar--star .calendar-day[aria-current=date] { border-color:#af4651; box-shadow:inset 0 0 0 1px #af4651; color:#862e39; font-weight:700; }
+.schedule-calendar--star .calendar-day[aria-current=date]::after { content:""; position:absolute; bottom:3px; left:calc(50% - 2px); width:4px; height:4px; border-radius:50%; background:#af4651; }
+.schedule-calendar--star .calendar-day.chosen,.schedule-calendar--star .calendar-day.chosen:not(:disabled):hover { color:#fff; background:#63409a; }
+.schedule-calendar--star .calendar-day.chosen[aria-current=date]::after { background:#fff; }
+.schedule-calendar--star .calendar-day:disabled { opacity:.65; text-decoration:line-through; }
+.schedule-date-control--star .calendar-trigger:focus-visible,.schedule-calendar--star button:focus-visible { z-index:1; outline:2px solid #2557bd; outline-offset:1px; }
+.schedule-calendar--star footer { padding-top:10px; border-top:1px solid #ece4f0; }
+.schedule-calendar--star footer .btn { min-height:36px; padding:6px 9px; color:#332344; border:1px solid #cdbbdb; border-radius:8px; background:#fff; }
 </style>

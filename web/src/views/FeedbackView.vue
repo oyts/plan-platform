@@ -13,16 +13,18 @@ import { feedbackFailure, feedbackServer } from '@/feedbackDiagnostics';
 import { loadFeedbackDraft, removeFeedbackDraft, saveFeedbackDraft } from '@/feedbackStorage';
 import { downloadFile } from '@/download';
 import type { PageResponse } from '@/types';
-import { isSimplePlanDesktop } from '@/pcPlanFields';
-import { hasSimpleWorkspaceLayout, isSimpleWebWorkspace } from '@/simpleWorkspace';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesWorkspaceLayout, usesWebWorkspaceLayout } from '@/workspaceLayout';
 import AppSheet from '@/components/AppSheet.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
 
 const props=withDefaults(defineProps<{adminMode?:boolean}>(),{adminMode:false});
-const compact=computed(()=>!props.adminMode&&hasSimpleWorkspaceLayout());
-const adminCompact=computed(()=>props.adminMode&&isSimplePlanDesktop());
+const compact=computed(()=>!props.adminMode&&usesWorkspaceLayout());
+const adminCompact=computed(()=>props.adminMode&&usesDesktopWorkspaceLayout());
+const adminStar=computed(()=>adminCompact.value&&usesStarboundFields());
 const sheetMode=computed(()=>compact.value||adminCompact.value);
 const auth=useAuthStore(), owner=currentQueueOwner(), scope=serverScope();
 const draft=reactive(newFeedback()), saved=ref(JSON.stringify(draft)), reply=ref('');
@@ -188,7 +190,7 @@ onMounted(async()=>{window.addEventListener('beforeunload',beforeUnload);try{if(
 onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener('beforeunload',beforeUnload);});
 </script>
 
-<template><div class="page feedback-page" :class="{'pc-feedback-page':sheetMode,'pc-admin-feedback':adminCompact}">
+<template><div class="page feedback-page" :class="{'pc-feedback-page':sheetMode,'pc-admin-feedback':adminCompact,'pc-admin-feedback--star':adminStar,'pc-feedback-page--star':!props.adminMode&&usesStarboundFields()}">
   <header class="page-head"><div><p v-if="!sheetMode" class="feedback-eyebrow">一起改进计划舱</p><h1>{{props.adminMode?'反馈处理':'反馈与诊断'}}</h1><p>{{compact?'反馈仅你和管理员可见。':props.adminMode?'仅处理用户主动提交的反馈，不进入成员的私人计划或AI对话。':'告诉我们遇到了什么。你的反馈仅本人和管理员可见，不会公开展示。'}}</p></div><router-link v-if="!props.adminMode" class="btn" to="/learn">查看使用教学</router-link></header>
   <nav v-if="!props.adminMode" class="button-row feedback-tabs" aria-label="反馈功能"><button class="btn" :aria-pressed="composeOpen&&!admin" :disabled="busy" @click="chooseAdmin(false,true)">填写反馈</button><button class="btn" :aria-pressed="!composeOpen&&!admin" :disabled="busy" @click="chooseAdmin(false)">我的反馈</button><router-link v-if="auth.user?.role==='ADMIN'" class="btn" to="/admin/feedback">前往管理中心处理反馈</router-link></nav>
   <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" class="success-text" role="status">{{notice}}</p>
@@ -238,7 +240,7 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
     </header>
     <div v-if="adminCompact" class="pc-feedback-queues" role="group" aria-label="反馈分组"><button v-for="group in queues" :key="group.value" class="btn" type="button" :aria-pressed="queue===group.value" :disabled="busy" @click="chooseQueue(group.value)">{{group.label}}</button></div>
     <div class="feedback-filters">
-      <ScheduleSelect v-if="sheetMode" v-model="status" label="处理状态" :options="adminCompact?queueChoices:statusChoices" :disabled="busy||requiresConnection()" @update:model-value="filter"/>
+      <ScheduleSelect v-if="usesWorkspaceLayout() && (sheetMode||admin)" v-model="status" label="处理状态" :options="adminCompact?queueChoices:statusChoices" :disabled="busy||(sheetMode&&requiresConnection())" @update:model-value="filter"/>
       <label v-else>处理状态<select v-model="status" :disabled="busy" @change="filter"><option value="ALL">全部</option><option v-for="(label,key) in feedbackStatuses" :key="key" :value="key">{{label}}</option></select></label>
       <button class="btn" :disabled="busy||requiresConnection()||(sheetMode&&listLoading)" @click="loadList">刷新列表</button>
     </div>
@@ -254,7 +256,7 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
       </button>
       <footer v-if="!adminCompact&&rows&&(!sheetMode||rows.totalElements>0)" class="pagination-bar"><span>共 {{rows.totalElements}} 条</span><div class="button-row" v-if="!sheetMode&&rows.totalPages>1"><button class="btn" :disabled="busy||page===0" @click="move(-1)">上一页</button><button class="btn" :disabled="busy||page>=rows.totalPages-1" @click="move(1)">下一页</button></div></footer>
     </template>
-    <component :is="sheetMode?AppSheet:'div'" v-show="sheetMode||selected" v-bind="sheetMode?{open:sheetOpen,title:adminCompact?'处理反馈':'反馈详情',titleId:'pc-feedback-detail-heading',class:['pc-feedback-sheet',{'pc-admin-feedback-sheet':adminCompact}],busy,initialFocus:'.sheet-close',exactBackdrop:true,fitWebViewport:isSimpleWebWorkspace()}:{}" @close="closeDetail">
+    <component :is="sheetMode?AppSheet:'div'" v-show="sheetMode||selected" v-bind="sheetMode?{open:sheetOpen,title:adminCompact?'处理反馈':'反馈详情',titleId:'pc-feedback-detail-heading',class:['pc-feedback-sheet',{'pc-admin-feedback-sheet':adminCompact,'pc-admin-feedback-sheet--star':adminStar}],busy,initialFocus:'.sheet-close',exactBackdrop:true,fitWebViewport:usesWebWorkspaceLayout()}:{}" @close="closeDetail">
     <p v-if="sheetMode&&!adminCompact&&detailNotice" class="success-text" role="status">{{detailNotice}}</p>
     <p v-if="sheetMode&&!adminCompact&&detailError" class="error-text" role="alert">{{detailError}}</p>
     <p v-if="sheetMode&&ticketLoading" class="helper-text" role="status">正在读取反馈详情…</p>
@@ -267,7 +269,8 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
       <details v-if="!adminCompact&&selected.diagnostic"><summary>已提交的诊断摘要</summary><pre>{{JSON.stringify(selected.diagnostic,null,2)}}</pre></details>
       <div :class="{'pc-admin-history':adminCompact}"><h3>{{adminCompact?'补充与处理记录':'处理与补充'}}</h3><p v-if="!selected.messages.length" class="helper-text">{{adminCompact?'暂无补充或处理记录。':'暂时没有处理记录。'}}</p><ol class="feedback-messages"><li v-for="message in selected.messages" :key="message.id" :class="{'by-admin':adminCompact&&message.authorKind==='ADMIN'}"><header><strong>{{adminCompact?(message.authorKind==='ADMIN'?'管理员处理':'用户补充'):(message.authorKind==='ADMIN'?'管理员':'反馈用户')}}</strong><time :datetime="message.createdAt">{{new Date(message.createdAt).toLocaleString('zh-CN')}}</time></header><p>{{message.body}}</p></li></ol></div>
       <form v-if="!adminCompact" @submit.prevent="sendReply">
-        <label v-if="admin">更新状态<select v-model="handling" aria-label="更新状态" :disabled="busy"><option v-for="(label,key) in feedbackStatuses" :key="key" :value="key">{{label}}</option></select></label>
+        <ScheduleSelect v-if="admin&&usesWorkspaceLayout()" :model-value="handling" label="更新状态" :options="handlingChoices" :disabled="busy" @update:model-value="handling=$event as FeedbackStatus"/>
+        <label v-else-if="admin">更新状态<select v-model="handling" aria-label="更新状态" :disabled="busy"><option v-for="(label,key) in feedbackStatuses" :key="key" :value="key">{{label}}</option></select></label>
         <PlanGrowText v-if="compact" v-model="reply" label="补充信息" :maxlength="4000" :disabled="busy" required/>
         <label v-else>{{admin?'处理说明':'补充信息'}}<textarea v-model="reply" :disabled="busy" rows="4" maxlength="4000" :required="!admin||['NEEDS_INFO','RESOLVED','CLOSED'].includes(handling)"/></label>
         <p class="helper-text">不要填写秘密或私人计划内容。若记录已在其他设备更新，会保留你的输入并要求核对，不会强行覆盖。</p>
@@ -339,6 +342,34 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
 .pc-feedback-page .feedback-messages p{margin:5px 0 0}
 .pc-feedback-page .pagination-bar{margin:10px 0}
 .pc-feedback-page .empty{padding:12px 0}
+.pc-feedback-page--star{
+ --feedback-star-band:#f5edf8;--feedback-star-border:#d6c6e4;--feedback-star-ink:#513280;--feedback-star-accent:#533487;
+}
+.pc-feedback-page--star .page-head{
+ padding:14px 16px;border:1px solid var(--feedback-star-border);border-inline-start:3px solid #bc465b;
+ border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--feedback-star-band));
+}
+.pc-feedback-page--star :is(h1,h2,h3){color:var(--feedback-star-ink)}
+.pc-feedback-page--star :is(.feedback-compose,.feedback-inbox){border-color:var(--feedback-star-border);border-radius:10px}
+.pc-feedback-page--star :is(.feedback-diagnostic,.feedback-preview){background:var(--feedback-star-band);border-color:var(--feedback-star-border);border-radius:8px}
+.pc-feedback-page--star :is(.feedback-item,.feedback-messages li,.feedback-page pre){border-color:var(--feedback-star-border)}
+.pc-feedback-page--star .feedback-item:hover{background:var(--feedback-star-band)}
+.pc-feedback-page--star .feedback-item[aria-current=true]{background:#e9dcf4;border-inline-start-color:var(--feedback-star-accent)}
+.pc-feedback-page--star input:not([type=checkbox],[aria-invalid=true]){border-color:var(--feedback-star-border)}
+.pc-feedback-page--star .feedback-check input{accent-color:var(--feedback-star-accent)}
+.pc-feedback-page--star :deep(.pc-feedback-sheet .sheet-header){background:var(--feedback-star-band);border-color:var(--feedback-star-border)}
+.pc-feedback-page--star :deep(.pc-feedback-sheet .sheet-header h2){color:var(--feedback-star-ink)}
+.pc-feedback-page--star :deep(.pc-feedback-sheet .sheet-close:not(:disabled)){color:var(--feedback-star-ink);border-color:var(--feedback-star-border)}
+.pc-feedback-page--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true])){
+ color:var(--feedback-star-ink);background:var(--paper);border-color:var(--feedback-star-border);
+}
+.pc-feedback-page--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true]):hover){background:var(--feedback-star-band);border-color:var(--feedback-star-ink)}
+.pc-feedback-page--star .feedback-tabs .btn[aria-pressed=true],
+.pc-feedback-page--star :deep(.btn.primary:not(.danger,:disabled)){color:#fff;background:var(--feedback-star-accent);border-color:var(--feedback-star-accent)}
+.pc-feedback-page--star .feedback-tabs .btn[aria-pressed=true]:hover:not(:disabled),
+.pc-feedback-page--star :deep(.btn.primary:not(.danger,:disabled):hover){background:#43276f;border-color:#43276f}
+.pc-feedback-page--star :deep(:is(button,a,input,summary):focus-visible),
+.pc-feedback-page--star .feedback-preview h3:focus{outline:2px solid #2557bd;outline-offset:3px}
 @media(max-width:850px){
   .pc-feedback-page .feedback-layout,.pc-feedback-page fieldset{grid-template-columns:minmax(0,1fr)}
   .pc-feedback-page .button-row .btn{flex:0 1 auto}
@@ -392,4 +423,27 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
   .pc-admin-feedback .feedback-item{grid-template-columns:minmax(0,1fr) auto}
   .pc-admin-feedback .feedback-item strong{grid-column:1/-1;grid-row:1}
 }
+.pc-admin-feedback--star,.pc-admin-feedback--star :deep(.pc-admin-feedback-sheet--star){
+ --admin-feedback-band:#f5edf8;--admin-feedback-border:#d6c6e4;--admin-feedback-ink:#513280;--admin-feedback-accent:#533487;
+}
+.pc-admin-feedback--star .page-head{padding:12px 14px;border:1px solid var(--admin-feedback-border);border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--admin-feedback-band))}
+.pc-admin-feedback--star .page-head h1{font-size:1.4rem;margin:0}
+.pc-admin-feedback--star .page-head p{font-size:.82rem;margin:4px 0 0}
+.pc-admin-feedback--star :is(h1,h2){color:var(--admin-feedback-ink)}
+.pc-admin-feedback--star :is(.feedback-inbox,.feedback-filters,.feedback-item){border-color:var(--admin-feedback-border)}
+.pc-admin-feedback--star :is(.feedback-filters,.feedback-item:hover){background:var(--admin-feedback-band)}
+.pc-admin-feedback--star .feedback-item[aria-current=true]{background:#e9dcf4;border-inline-start-color:var(--admin-feedback-accent)}
+.pc-admin-feedback--star .pc-feedback-queues .btn[aria-pressed=true]{color:#fff;background:var(--admin-feedback-accent);border-color:var(--admin-feedback-accent)}
+.pc-admin-feedback--star .pc-feedback-queues .btn[aria-pressed=true]:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-admin-feedback--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true])){color:var(--admin-feedback-ink);border-color:var(--admin-feedback-border);background:var(--paper)}
+.pc-admin-feedback--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true]):hover){background:var(--admin-feedback-band);border-color:var(--admin-feedback-ink)}
+.pc-admin-feedback--star :deep(.pc-admin-feedback-sheet--star :is(.sheet-header,.sheet-footer)){background:var(--admin-feedback-band);border-color:var(--admin-feedback-border)}
+.pc-admin-feedback--star :deep(.pc-admin-feedback-sheet--star :is(h2,h3,h4,summary,.sheet-close)){color:var(--admin-feedback-ink)}
+.pc-admin-feedback-sheet--star :is(.pc-admin-report,.pc-admin-history li,.pc-admin-reply-actions){border-color:var(--admin-feedback-border)}
+.pc-admin-feedback-sheet--star :is(.pc-admin-report,.pc-admin-history li){background:var(--paper)}
+.pc-admin-feedback-sheet--star .pc-admin-history li.by-admin{background:var(--admin-feedback-band);border-inline-start-color:var(--admin-feedback-accent)}
+.pc-admin-feedback--star .pc-admin-feedback-sheet--star .pc-admin-reply-read.needs-read:not(:disabled){color:var(--admin-feedback-ink);background:var(--admin-feedback-band);border-color:var(--admin-feedback-accent)}
+.pc-admin-feedback-sheet--star .pc-admin-reply-actions .primary:not(:disabled){color:#fff;background:var(--admin-feedback-accent);border-color:var(--admin-feedback-accent)}
+.pc-admin-feedback-sheet--star .pc-admin-reply-actions .primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-admin-feedback--star :deep(:is(button,summary,textarea):focus-visible){outline:2px solid #2557bd;outline-offset:2px}
 </style>

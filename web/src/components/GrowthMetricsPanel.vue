@@ -2,7 +2,9 @@
 import {onMounted,ref} from 'vue';import {api,apiMessage} from '@/api/client';import AggregateTrend from './AggregateTrend.vue';import {metricRange,type GrowthReport,type WebsiteReport} from '@/metrics';
 import ScheduleDatePicker from './ScheduleDatePicker.vue';
 import {validScheduleDate} from '@/scheduleWindow';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
 const props=defineProps<{compact?:boolean}>();
+const useCalendar=usesWorkspaceLayout;
 const range=ref(metricRange()),growth=ref<GrowthReport|null>(null),website=ref<WebsiteReport|null>(null),busy=ref(false),error=ref('');
 const allowed=ref(metricRange(90));
 const presets=[{days:0,label:'昨日'},{days:7,label:'近7日'},{days:30,label:'近30日'}];
@@ -19,7 +21,7 @@ async function load(){
   if(busy.value)return;
   error.value='';
   const dates={...range.value};
-  if(props.compact){
+  if(useCalendar()){
     allowed.value=metricRange(90);
     if(!validScheduleDate(dates.from)||!validScheduleDate(dates.to)||dates.from<allowed.value.from||dates.to>allowed.value.to||dates.from>dates.to){
       error.value='请选择北京时间最近 90 天内的有效日期。';growth.value=null;website.value=null;return;
@@ -43,7 +45,7 @@ onMounted(load);
         <button v-for="item in presets" :key="item.days" type="button" class="btn" :aria-pressed="compact?isPreset(item.days):undefined" :disabled="busy" @click="preset(item.days)">{{item.label}}</button>
       </nav>
       <form @submit.prevent="load">
-        <template v-if="compact">
+        <template v-if="useCalendar()">
           <ScheduleDatePicker v-model="range.from" label="指标开始日期" :today="allowed.to" :min="allowed.from" :max="range.to" :disabled="busy" required/>
           <ScheduleDatePicker v-model="range.to" label="指标结束日期" :today="allowed.to" :min="range.from" :max="allowed.to" :disabled="busy" required/>
         </template>

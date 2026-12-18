@@ -62,8 +62,9 @@ async function open(page:Page,{theme='simple',id='10000000-0000-4000-8000-000000
  return fixture;
 }
 async function enter(page:Page,path='/feedback'){
- await page.goto('/#/help');
- await expect(page.getByRole('link',{name:'反馈与诊断',exact:true})).toBeVisible();
+ const round=page.url().includes('fixture=reload-a')?'reload-b':'reload-a';
+ await page.goto(`/?fixture=${round}#/help`);
+ await expect(page.getByRole('button',{name:/反馈合成用户.*退出/})).toBeVisible();
  await page.evaluate(target=>{location.hash=target;},path);
  await expect(page.getByRole('heading',{name:path.startsWith('/admin')?'反馈处理':'反馈与诊断',exact:true})).toBeVisible();
 }
@@ -76,6 +77,52 @@ async function preview(page:Page){
  await btn(page,'预览待发送内容').click();
  return page.getByRole('region',{name:'发送前预览'});
 }
+
+test('Windows star feedback styles only personal compose and detail without changing consent or drafts',async({page},info)=>{
+ const state=await open(page,{theme:'stars',history:true}),root=page.locator('.pc-feedback-page--star');
+ await expect(root).toBeVisible();await expect(btn(page,'填写反馈')).toHaveCSS('color','rgb(255, 255, 255)');
+ await fill(page);await btn(page,'保存本机草稿').click();
+ await expect(page.getByText(/反馈草稿已保存在当前设备/)).toBeVisible();
+ await enter(page);await expect(root.getByLabel('问题摘要')).toHaveValue('合成反馈');
+ await btn(page,'生成并查看诊断摘要').click();
+ const pane=await preview(page);
+ await expect(pane).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(pane.getByRole('heading')).toBeFocused();
+ await expect(btn(page,'确认发送反馈')).toBeDisabled();expect(state.submitted).toHaveLength(0);
+ await pane.getByLabel(confirmation).check();
+ await expect(btn(page,'确认发送反馈')).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await page.screenshot({path:info.outputPath('feedback-star-preview-wide.png')});
+ await btn(page,'确认发送反馈').click();
+ const dialog=page.getByRole('dialog',{name:'反馈详情'});
+ await expect(dialog.getByRole('heading',{name:'合成反馈'})).toBeVisible();
+ await expect(dialog.locator('.sheet-header')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ expect(state.submitted).toHaveLength(1);
+ await page.setViewportSize({width:410,height:730});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('feedback-star-detail-narrow.png')});
+ await dialog.getByLabel('补充信息').fill('合成补充');
+ await dialog.getByRole('button',{name:'发送补充'}).click();
+ await expect(dialog.getByText('合成补充',{exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');await expect(dialog).toBeHidden();
+ await btn(page,'我的反馈').click();await btn(page,'下一页').click();
+ await expect(inbox(page).getByText(/第 2 \/ 3 页/)).toBeVisible();
+ const admin=await page.context().newPage();try{
+  await open(admin,{theme:'stars',admin:true,id:'10000000-0000-4000-8000-000000000003',path:'/admin/feedback',history:true});
+  await expect(admin.locator('.pc-admin-feedback')).toBeVisible();await expect(admin.locator('.pc-feedback-page--star')).toHaveCount(0);
+ }finally{await admin.close();}
+});
+
+test('ordinary star Web feedback does not acquire Windows surfaces',async({page})=>{
+ const user={id:'web-feedback-star',role:'USER',email:'feedback@example.test',displayName:'网页反馈合成用户'};
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname,replies:Record<string,unknown>={'/api/auth/config':{registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-feedback-session',user},'/api/auth/me':user,'/api/feedback':{content:[],page:0,size:5,totalElements:0,totalPages:0}};
+  await route.fulfill({json:replies[path]??[]});
+ });
+ await page.goto('/feedback');await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.getByRole('heading',{name:'反馈与诊断'})).toBeVisible();
+ await expect(page.locator('.pc-feedback-page--star')).toHaveCount(0);
+});
 
 test('PC compact feedback requires preview and consent, invalidates edits, and shows the exact diagnostic',async({page},info)=>{
  const state=await open(page);

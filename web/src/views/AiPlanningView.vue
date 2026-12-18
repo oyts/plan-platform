@@ -15,7 +15,8 @@ import AiWorkspaceShelf from '@/components/AiWorkspaceShelf.vue';
 import AiJsonFile from '@/components/AiJsonFile.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import '@/components/pcAi.css';
 import { modeExamples, type WorkspaceContent } from '@/aiWorkbench';
 import { useAuthStore } from '@/stores/auth';
@@ -24,7 +25,7 @@ const auth = useAuthStore();
 const shelf = ref<InstanceType<typeof AiWorkspaceShelf>>();
 const locallySaved = ref(false), detached = ref(false), retainedSource = ref<{id:string|null;version:number|null}>({id:null,version:null});
 const mobilePanel = ref<'chat'|'draft'>('chat'), conversationFilter = ref('ALL');
-const desk=computed(hasSimpleWorkspaceLayout);
+const desk=computed(usesWorkspaceLayout);
 const workspacePanel=ref<'chat'|'draft'|'transfer'>('chat'),workspaceTabs=ref<HTMLElement>();
 const panels=[{id:'chat',label:'对话'},{id:'draft',label:'草稿预览'},{id:'transfer',label:'导入与协作'}] as const;
 type Panel=(typeof panels)[number]['id'];
@@ -221,7 +222,7 @@ onMounted(async () => {
 onUnmounted(() => { disposed = true; clearTimeout(timer); stopQueueWatch();headerObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.visualViewport?.removeEventListener('resize',updateViewport); });
 </script>
 <template>
-  <div class="page ai-page" :style="{...workspaceStyle,'--ai-header':`${desktopHeaderOffset}px`}" :class="{'ai-keyboard-open':keyboardOpen,'ai-desktop':desk}">
+  <div class="page ai-page" :style="{...workspaceStyle,'--ai-header':`${desktopHeaderOffset}px`}" :class="{'ai-keyboard-open':keyboardOpen,'ai-desktop':desk,'ai-desktop--star':desk&&usesStarboundFields()}">
     <header class="page-head"><div><h1>AI 规划助手</h1><p>{{ isAdjustment ? '讨论调整节奏，逐项查看前后差异。你确认以后，才修改所选对象。' : '先聊清目标，再预览草稿。你确认以后，才生成真实计划。' }}</p></div><div class="button-row"><button class="btn" :disabled="busy" @click="fresh">新建对话</button><button class="btn" :disabled="busy || loading" @click="refresh()">刷新对话</button></div></header>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p><p v-if="notice" class="helper-text" role="status">{{ notice }}</p>
     <section v-if="!capability.available && !loading" class="ai-service-note ai-fallback" aria-label="AI 服务不可用">

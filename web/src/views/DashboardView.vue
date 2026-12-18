@@ -4,7 +4,9 @@ import { api, apiMessage, currentQueueOwner } from '@/api/client';
 import LocalBadge from '@/components/LocalBadge.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import { requiresConnection } from '@/connectionState';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesDesktopWorkspaceLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {uiPreferences} from '@/uiPreferences';
+import twinClasp from '@/ui-foundation/motifs/twin-clasp.svg';
 import type { Progress, Task, Today } from '@/types';
 
 const today = ref<Today | null>(null);
@@ -18,7 +20,7 @@ const reviewDialog = ref<HTMLDialogElement>();
 const reviewTitle = ref<HTMLElement>();
 let returnFocus: HTMLElement | null = null;
 
-const focusedToday = computed(hasSimpleWorkspaceLayout);
+const focusedToday = computed(usesWorkspaceLayout);
 type TaskFilter = 'open' | 'completed' | 'handled' | 'all';
 type Operation = 'start' | 'pause' | 'complete';
 const actions = ref<Record<string, Operation>>({});
@@ -84,6 +86,10 @@ function plannedSlot(task: Task) {
 }
 const activeTimers = computed(() => (today.value?.tasks ?? []).filter(task => task.progress.status === 'RUNNING'));
 const currentTimer = computed(() => activeTimers.value.find(task => task.id === timerChoice.value) ?? activeTimers.value[0]);
+const starToday=computed(()=>usesDesktopWorkspaceLayout()&&uiPreferences.theme==='stars');
+const cloudDayComplete=ref(false);
+const starComplete=computed(()=>starToday.value&&cloudDayComplete.value&&!requiresConnection());
+const starTask=computed(()=>currentTimer.value??today.value?.tasks.find(task=>['PAUSED','PARTIAL'].includes(task.progress.status))??today.value?.tasks.find(task=>task.progress.status==='PENDING'));
 watch(() => [focusedToday.value, activeTimers.value.length] as const, ([enabled, count]) => {
   clearInterval(tick);
   if (enabled && count) {
@@ -121,7 +127,8 @@ function duration(seconds: number) {
 async function load() {
   const seq = ++readSequence;
   try {
-    const next = (await api.get<Today>('/dashboard/today')).data;
+    const reply=await api.get<Today>('/dashboard/today');
+    const next=reply.data;
     if (seq !== readSequence) return;
     const current = focusedToday.value && today.value?.date === next.date ? today.value.tasks : [];
     const byId = new Map(current.map(task => [task.id, task.progress]));
@@ -130,7 +137,10 @@ async function load() {
       const later = byId.get(task.id);
       if (later && later.version > task.progress.version) patchProgress(task.id, later);
     }
-  } catch (e) { if (seq === readSequence) error.value = apiMessage(e); }
+    cloudDayComplete.value=!reply.headers['x-plan-local-cache']&&next.total>0&&next.completed===next.total&&next.tasks.length===next.total&&
+      next.tasks.every(task=>task.progress.status==='COMPLETED'&&!task.localState&&!task.localOnly)&&
+      today.value.tasks.every(task=>task.progress.status==='COMPLETED');
+  } catch (e) { if (seq === readSequence) {cloudDayComplete.value=false;error.value = apiMessage(e);} }
 }
 
 async function timer(taskId: string, type: 'start' | 'pause', progress: Progress) {
@@ -234,14 +244,39 @@ onUnmounted(() => { clearInterval(tick); clearTimeout(feedbackTimeout); });
 </script>
 
 <template>
-  <div v-if="today" class="page" :class="{ 'today-focus-page': focusedToday }">
-    <section class="hero">
+  <div v-if="today" class="page" :class="{ 'today-focus-page': focusedToday,'starbound-today-page':starToday }">
+    <template v-if="starToday">
+      <header class="star-today-heading">
+        <div><p>{{today.date}} · {{new Date(today.date+'T00:00:00').toLocaleDateString('zh-CN',{weekday:'long'})}}</p><h1>今日控制台</h1></div>
+      </header>
+      <section class="star-journey star-journey--ip" aria-labelledby="star-current-task">
+        <div class="star-trails" aria-hidden="true"><i></i><i></i></div>
+        <div class="star-journey-work">
+          <p v-if="starTask" class="star-stage">{{taskStatuses[starTask.progress.status]}}</p>
+          <h2 id="star-current-task">{{starTask?.title ?? (starComplete?'今天的任务都已完成':today.tasks.length?'今天没有待处理的任务':'今天还没有任务')}}</h2>
+          <p v-if="starTask">计划 {{starTask.plannedMinutes}} 分钟<span v-if="starTask.progress.status==='RUNNING'||starTask.progress.accumulatedSeconds"> · <span role="timer" aria-label="已记录用时">{{duration(elapsed(starTask.progress))}}</span></span></p>
+          <p v-else-if="!today.tasks.length">可以前往「计划」添加任务。</p>
+          <p v-else-if="counts.handled">已跳过或顺延 {{counts.handled}} 项。</p>
+          <ScheduleSelect v-if="currentTimer&&activeTimers.length>1" class="star-timer-select" label="选择正在计时的任务" :model-value="currentTimer.id" :options="activeTimers.map(task=>({value:task.id,label:task.title}))" @update:model-value="timerChoice=$event"/>
+          <div v-if="starTask" class="button-row star-action-row">
+            <button class="btn star-main-action" type="button" :disabled="!!actions[starTask.id]||requiresConnection()" @click="timer(starTask.id,starTask.progress.status==='RUNNING'?'pause':'start',starTask.progress)">
+              {{actions[starTask.id]==='pause'?'暂停中…':actions[starTask.id]==='start'?'启动中…':starTask.progress.status==='RUNNING'?'暂停计时':starTask.progress.status==='PENDING'?'开始计时':'继续计时'}}
+            </button>
+            <button class="btn star-hero-action" type="button" :disabled="!!actions[starTask.id]||requiresConnection()" @click="openCompletion(starTask,$event)">完成任务</button>
+          </div>
+          <router-link v-else-if="!today.tasks.length" class="btn star-hero-action" to="/plans">前往计划</router-link>
+        </div>
+        <img v-if="starComplete" class="star-day-clasp" :src="twinClasp" alt="双轨汇合"/>
+      </section>
+      <div class="star-mini-metrics" aria-label="今日时间"><span>计划 {{duration(today.plannedMinutes*60)}}</span><span>实际 {{duration(liveActual)}}</span></div>
+    </template>
+    <section v-else class="hero">
       <div class="date-block"><strong>{{ today.date.slice(5) }}</strong><span>{{ new Date(today.date + 'T00:00:00').toLocaleDateString('zh-CN', { weekday: 'long' }) }}</span></div>
       <div><p class="eyebrow">TODAY / {{ today.date }}</p><h1>今日控制台</h1><p :class="{ 'today-encouragement': focusedToday }">{{ focusedToday ? encouragement : '计划由服务器持久化，多端使用同一份进度。' }}</p></div>
       <div class="hero-metrics"><div><span>完成</span><strong>{{ today.completed }}/{{ today.total }}</strong></div><div><span>计划</span><strong>{{ duration(today.plannedMinutes * 60) }}</strong></div><div><span>实际</span><strong>{{ duration(focusedToday ? liveActual : today.actualSeconds) }}</strong></div></div>
     </section>
     <template v-if="focusedToday">
-      <section v-if="currentTimer" class="today-timer" aria-label="正在计时">
+      <section v-if="currentTimer&&!starToday" class="today-timer" aria-label="正在计时">
         <div class="today-timer-clock">
           <span>正在计时</span>
           <strong role="timer" aria-label="已记录用时">{{ duration(elapsed(currentTimer.progress)) }}</strong>
@@ -300,7 +335,7 @@ onUnmounted(() => { clearInterval(tick); clearTimeout(feedbackTimeout); });
               </strong>
               <span v-if="task.progress.accumulatedSeconds || task.progress.status === 'RUNNING'" class="today-task-elapsed">{{ duration(elapsed(task.progress)) }}</span>
             </div>
-            <div v-if="taskGroup(task) !== 'completed'" class="today-task-actions">
+            <div v-if="starToday ? taskGroup(task)==='open' : taskGroup(task)!=='completed'" class="today-task-actions">
               <button v-if="task.progress.status === 'RUNNING'" class="btn" type="button" :disabled="!!actions[task.id] || requiresConnection()" @click="timer(task.id, 'pause', task.progress)">{{ actions[task.id] === 'pause' ? '暂停中…' : '暂停' }}</button>
               <button v-else class="btn" type="button" :disabled="!!actions[task.id] || requiresConnection()" @click="timer(task.id, 'start', task.progress)">{{ actions[task.id] === 'start' ? '启动中…' : task.progress.status === 'PAUSED' || task.progress.status === 'PARTIAL' ? '继续' : '开始' }}</button>
               <button class="btn primary" type="button" :disabled="!!actions[task.id] || requiresConnection()" @click="openCompletion(task, $event)">完成</button>
@@ -365,6 +400,34 @@ onUnmounted(() => { clearInterval(tick); clearTimeout(feedbackTimeout); });
 </template>
 
 <style scoped>
+.star-today-heading{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 18px;margin-bottom:14px}
+.star-today-heading h1{font-size:clamp(1.5rem,3vw,2.1rem);line-height:1.2;letter-spacing:0}
+.star-today-heading p{margin:0 0 4px;font-size:.82rem;color:var(--muted)}
+.star-journey{isolation:isolate;position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:14px 22px;overflow:hidden;min-height:158px;padding:clamp(16px,3vw,30px);border:1px solid var(--line);border-radius:12px;background:var(--paper);color:var(--ink)}
+.star-journey--ip{background:linear-gradient(115deg,#271930 18%,#35254c 57%,#192c51);color:#fff4fc;border-color:#655475}
+.star-journey-work{min-width:0}.star-journey h2{margin:4px 0 6px;font-size:clamp(1.3rem,3vw,1.85rem);line-height:1.2;overflow-wrap:anywhere}
+.star-journey p{margin:0 0 10px;font-size:.88rem}.star-journey--ip p{color:#ebdcef}
+.star-journey .star-stage{color:var(--blue);font-weight:750}.star-journey--ip .star-stage{color:#f5b4c5}
+.star-action-row{flex-wrap:wrap}.star-main-action{background:var(--blue);border-color:var(--blue);color:#fff;border-radius:7px}
+.star-main-action:hover:not(:disabled){background:var(--blue-soft);color:var(--blue)}
+.star-journey .star-hero-action{border-radius:7px}.star-journey a{display:inline-flex;align-items:center;text-decoration:none}
+.starbound-today-page .star-journey--ip .btn.star-main-action{background:#e9d9ff;border-color:#e9d9ff;color:#392756}
+.starbound-today-page .star-journey--ip .btn.star-main-action:hover:not(:disabled){background:#f5eaff;border-color:#f5eaff;color:#392756}
+.starbound-today-page .star-journey--ip .btn.star-hero-action{border-color:#ac95ba;background:#39294c;color:#fff4fc}
+.starbound-today-page .star-journey--ip .btn.star-hero-action:hover:not(:disabled){color:#fff;background:#58436d;border-color:#e8c7eb}
+.starbound-today-page .star-journey--ip .btn:disabled{opacity:1;background:#322844;color:#c3b4ce;border-color:#857095}
+.starbound-today-page .star-journey--ip .btn:focus-visible{outline:2px solid #f3cbf9;outline-offset:2px}
+.star-timer-select{max-width:23rem;margin-bottom:10px}.star-journey--ip .star-timer-select :deep(.select-label){color:#ebdcef}
+.star-trails{position:absolute;inset:0;z-index:-1;pointer-events:none}
+.star-trails i{position:absolute;width:82%;height:135%;bottom:-77%;right:-18%;border:1px solid #e793b7b8;border-radius:50%;transform:rotate(-17deg);box-shadow:0 0 16px #f1a4be50}
+.star-trails i+i{bottom:-66%;right:-24%;border-color:#8dbaf3cf;box-shadow:0 0 16px #9ebff54d;transform:rotate(-25deg)}
+.star-day-clasp{width:clamp(64px,10vw,104px);align-self:center;justify-self:end}
+.star-mini-metrics{display:flex;gap:8px 18px;flex-wrap:wrap;margin:10px 0 0;color:var(--muted);font-size:.82rem;font-variant-numeric:tabular-nums}
+.starbound-today-page .btn.primary::before{display:none}
+@media(max-width:720px){.star-journey{grid-template-columns:minmax(0,1fr)}.star-day-clasp{justify-self:start}}
+</style>
+
+<style scoped>
 .today-focus-page {
   --today-accent: #002fa7;
   --today-rule: #dfe3ea;
@@ -373,6 +436,17 @@ onUnmounted(() => { clearInterval(tick); clearTimeout(feedbackTimeout); });
   --today-text: #182234;
   --today-muted: #566174;
 }
+.today-focus-page.starbound-today-page {
+  --today-accent:var(--blue);
+  --today-rule:var(--line);
+  --today-surface:var(--paper);
+  --today-band:var(--canvas);
+  --today-text:var(--ink);
+  --today-muted:var(--muted);
+}
+.starbound-today-page .today-filter:is(:hover,[aria-pressed=true]),
+.starbound-today-page .today-state[data-task-status=RUNNING],
+.starbound-today-page .today-checklist-items label:has(input:checked){background:var(--blue-soft)}
 .today-focus-page .hero .eyebrow { display: none; }
 .today-focus-page .hero > div:nth-child(2) .today-encouragement { margin-top: 10px; }
 .today-list { container-type: inline-size; overflow: visible; }
@@ -503,16 +577,16 @@ details[open] > summary .today-details-close { display: inline; }
   .today-task-actions { grid-column: 2 / -1; }
 }
 @media (min-width: 701px) and (max-width: 1000px) {
-  :global(html.desktop-client[data-ui-theme="simple"] .workspace-shell:has(.today-focus-page) .site-header .workspace-switcher) {
+  :global(html.desktop-client .workspace-shell:has(.today-focus-page) .site-header .workspace-switcher) {
     padding-inline: 8px;
   }
-  :global(html.desktop-client[data-ui-theme="simple"] .workspace-shell:has(.today-focus-page) .site-header .workspace-toggle) {
+  :global(html.desktop-client .workspace-shell:has(.today-focus-page) .site-header .workspace-toggle) {
     grid-template-columns: 18px max-content 12px;
     gap: 6px;
     padding-inline: 8px;
     font-size: .82rem;
   }
-  :global(html.desktop-client[data-ui-theme="simple"] .workspace-shell:has(.today-focus-page) .site-header .workspace-toggle > span) {
+  :global(html.desktop-client .workspace-shell:has(.today-focus-page) .site-header .workspace-toggle > span) {
     white-space: nowrap;
   }
   .today-focus-page .hero { grid-template-columns: minmax(max-content,8.5rem) minmax(0,1fr); }

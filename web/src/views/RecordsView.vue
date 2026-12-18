@@ -4,7 +4,8 @@ import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import type { PageResponse, Plan, Tag, Task, TimeEntry, TrashItem } from '@/types';
 import { downloadErrorMessage, downloadFile } from '@/download';
 import { validPlanDate } from '@/pcPlanFields';
-import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
+import { usesWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 import { formatLedgerSeconds as duration } from '@/scheduleWindow';
 import { localDate, shiftDate } from '@/todos';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
@@ -13,8 +14,8 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import PlanConfirm from '@/components/PlanConfirm.vue';
 const props = defineProps<{ routeOnly?: boolean }>();
 
-const desktop = computed(() => !props.routeOnly && hasSimpleWorkspaceLayout());
-const routeDesktop = computed(() => props.routeOnly && hasSimpleWorkspaceLayout());
+const desktop = computed(() => !props.routeOnly && usesWorkspaceLayout());
+const routeDesktop = computed(() => props.routeOnly && usesWorkspaceLayout());
 const pane = ref<'ledger' | 'trash'>('ledger');
 const to = ref(localDate()), from = ref(shiftDate(to.value, -29));
 const page = ref(0), compactSize = ref(6), legacySize = ref(20);
@@ -172,7 +173,7 @@ onUnmounted(() => { mounted = false; });
 </script>
 
 <template>
-  <div v-if="desktop||routeDesktop" class="page records-page pc-records">
+  <div v-if="desktop||routeDesktop" class="page records-page pc-records" :class="{'pc-records--star':desktop&&usesStarboundFields()}">
     <header class="page-head"><div><h1>{{routeOnly?'路线记录与恢复':'记录与恢复'}}</h1><p>{{routeOnly?'找回已删除的目标路线与步骤。':'查看周期计划的计时记录，或找回已删除的内容。'}}</p></div></header>
     <div v-if="desktop" class="pc-records-switch" role="group" aria-label="记录分类">
       <button class="btn" type="button" aria-controls="pc-records-ledger" :aria-pressed="pane==='ledger'" @click="pane='ledger'">计时流水</button>
@@ -312,11 +313,40 @@ onUnmounted(() => { mounted = false; });
 .pc-trash-title strong{flex:1 1 130px;min-width:0}
 .pc-trash-meta{font-size:.8rem}.pc-trash-meta time{white-space:nowrap}
 .pc-trash-actions{column-gap:28px;row-gap:8px}
+.pc-records--star{
+ --records-star-band:#f5edf8;--records-star-border:#d6c6e4;--records-star-ink:#513280;--records-star-accent:#533487;
+}
+.pc-records--star .page-head{
+ margin-bottom:12px;padding:14px 16px;border:1px solid var(--records-star-border);
+ border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--records-star-band));
+}
+.pc-records--star :is(h1,h2,.pc-records-duration){color:var(--records-star-ink)}
+.pc-records--star .pc-records-card{border-color:var(--records-star-border);border-radius:10px}
+.pc-records--star .pc-records-filters{
+ padding:8px 10px;border:1px solid var(--records-star-border);border-radius:8px;background:var(--records-star-band);
+}
+.pc-records--star .pc-records-table thead{background:var(--records-star-band)}
+.pc-records--star :is(.pc-records-table th,.pc-records-table td,.pc-trash-list li){border-color:var(--records-star-border)}
+.pc-records--star .pc-trash-list li:focus-within{background:#faf5fb}
+.pc-records--star .btn:not(.primary,.danger,:disabled,[aria-pressed=true]){
+ color:var(--records-star-ink);border-color:var(--records-star-border);background:var(--paper);
+}
+.pc-records--star .btn:not(.primary,.danger,:disabled,[aria-pressed=true]):hover{
+ background:var(--records-star-band);border-color:var(--records-star-ink);
+}
+.pc-records--star :is(.pc-records-switch .btn[aria-pressed=true],.pc-trash-actions .primary:not(:disabled)){
+ color:#fff;background:var(--records-star-accent);border-color:var(--records-star-accent);
+}
+.pc-records--star :is(.pc-records-switch .btn[aria-pressed=true],.pc-trash-actions .primary:not(:disabled)):hover{
+ background:#43276f;border-color:#43276f;
+}
+.pc-records--star :is(button,[tabindex]):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 @media(max-width:1050px){.pc-records-primary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){
  .pc-records-table,.pc-records-table tbody{display:block}
  .pc-records-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  .pc-records-table tbody tr{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) auto;gap:6px 10px;padding:8px 0;border-top:1px solid var(--line)}
+ .pc-records--star .pc-records-table tbody tr{border-color:var(--records-star-border)}
  .pc-records-table td{padding:0;border:0;min-width:0}.pc-records-date,.pc-records-task{grid-column:1/-1}
  .pc-records-cell-label{display:block;font-size:.74rem;font-weight:400;color:var(--muted);margin-bottom:2px}
 }

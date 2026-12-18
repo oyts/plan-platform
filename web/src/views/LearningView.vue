@@ -5,12 +5,14 @@ import { advanceLesson, bindLearning, dismissLesson, learning, practiceLesson, p
 import { freshPractice, isLesson, lessons, planPracticeValidation, stepReady, type LessonId, type Practice } from '@/learningModel';
 import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import AiLearningPractice from '@/components/AiLearningPractice.vue';
+import PlanGrowText from '@/components/PlanGrowText.vue';
 import TemplateLearningPractice from '@/components/TemplateLearningPractice.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
-import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
+import { usesWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 import { validScheduleDate } from '@/scheduleWindow';
 const route = useRoute(); const busy = ref(false); const title = ref<HTMLElement>(); const draft = ref<Practice>(freshPractice());
-const desk=computed(hasSimpleWorkspaceLayout);
+const desk=computed(usesWorkspaceLayout);
 const lessonGroups=[
   {id:'core', title:'三种规划模式', items:lessons.filter(item=>['plan','route','todo'].includes(item.id))},
   {id:'advanced', title:'进阶练习', items:lessons.filter(item=>!['plan','route','todo'].includes(item.id))},
@@ -66,7 +68,7 @@ const hints = computed(() => {
 });
 </script>
 <template>
-  <div class="page learning-page" :class="{'pc-learning-page':desk}">
+  <div class="page learning-page" :class="{'pc-learning-page':desk,'pc-learning-page--star':usesStarboundFields()}">
     <header class="page-head">
       <div><p v-if="!desk" class="eyebrow">LEARN / PRACTICE</p><h1>使用教学</h1></div>
       <p v-if="!desk">先做一个小案例，再开始自己的计划。可以暂停，也可以随时重学。</p>
@@ -134,7 +136,7 @@ const hints = computed(() => {
                   <p v-if="periodValidation.days !== null">当前选择 {{ periodValidation.days }} 天<span v-if="periodValidation.latestEnd">，结束日期最晚可选 {{ periodValidation.latestEnd }}</span>。</p>
                 </div>
               </template>
-              <template v-else-if="step === 1"><RestDaysPicker v-model="draft.rest"/><p class="helper-text">练习需要至少一天休息和一天计划日；正式计划没有此限制。</p></template>
+              <template v-else-if="step === 1"><RestDaysPicker v-model="draft.rest" :wide="desk"/><p class="helper-text">练习需要至少一天休息和一天计划日；正式计划没有此限制。</p></template>
               <template v-else-if="step === 2"><label>练习任务标题<input v-model="draft.task" maxlength="120" placeholder="读书 20 分钟" required/></label>
                 <ScheduleDatePicker v-if="desk" v-model="draft.taskDate" label="练习任务日期" :min="draft.start" :max="draft.end" :disabled="busy" :invalid="!!taskDateError" described-by="practice-task-date-help" required/>
                 <label v-else>练习任务日期<input v-model="draft.taskDate" type="date" :min="draft.start" :max="draft.end" required/></label>
@@ -150,7 +152,7 @@ const hints = computed(() => {
             </template>
             <template v-else-if="lesson.id === 'todo'">
               <label v-if="step === 0">练习待办标题<input v-model="draft.task" maxlength="120" placeholder="寄出资料" required/></label>
-              <label v-else-if="step === 1">练习待办备注<textarea v-model="draft.note" maxlength="180" placeholder="确认收件地址" rows="3" required/></label>
+              <PlanGrowText v-else-if="step === 1" v-model="draft.note" label="练习待办备注" :maxlength="180" placeholder="确认收件地址" required/>
               <div v-else-if="step === 2" class="practice-record"><strong>{{ draft.task }}</strong><p>{{ draft.note }}</p><label class="check"><input v-model="draft.done" type="checkbox"/>完成练习待办</label><p aria-live="polite">{{ draft.done ? '已完成，可在已完成列表查看' : '未完成' }}</p></div>
               <div v-else class="practice-record"><strong>{{ draft.task }}</strong><p>{{ draft.rescheduled ? '安排：明天 · 未完成' : '安排：今天 · 已完成' }}</p><button type="button" class="btn" @click="scheduleExample">取消完成并改到明天（练习）</button></div>
             </template>
@@ -214,4 +216,30 @@ const hints = computed(() => {
   .pc-learning-page .lesson-actions .btn{flex:0 1 auto}
 }
 @media(min-width:761px) and (max-width:1100px){.pc-lesson-entry{grid-template-columns:max-content minmax(0,1fr)}.pc-lesson-entry a{grid-column:1/-1;justify-self:start}}
+.pc-learning-page--star{
+  --learn-star-band:#f5edf8;--learn-star-border:#d6c6e4;--learn-star-ink:#513280;--learn-star-accent:#533487;
+}
+.pc-learning-page--star .page-head{
+  padding:14px 16px;border:1px solid var(--learn-star-border);border-inline-start:3px solid #bc465b;
+  border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--learn-star-band));
+}
+.pc-learning-page--star :is(h1,h2,.pc-lesson-card h3,.pc-step-heading span){color:var(--learn-star-ink)}
+.pc-learning-page--star :is(.pc-lesson-group,.lesson-layout,.lesson-finished){border-color:var(--learn-star-border);border-radius:10px}
+.pc-learning-page--star :is(.pc-lesson-group>h2,.lesson-context,.pc-step-heading,.practice-record){background:var(--learn-star-band);border-color:var(--learn-star-border)}
+.pc-learning-page--star .pc-step-heading{padding:8px 12px;border:1px solid var(--learn-star-border);border-radius:8px}
+.pc-learning-page--star .lesson-context{border:1px solid var(--learn-star-border);border-radius:8px}
+.pc-learning-page--star :is(.pc-lesson-card,.lesson-instructions,.lesson-steps li,.lesson-actions){border-color:var(--learn-star-border)}
+.pc-learning-page--star .lesson-steps li[aria-current=step]{
+  padding-inline:8px;border-radius:6px;background:var(--learn-star-accent);color:#fff;
+}
+.pc-learning-page--star .lesson-steps li[aria-current=step] span{color:inherit}
+.pc-learning-page--star .lesson-practice input:not([type=checkbox],[type=radio],[aria-invalid=true]){border-color:var(--learn-star-border)}
+.pc-learning-page--star .lesson-practice .check input{accent-color:var(--learn-star-accent)}
+.pc-learning-page--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true],[aria-expanded=true])){
+  color:var(--learn-star-ink);border-color:var(--learn-star-border);background:var(--paper);
+}
+.pc-learning-page--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true],[aria-expanded=true]):hover){background:var(--learn-star-band);border-color:var(--learn-star-ink)}
+.pc-learning-page--star :deep(.btn.primary:not(.danger,:disabled)){color:#fff;background:var(--learn-star-accent);border-color:var(--learn-star-accent)}
+.pc-learning-page--star :deep(.btn.primary:not(.danger,:disabled):hover){background:#43276f;border-color:#43276f}
+.pc-learning-page--star :deep(:is(a,button,summary,input):focus-visible){outline:2px solid #2557bd;outline-offset:2px}
 </style>

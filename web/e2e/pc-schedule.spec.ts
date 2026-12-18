@@ -221,6 +221,87 @@ test('carried task opens pending without writes, then starts and completes witho
  await page.screenshot({path:info.outputPath('pc-schedule-inspector.png')});
 });
 
+test('Starbound schedule dropdown receives clicks above the week controls',async({page},info)=>{
+ const {reads}=await fixture(page,{theme:'stars'});
+ const picker=page.getByRole('combobox',{name:'显示计划'}),list=page.getByRole('listbox',{name:'显示计划'});
+ for(const width of [1280,410]){
+  await page.setViewportSize({width,height:820});await picker.press('Enter');
+  const option=list.getByRole('option',{name:'周末跑步与训练'});
+  await expect(option).toBeVisible();
+  const hit=await option.evaluate(el=>{
+   const rect=el.getBoundingClientRect();
+   return [.25,.5,.75].map(f=>{
+    const top=document.elementFromPoint(rect.left+rect.width*f,rect.top+rect.height/2);
+    return {hit:!!top&&el.contains(top),text:top?.textContent?.trim().slice(0,90)};
+   });
+  });
+  await info.attach(`option-hit-${width}`,{body:JSON.stringify(hit),contentType:'application/json'});
+  expect(hit.map(x=>x.hit),JSON.stringify(hit)).toEqual([true,true,true]);
+  await picker.press('Escape');await expect(list).toBeHidden();await expect(picker).toBeFocused();
+ }
+ await page.setViewportSize({width:1280,height:860});await picker.click();
+ const option=list.getByRole('option',{name:'周末跑步与训练'}),today=page.getByRole('button',{name:'回到今天',exact:true});
+ // Recreate the native overlap even if the synthetic plans give the toolbar a different width.
+ const a=(await option.boundingBox())!,b=(await today.boundingBox())!;
+ await today.evaluate((el,{dx,dy})=>Object.assign((el as HTMLElement).style,{position:'relative',left:dx+'px',top:dy+'px'}),{dx:a.x+a.width/2-b.x-b.width/2,dy:a.y+a.height/2-b.y-b.height/2});
+ const x=a.x+a.width/2,y=a.y+a.height/2;
+ expect(await option.evaluate((el,{x,y})=>el.contains(document.elementFromPoint(x,y)),{x,y})).toBe(true);
+ await page.mouse.click(x,y);
+ await expect(picker).toHaveText('周末跑步与训练');
+ await expect.poll(()=>reads.some(r=>r.path.includes('/bravo/tasks/page'))).toBe(true);
+});
+
+test('Starbound schedule dropdown opens within the viewport near the bottom of short windows',async({page},info)=>{
+ const {reads}=await fixture(page,{theme:'stars'});
+ const picker=page.getByRole('combobox',{name:'显示计划'}),list=page.getByRole('listbox',{name:'显示计划'});
+ for(const [index,width] of [410,320].entries()){
+   await page.setViewportSize({width,height:540});
+   await expect(picker).toBeEnabled();
+   await picker.evaluate(el=>{
+     document.querySelector('[data-audit-notice-stack]')?.remove();window.scrollTo(0,0);
+     const nav=document.querySelector('.mobile-navigation')?.getBoundingClientRect();
+     const workBottom=nav&&nav.height?nav.top:innerHeight;
+     const offset=workBottom-14-el.getBoundingClientRect().bottom;
+     if(offset<0){window.scrollBy(0,-offset);return;}
+     const spacer=document.createElement('div');spacer.dataset.auditNoticeStack='';spacer.style.height=`${offset}px`;
+     el.closest('.schedule-head')!.before(spacer);
+   });
+   const trigger=(await picker.boundingBox())!;
+   const point={x:trigger.x+trigger.width/2,y:trigger.y+trigger.height/2};
+   expect(await picker.evaluate((el,{x,y})=>el.contains(document.elementFromPoint(x,y)),point),JSON.stringify(point)).toBe(true);
+   await page.mouse.click(point.x,point.y);
+   await expect(list).toBeVisible();
+   const options=list.getByRole('option'),target=options.nth(index===0?1:0);
+   await expect.poll(()=>target.evaluate(el=>{
+     const box=el.getBoundingClientRect();
+     return box.bottom<=innerHeight&&el.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+   })).toBe(true);
+   const option=(await target.boundingBox())!,name=(await target.textContent())!.trim();
+   const panel=(await list.boundingBox())!;
+   expect(panel.y).toBeGreaterThanOrEqual(0);
+   expect(panel.y+panel.height).toBeLessThan(trigger.y);
+   await page.screenshot({path:info.outputPath(`schedule-dropdown-short-${width}.png`)});
+   await page.mouse.click(option.x+option.width/2,option.y+option.height/2);
+   await expect(picker).toHaveText(name);await expect(picker).toBeEnabled();
+   await picker.press('End');await expect(list).toBeVisible();
+   await picker.press('Escape');await expect(list).toBeHidden();await expect(picker).toBeFocused();
+ }
+ await expect.poll(()=>reads.some(r=>r.path.includes('/bravo/tasks/page'))).toBe(true);
+});
+
+test('Starbound schedule colors use purple while preserving completed and partial surfaces',async({page},info)=>{
+ await fixture(page,{theme:'stars',statusColors:true,showMilestones:true});
+ await expect(page.locator('.week-readout b')).toHaveCSS('color','rgb(97, 67, 155)');
+ await expect(page.locator('.rail-day--today>header')).toHaveCSS('background-color','rgb(238, 229, 248)');
+ const task=card(page,'文献条目核查');await task.click();
+ await expect(task).toHaveCSS('background-color','rgb(238, 248, 240)');
+ await expect(task).toHaveCSS('box-shadow',/rgb\(97, 67, 155\)/);
+ await expect(card(page,'上周热身补做')).toHaveCSS('background-color','rgb(255, 246, 223)');
+ const check=page.locator('.inspector-checklist input').first();await check.check();
+ await expect(check.locator('..')).toHaveCSS('background-color','rgb(238, 229, 248)');
+ await page.screenshot({path:info.outputPath('starbound-schedule-colors.png')});
+});
+
 test('date picker uses day focus and constraints; Escape returns without saving',async({page},info)=>{
  const {writes}=await fixture(page);
  await card(page,'周五基础训练').click();
@@ -228,6 +309,9 @@ test('date picker uses day focus and constraints; Escape returns without saving'
  await opener.focus();await page.keyboard.press('ArrowDown');
  const dialog=page.getByRole('dialog',{name:'选择补做日期'});
  await expect(dialog).toBeVisible();
+ await expect(dialog).not.toHaveClass(/schedule-calendar--star/);
+ await expect(dialog.locator('.star-date-mark')).toHaveCount(0);
+ await expect(dialog.locator('header')).toHaveCSS('background-image','none');
  await expect(dialog.getByRole('button',{name:'2026 年 11 月 19 日',exact:true})).toBeDisabled();
  await expect(dialog.getByRole('button',{name:'2026 年 11 月 20 日',exact:true})).toBeFocused();
  await page.keyboard.press('ArrowRight');await expect(dialog.getByRole('button',{name:'2026 年 11 月 21 日',exact:true})).toBeFocused();
@@ -236,6 +320,35 @@ test('date picker uses day focus and constraints; Escape returns without saving'
  await expect(opener).toBeFocused();await expect(opener).toHaveText('请选择日期');expect(writes).toHaveLength(0);
  await opener.click();await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter');
  await expect(opener).toHaveText('2026-11-21');expect(writes).toHaveLength(0);
+ await page.getByRole('button',{name:'安排补做'}).click();
+ await expect(dateRow(page,'2026-11-21').locator('.rail-task').filter({hasText:'周五基础训练'})).toBeVisible();
+ expect(writes.at(-1)?.data.deferTo).toBe('2026-11-21');
+});
+
+test('Starbound schedule date keeps optional clearing and distinct today, outside and blocked days',async({page},info)=>{
+ const {writes}=await fixture(page,{theme:'stars'});
+ await card(page,'周五基础训练').click();
+ const opener=page.getByRole('button',{name:/补做日期/}),dialog=page.getByRole('dialog',{name:'选择补做日期'});
+ const day=(iso:string)=>dialog.locator(`[data-day="${iso}"]`);
+ await opener.click();
+ await expect(dialog.locator('header')).toHaveCSS('background-image',/linear-gradient/);
+ await expect(dialog.getByText(`不能早于原计划日期 ${friday}。`)).toBeVisible();
+ await expect(dialog.locator('.star-date-mark')).toHaveAttribute('aria-hidden','true');
+ await expect(dialog.getByRole('button',{name:'下个月'})).toHaveCSS('border-radius','50%');
+ await expect(day(friday)).toHaveCSS('border-top-color','rgb(175, 70, 81)');
+ expect(await day(friday).evaluate(el=>getComputedStyle(el,'::after').backgroundColor)).toBe('rgb(175, 70, 81)');
+ await expect(day('2026-11-19')).toBeDisabled();
+ await expect(day('2026-11-19')).toHaveCSS('text-decoration-line','line-through');
+ await expect(day('2026-12-01')).toHaveCSS('text-decoration-style','dotted');
+ await expect(dialog.getByRole('button',{name:'清除选择'})).toBeDisabled();
+ await dialog.screenshot({path:info.outputPath('starbound-schedule-date-1280.png')});
+ await dialog.getByRole('button',{name:'下个月'}).click();
+ await expect(dialog.getByRole('grid',{name:'2026 年 12 月'})).toBeVisible();
+ await dialog.getByRole('button',{name:'今天',exact:true}).click();
+ await expect(opener).toHaveText(friday);await expect(opener).toBeFocused();
+ await opener.press('ArrowDown');await dialog.getByRole('button',{name:'清除选择'}).click();
+ await expect(opener).toHaveText('请选择日期');await expect(opener).toBeFocused();expect(writes).toHaveLength(0);
+ await opener.press('ArrowDown');await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter');
  await page.getByRole('button',{name:'安排补做'}).click();
  await expect(dateRow(page,'2026-11-21').locator('.rail-task').filter({hasText:'周五基础训练'})).toBeVisible();
  expect(writes.at(-1)?.data.deferTo).toBe('2026-11-21');

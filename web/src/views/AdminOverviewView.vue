@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import {computed,onMounted,ref} from 'vue';import {api,apiMessage} from '@/api/client';import {adminNavigation} from '@/adminCenter';
 import GrowthMetricsPanel from '@/components/GrowthMetricsPanel.vue';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 interface Overview{observedAt:string;members:number;enabledMembers:number;activeInvitations:number;queuedAi:number;runningAi:number;openFeedback:number}
 const value=ref<Overview|null>(null),error=ref(''),busy=ref(false);
-const desk=computed(isSimplePlanDesktop);
+const desk=computed(usesDesktopWorkspaceLayout);
 async function load(){
   if(busy.value)return;
   busy.value=true;error.value='';
@@ -15,7 +16,7 @@ async function load(){
 onMounted(load);
 </script>
 <template>
-<div v-if="desk" class="page pc-admin-home">
+<div v-if="desk" class="page pc-admin-home" :class="{'pc-admin-home--star':usesStarboundFields()}">
   <header class="pc-admin-heading">
     <div><h1>管理总览</h1><p>汇总账号和服务状态。成员的私人计划、对话与备份内容保持私密。</p></div>
     <button class="btn" type="button" :disabled="busy" @click="load">{{error ? '重新读取总览' : '刷新总览'}}</button>
@@ -78,6 +79,30 @@ onMounted(load);
 .pc-admin-action-links{display:flex;flex-wrap:wrap;align-items:center;gap:5px}
 .pc-admin-action-links a{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:4px 8px;text-decoration:none}
 .pc-admin-action-links strong{font-variant-numeric:tabular-nums}
+.pc-admin-home--star{
+ --admin-star-band:#f5edf8;--admin-star-border:#d6c6e4;--admin-star-ink:#513280;--admin-star-accent:#533487;
+}
+.pc-admin-home--star .pc-admin-heading{
+ padding:10px 13px;border:1px solid var(--admin-star-border);border-inline-start:3px solid #bc465b;
+ border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--admin-star-band));
+}
+.pc-admin-home--star :is(h1,h2,.pc-admin-metric-grid dd){color:var(--admin-star-ink)}
+.pc-admin-home--star :is(.pc-admin-summary,.pc-admin-actions),
+.pc-admin-home--star :deep(.metrics-compact){border:1px solid var(--admin-star-border);border-radius:10px}
+.pc-admin-home--star :is(.pc-admin-metric-grid,.pc-admin-metric-grid>section){border-color:var(--admin-star-border)}
+.pc-admin-home--star :deep(.metrics-compact .metric-controls){
+ padding:8px 10px;border:1px solid var(--admin-star-border);border-radius:8px;background:var(--admin-star-band);
+}
+.pc-admin-home--star :deep(.metrics-compact :is(h2,h3,dd,summary)){color:var(--admin-star-ink)}
+.pc-admin-home--star :deep(.metrics-compact :is(dl,dl>div,.trend,.date-value-trend,.date-value-trend th,.date-value-trend td,.date-value-trend>summary)){border-color:var(--admin-star-border)}
+.pc-admin-home--star :deep(.metrics-compact :is(.date-value-trend th,.date-value-trend[open]>summary,.date-value-trend>summary:hover)){background:var(--admin-star-band)}
+.pc-admin-home--star :deep(.metrics-compact .trend svg rect){fill:#654096}
+.pc-admin-home--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true])){background:var(--paper);color:var(--admin-star-ink);border-color:var(--admin-star-border)}
+.pc-admin-home--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true]):hover){background:var(--admin-star-band);border-color:var(--admin-star-ink)}
+.pc-admin-home--star :deep(.metrics-compact .metric-controls :is(.btn[aria-pressed=true],.btn.primary:not(:disabled))){background:var(--admin-star-accent);border-color:var(--admin-star-accent);color:#fff}
+.pc-admin-home--star :deep(.metrics-compact .metric-controls :is(.btn[aria-pressed=true],.btn.primary):hover:not(:disabled)){background:#43276f;border-color:#43276f}
+.pc-admin-home--star :deep(:is(button,a,summary):focus-visible){outline:2px solid #2557bd;outline-offset:2px}
+.pc-admin-home--star :deep(.date-value-trend>summary:focus-visible){outline-offset:-3px}
 @media(max-width:680px){
   .pc-admin-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pc-admin-metric-grid>section:nth-child(odd){border-inline-start:0}

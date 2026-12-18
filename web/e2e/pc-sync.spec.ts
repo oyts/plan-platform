@@ -92,6 +92,55 @@ async function seed(page: Page, statuses: OfflineOperationStatus[]) {
 function counters(page: Page) { return page.locator('.pc-sync-totals dd'); }
 function sync(page: Page) { return page.getByRole('button', { name: '同步等待项', exact: true }); }
 
+test('Starbound sync surfaces keep full pages and conflict recovery usable by keyboard',async({page},info)=>{
+ const fixture=await initialize(page,{theme:'stars'});
+ await seed(page,['FAILED','PENDING','PENDING','PENDING','PENDING','PENDING','CONFLICT','PENDING']);
+ await fixture.openSync();
+ const root=page.locator('.pc-sync--star'),rows=root.locator('.sync-row');
+ await expect(counters(page)).toHaveText(['7','1']);
+ await expect(root.locator('.sync-ledger>.section-title')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(root.locator('.sync-row--failed .sync-status')).toHaveCSS('color','rgb(173, 40, 75)');
+ await expect(rows).toHaveCount(6);
+ await page.screenshot({path:info.outputPath('star-sync-wide.png')});
+ await root.getByRole('button',{name:'下一页'}).press('Enter');
+ await expect(rows).toHaveCount(2);
+ await expect(root.locator('.sync-row--conflict .sync-status')).toHaveCSS('color','rgb(147, 55, 13)');
+ await page.setViewportSize({width:410,height:780});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(410);
+ const compare=root.getByRole('button',{name:'比较并重新提交'});
+ await compare.focus();await page.keyboard.press('ArrowDown');
+ await expect(compare).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ fixture.failCloud(true);await compare.press('Enter');
+ const dialog=page.getByRole('dialog',{name:'比较并重新提交'});
+ await expect(dialog.getByRole('alert')).toContainText('合成云端暂不可读');
+ await expect(root.locator('.sync-row--comparing')).toHaveCount(1);
+ fixture.failCloud(false);await dialog.getByRole('button',{name:'重新读取云端'}).press('Enter');
+ await expect(dialog.locator('.pc-conflict--star .comparison-values section').first()).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(dialog.getByText('云端合成标题')).toBeVisible();
+ const choice=dialog.getByRole('combobox',{name:/处理方式/}).first();
+ await choice.press('End');await choice.press('Enter');
+ await expect(dialog.getByLabel(/手动填写/).last()).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'确认生成新的本机操作'})).toBeDisabled();
+ await page.screenshot({path:info.outputPath('star-sync-conflict-410.png')});
+ await page.keyboard.press('Escape');
+ await expect(dialog).toBeHidden();
+ await expect(root.locator('.sync-row--comparing')).toHaveCount(0);
+ await expect(counters(page)).toHaveText(['7','1']);
+ expect(fixture.requests).toEqual([]);
+});
+
+test('Starbound sync surfaces do not apply to Windows simple or ordinary star Web',async({page,browser})=>{
+ const simple=await initialize(page);await simple.openSync();
+ await expect(page.locator('.pc-sync')).toBeVisible();
+ await expect(page.locator('.pc-sync--star')).toHaveCount(0);
+ const web=await browser.newPage({baseURL:new URL(page.url()).origin});
+ try{
+  const fixture=await initialize(web,{native:false,theme:'stars'});await fixture.openSync();
+  await expect(web.locator('.pc-sync')).toBeVisible();
+  await expect(web.locator('.pc-sync--star')).toHaveCount(0);
+ }finally{await web.close();}
+});
+
 test('empty queue has a compact header, plain-language guidance and keyboard access to the offline page', async ({ page }, info) => {
   const fixture = await initialize(page);
   await fixture.openSync();

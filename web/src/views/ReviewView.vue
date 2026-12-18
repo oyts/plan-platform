@@ -5,13 +5,14 @@ import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import type { PageResponse, Plan, Reflection } from '@/types';
 import { downloadErrorMessage, downloadFile } from '@/download';
 import { validPlanDate } from '@/pcPlanFields';
-import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
+import { usesWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 import { localDate, shiftDate } from '@/todos';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 
-const desktop = computed(hasSimpleWorkspaceLayout);
+const desktop = computed(usesWorkspaceLayout);
 const plans = ref<Plan[]>([]);
 const planId = ref('');
 const reviewDate = ref('');
@@ -164,7 +165,7 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
 </script>
 
 <template>
-  <div v-if="desktop" class="page review-page pc-review">
+  <div v-if="desktop" class="page review-page pc-review" :class="{'pc-review--star':usesStarboundFields()}">
     <header class="page-head"><div><h1>每日复盘</h1><p>记录今天的进展，给明天留一件可以开始的事。</p></div></header>
     <p v-if="plansLoading" class="pc-review-card pc-review-muted" role="status">正在读取计划…</p>
     <div v-else-if="plansError" class="pc-review-card pc-review-state"><p class="error-text" role="alert">{{ plansError }}</p><button class="btn" type="button" @click="loadPlans">重新读取计划</button></div>
@@ -332,6 +333,38 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
 .pc-review-row:focus-visible{position:relative;z-index:1}
 .pc-review-energy{white-space:nowrap;text-align:right}
 .pc-review-excerpt{grid-column:1/-1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.875rem}
+.pc-review--star{
+  --review-star-band:#f5edf8;--review-star-border:#d6c6e4;--review-star-ink:#513280;
+  --review-star-accent:#533487;--review-star-hover:#9b4256;
+}
+.pc-review--star .page-head{
+  margin-bottom:12px;padding:14px 16px;border:1px solid var(--review-star-border);
+  border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--review-star-band));
+}
+.pc-review--star :is(h1,h2,.pc-review-heading time){color:var(--review-star-ink)}
+.pc-review--star .pc-review-card{border-color:var(--review-star-border);border-radius:10px}
+.pc-review--star .pc-review-controls{background:var(--review-star-band)}
+.pc-review--star .pc-review-tomorrow input{background:var(--paper);border-color:var(--review-star-border);color:var(--ink)}
+.pc-review--star :is(.pc-review-save,.pc-review-export,.pc-review-rows,.pc-review-rows li){border-color:var(--review-star-border)}
+.pc-review--star .pc-review-row:not(:disabled):hover{background:var(--review-star-band)}
+.pc-review--star .pc-review-row[aria-current=date]{background:#eee4f6;border-inline-start-color:var(--review-star-accent);color:var(--review-star-ink)}
+.pc-review--star .pc-review-row[aria-current=date]:not(:disabled):hover{background:#e9dcf4}
+.pc-review--star .pc-review-export-options{border-color:var(--review-star-border);background:var(--paper)}
+.pc-review--star .btn:not(.primary,:disabled,[aria-disabled=true]){color:var(--review-star-ink);border-color:var(--review-star-border)}
+.pc-review--star .btn:not(.primary,:disabled,[aria-disabled=true]):hover,
+.pc-review--star .pc-review-export-picker[open] summary:not([aria-disabled=true]){background:var(--review-star-band);border-color:var(--review-star-ink)}
+.pc-review--star .btn.primary:not(:disabled){background:var(--review-star-accent);border-color:var(--review-star-accent);color:#fff}
+.pc-review--star .btn.primary:not(:disabled):hover{background:#43276f;border-color:#43276f}
+.pc-review--star :is(button,summary,.pc-review-tomorrow input):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
+.pc-review--star .pc-review-rating-status button:not([aria-disabled=true]){color:var(--review-star-ink)}
+@media(forced-colors:none){
+  .pc-review--star .pc-review-stars label{color:#756686}
+  .pc-review--star .pc-review-stars label.lit{color:var(--review-star-accent)}
+  .pc-review--star .pc-review-stars label:has(input:checked){background:#eee4f6;box-shadow:inset 0 0 0 1px #b8a1d1}
+  .pc-review--star .pc-review-stars:has(.previewed) label.lit{color:var(--review-star-hover)}
+  .pc-review--star .pc-review-stars label.previewed:not(:has(input:checked)){background:#faedf0}
+  .pc-review--star .pc-review-stars label:has(input:focus-visible){outline-color:#2557bd}
+}
 @media(max-width:1010px){.pc-review-layout{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){
   .pc-review-controls,.pc-review-two,.pc-review-tomorrow{grid-template-columns:minmax(0,1fr)}

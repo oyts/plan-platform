@@ -69,6 +69,46 @@ async function choose(page:Page,label:string,value:string){
 }
 const btn=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
 
+test('Windows star organize keeps previews guarded and selection legible at both widths',async({page},info)=>{
+ const state=await setup(page,'stars'),root=page.locator('.organize-page--star');
+ const copy=btn(page,'计划复制'),batch=btn(page,'批量调整');
+ await expect(root).toBeVisible();
+ await expect(copy).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(copy).toHaveCSS('color','rgb(255, 255, 255)');
+ await copy.hover();await expect(copy).toHaveCSS('color','rgb(255, 255, 255)');
+ await choose(page,'来源','合成周期计划');await expect(btn(page,'预览结构复制')).toBeEnabled();
+ await page.screenshot({path:info.outputPath('star-copy-wide.png')});
+ await page.keyboard.press('Tab');await batch.focus();
+ await expect(batch).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Enter');
+ await choose(page,'选择计划','合成周期计划');await choose(page,'重复批次','合成重复练习 · 4 项');
+ await page.setViewportSize({width:410,height:720});
+ await page.getByLabel('统一平移天数').fill('2');await btn(page,'预览批量差异').click();
+ await expect(page.getByText('合成已开始任务：已有计时')).toBeVisible();
+ await expect(btn(page,'确认应用批量调整')).toBeDisabled();
+ await page.getByLabel(consent,{exact:true}).check();await btn(page,'返回修改').click();
+ await btn(page,'预览批量差异').click();await expect(btn(page,'确认应用批量调整')).toBeDisabled();
+ expect(state.apply).toHaveLength(0);
+ await page.screenshot({path:info.outputPath('star-batch-narrow.png')});
+ await page.getByLabel(consent,{exact:true}).check();await btn(page,'确认应用批量调整').click();
+ await expect(root.getByRole('status').filter({hasText:'已调整 1 项未来实例'})).toBeVisible();
+ expect(state.apply).toHaveLength(1);
+ await btn(page,'历史查询').click();
+ await expect(root.locator('.organize-route-filters')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await btn(page,'查看步骤').first().click();
+ await expect(btn(page,'查看步骤').first()).toHaveCSS('color','rgb(255, 255, 255)');
+ await btn(page,'下一页步骤').click();await expect(page.getByText('甲步骤 11')).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('ordinary star Web organize does not acquire Windows surfaces',async({page})=>{
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),userId);
+ await setup(page,'web');
+ await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.locator('.organize-page--simple')).toBeVisible();
+ await expect(page.locator('.organize-page--star')).toHaveCount(0);
+});
+
 test('PC plan and route copy source, date details and explicit confirmation',async({page},info)=>{
  const state=await setup(page);
  const tabs=page.getByRole('navigation',{name:'编排功能'});
@@ -91,7 +131,7 @@ test('PC plan and route copy source, date details and explicit confirmation',asy
  await expect(btn(page,'确认创建副本')).toHaveCount(0);
  await btn(page,'预览结构复制').click();await expect(btn(page,'确认创建副本')).toBeDisabled();
  await page.getByLabel(consent,{exact:true}).check();await btn(page,'确认创建副本').click();
- await expect(page.getByRole('status')).toContainText('结构副本已创建');
+ await expect(page.locator('.organize-page').getByRole('status').filter({hasText:'结构副本已创建'})).toBeVisible();
  expect(state.apply[0].operationKey).toMatch(/^[0-9a-f-]{36}$/);
 });
 

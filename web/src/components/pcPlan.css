@@ -90,3 +90,44 @@
 .pc-read-notice p{margin:0}.pc-plan .pc-tag-preview>span:first-child{color:var(--muted);font-size:.8rem}
 @media(max-width:570px){.pc-plan .pc-milestone-compact .pc-milestone-summary{grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}.pc-plan .pc-milestone-compact .pc-milestone-summary h3{grid-column:1/-1;grid-row:1}}
 @media(max-width:860px){.pc-plan .pc-plan-toolbar .danger{margin-inline-start:0}.pc-plan .pc-studio-title-actions{justify-content:flex-start}}
+
+/* Only the Windows star views that opt in use these plan surfaces. */
+.pc-plan--star,.pc-studio--star{--star-plan-border:#d6c6e4;--star-plan-band:#f5edf8;--star-plan-coral:#bc465b}
+.app-shell .pc-plan--star>.page-head{padding:14px 16px;border:1px solid var(--star-plan-border);border-inline-start:3px solid var(--star-plan-coral);border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--star-plan-band))}
+.pc-plan--star>.page-head h1{overflow-wrap:anywhere;line-height:1.26}
+.pc-plan--star :is(.section,.pc-plan-tag-section){border-color:var(--star-plan-border)}
+.pc-plan--star :is(.section-title,.task-list-controls){background:var(--star-plan-band);border-color:var(--line)}
+.pc-plan--star .section-title{border-start-start-radius:inherit;border-start-end-radius:inherit}
+.app-shell .pc-plan--star .plan-card{width:calc(100% - 24px);margin:8px 12px;padding:13px 15px;border:1px solid var(--star-plan-border);border-radius:9px;background:var(--paper)}
+.app-shell .pc-plan--star .plan-card[role=link]:is(:hover,:focus-visible){background:var(--blue-soft);border-color:var(--blue)}
+.app-shell .pc-plan--star .plan-card:focus-visible{outline:2px solid #2557bd;outline-offset:1px}
+.app-shell .pc-plan--star .plan-card>.plan-progress{min-width:88px;color:var(--blue);font-variant-numeric:tabular-nums}
+.pc-plan--star .plan-progress i{height:8px;border-radius:999px;overflow:hidden;background:#e9def3}
+.pc-plan--star .plan-progress b{border-radius:inherit;background:linear-gradient(to bottom,#a3456c 0 45%,#f9f5fc 45% 55%,#405c9e 55%)}
+.pc-plan--star .pc-plan-tag-row{background:var(--star-plan-band);border-color:var(--star-plan-border)}
+.pc-plan--star .task-list-controls .select-trigger[aria-expanded=true]{background:var(--blue-soft)}
+.pc-plan--star :is(.page-actions,.pc-plan-toolbar,.pc-plan-tag-section,.plan-task-layout) .btn:not(.primary,.danger){background:var(--paper);border-color:var(--star-plan-border);color:#513280}
+.pc-plan--star :is(.page-actions,.pc-plan-toolbar,.pc-plan-tag-section,.plan-task-layout) .btn:not(.primary,.danger):hover:not(:disabled){background:var(--blue-soft)}
+.pc-plan--star :is(.page-actions,.plan-task-layout) .btn.primary:not(:disabled){background:#533487;border-color:#533487;color:#fff}
+.pc-plan--star :is(.page-actions,.plan-task-layout) .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-plan--star .task-state[data-progress="COMPLETED"] strong{color:#256451}
+.pc-plan--star .task-state[data-progress="PARTIAL"] strong{color:#765117}
+@media(max-width:530px){.app-shell .pc-plan--star .plan-card{gap:8px}.app-shell .pc-plan--star .plan-card>.plan-progress{flex-basis:100%}}
+
+.pc-studio--star>.pc-studio-heading{padding:14px 16px;border:1px solid var(--star-plan-border);border-inline-start:3px solid var(--star-plan-coral);border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--star-plan-band))}
+.pc-studio--star .pc-studio-heading h1{overflow-wrap:anywhere;line-height:1.26}
+.pc-studio--star>.studio-section{border-color:var(--star-plan-border);border-radius:10px}
+.pc-studio--star .pc-workspace-heading,.pc-studio--star .section-title{background:var(--star-plan-band);border-color:var(--line);border-start-start-radius:inherit;border-start-end-radius:inherit}
+.pc-studio--star .pc-studio-milestones:not(.pc-milestone-compact) .milestone-card,
+.pc-studio--star .pc-milestone-compact .pc-milestone-detail{background:var(--star-plan-band);border-color:var(--star-plan-border)}
+.pc-studio--star .pc-milestone-mode{border-color:var(--star-plan-border);background:var(--paper)}
+.pc-studio--star .pc-milestone-mode .btn[aria-pressed=true],
+.pc-studio--star .pc-template-choice[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft);color:#513280}
+.pc-studio--star .pc-template-row.pc-template-selected{background:var(--blue-soft);box-shadow:inset 3px 0 var(--blue)}
+.pc-studio--star .instance-panel .pc-instance-fields{margin:10px 14px;padding:12px;border:1px solid var(--star-plan-border);border-radius:8px;background:var(--paper)}
+.pc-studio--star .instance-panel .pc-template-preview{border-color:var(--star-plan-border);background:var(--star-plan-band)}
+.pc-studio--star .pc-template-preview h3{color:#513280}
+.pc-studio--star :is(.pc-studio-heading,.studio-section) .btn:not(.primary,.danger):not([aria-pressed=true]){color:#513280}
+.pc-studio--star .studio-section .btn.primary:not(:disabled){background:#533487;border-color:#533487;color:#fff}
+.pc-studio--star .studio-section .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-studio--star :is(button,a).btn:focus-visible{outline-color:#2557bd}

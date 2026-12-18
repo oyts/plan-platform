@@ -1,16 +1,15 @@
 import { createRouter, createWebHistory, createWebHashHistory } from 'vue-router';
-import { hasSession, currentQueueOwner, serverScope } from '@/api/client';
-import { isNativeClient as isDesktop, isDesktop as isWindows } from '@/desktop';
-import { readUiPreference, uiPreferenceStatus, uiPreferences } from '@/uiPreferences';
+import { hasSession } from '@/api/client';
+import { isNativeClient } from '@/desktop';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
 import { weeklyReviewSelection } from '@/weeklyDraft';
 import { mondayOf } from '@/dailyExperience';
-import { useAuthStore } from '@/stores/auth';
 import { requiredClientUpdate, updateRouteAllowed } from '@/clientUpdates';
 import { observeWorkspacePath, workspaceEntry } from '@/workspace';
 import HomeEntryView from '@/views/HomeEntryView.vue';
 import ProductHomeView from '@/views/ProductHomeView.vue';
 import { navigationScroll } from './scroll';
-const router = createRouter({ history: isDesktop() ? createWebHashHistory() : createWebHistory(), scrollBehavior: navigationScroll, routes: [
+const router = createRouter({ history: isNativeClient() ? createWebHashHistory() : createWebHistory(), scrollBehavior: navigationScroll, routes: [
   { path: '/desktop', component: () => import('@/views/DesktopView.vue'), meta: { public: true, allowAuthenticated: true } },
   { path: '/login', component: () => import('@/views/LoginView.vue'), meta: { public: true } },
   { path: '/register', component: () => import('@/views/RegisterView.vue'), meta: { public: true } },
@@ -56,13 +55,9 @@ const router = createRouter({ history: isDesktop() ? createWebHashHistory() : cr
   { path: '/settings', component: () => import('@/views/SettingsView.vue') },
   { path: '/learn/:lesson?', component: () => import('@/views/LearningView.vue') },
 ] });
-router.beforeEach((to) => { if (requiredClientUpdate() && !updateRouteAllowed(to.path)) return '/desktop'; if ((isDesktop() && to.path === '/' || !to.meta.public) && !hasSession()) return '/login'; if (to.meta.public && hasSession() && !to.meta.allowAuthenticated) return requiredClientUpdate() ? '/desktop' : workspaceEntry(); });
+router.beforeEach((to) => { if (requiredClientUpdate() && !updateRouteAllowed(to.path)) return '/desktop'; if ((isNativeClient() && to.path === '/' || !to.meta.public) && !hasSession()) return '/login'; if (to.meta.public && hasSession() && !to.meta.allowAuthenticated) return requiredClientUpdate() ? '/desktop' : workspaceEntry(); });
 router.beforeEach(to=>{
-  if(to.path!=='/weekly-review'||!isWindows())return;
-  const owner=useAuthStore().user?.id;if(!currentQueueOwner()||!owner)return;
-  let theme=uiPreferences.theme;
-  if(uiPreferenceStatus.persistent)try{theme=readUiPreference(localStorage,serverScope(),owner).theme;}catch{/* Use the active in-memory preference. */}
-  if(theme!=='simple')return;
+  if(to.path!=='/weekly-review'||!usesDesktopWorkspaceLayout())return;
   const date=weeklyReviewSelection(to.query.date,'');
   return {path:'/reflection',query:{kind:'WEEK',...(date?{date:mondayOf(date)}:{})},replace:true};
 });

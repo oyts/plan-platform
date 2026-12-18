@@ -3,7 +3,8 @@ import {compactRouteDuration} from '@/routeProgress';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import {validPlanDate} from '@/pcPlanFields';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
@@ -14,7 +15,7 @@ const planId = ref('');
 const from = ref('');
 const to = ref('');
 const page = ref(0);
-const desktop=computed(hasSimpleWorkspaceLayout);
+const desktop=computed(usesWorkspaceLayout);
 const compactSize=ref(7),legacySize=ref(14);
 const size=computed({
   get:()=>desktop.value?compactSize.value:legacySize.value,
@@ -84,7 +85,7 @@ onUnmounted(()=>{mounted=false;});
 </script>
 
 <template>
-  <div v-if="desktop" class="page stats-page pc-stats">
+  <div v-if="desktop" class="page stats-page pc-stats" :class="{'pc-stats--star':usesStarboundFields()}">
     <header class="page-head"><div><h1>统计</h1><p>比较计划用时、实际记录和任务完成情况。</p></div></header>
     <p v-if="plansLoading" role="status">正在读取计划…</p>
     <div v-else-if="plansError"><p class="error-text" role="alert">{{plansError}}</p><button class="btn" type="button" @click="loadPlans">重新读取计划</button></div>
@@ -218,6 +219,26 @@ onUnmounted(()=>{mounted=false;});
 .pc-ledger-title,.pc-ledger-pager,.pc-ledger-pager .button-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px}
 .pc-ledger-pager .schedule-select{min-width:124px}
 .pc-ledger-pager>.button-row{font-size:.875rem}
+.pc-stats--star{
+  --stats-star-band:#f5edf8;--stats-star-border:#d6c6e4;--stats-star-ink:#513280;
+  --stats-star-actual:#654096;--stats-star-planned:#995363;--stats-star-track:#e9dff1;
+}
+.pc-stats--star .page-head{
+  margin-bottom:12px;padding:14px 16px;border:1px solid var(--stats-star-border);
+  border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--stats-star-band));
+}
+.pc-stats--star :is(h1,h2,.pc-completion strong,.pc-tag-actual){color:var(--stats-star-ink)}
+.pc-stats--star .pc-stats-card{border-color:var(--stats-star-border);border-radius:10px}
+.pc-stats--star .pc-stats-filters,.pc-stats--star .pc-daily-stats thead{background:var(--stats-star-band)}
+.pc-stats--star .pc-completion{border-color:var(--stats-star-border)}
+.pc-stats--star .pc-stats-bar{height:6px;background:var(--stats-star-track);border-radius:4px}
+.pc-stats--star :is(.pc-duration-comparison strong,.pc-daily-stats tbody td:nth-child(4)){color:var(--stats-star-actual)}
+.pc-stats--star .pc-stats-bar i{background:var(--stats-star-actual)}
+.pc-stats--star .pc-duration-comparison>div:has(.pc-stats-planned) strong{color:var(--stats-star-planned)}
+.pc-stats--star .pc-stats-bar.pc-stats-planned i{background:var(--stats-star-planned)}
+.pc-stats--star .btn:not(:disabled){color:var(--stats-star-ink);border-color:var(--stats-star-border);background:var(--paper)}
+.pc-stats--star .btn:hover:not(:disabled){background:var(--stats-star-band);border-color:var(--stats-star-ink)}
+.pc-stats--star .btn:focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 @media(max-width:760px){
  .pc-stats-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
  .pc-stats-filters>*:first-child{grid-column:1/-1}

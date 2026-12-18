@@ -3,15 +3,18 @@ import { computed, onMounted, ref } from 'vue';
 import { api, apiMessage } from '@/api/client';
 import { compactRouteDuration, nextRouteItem, routeDuration, routeStatus } from '@/routeProgress';
 import type { Mainline } from '@/types';
-import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
+import { usesWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 const lines = ref<Mainline[]>([]); const error = ref(''); const loading = ref(true);
-const desk=computed(hasSimpleWorkspaceLayout), readingCache=ref(false), page=ref(1), pageSize=4;
+const desk=computed(usesWorkspaceLayout), readingCache=ref(false), page=ref(1), pageSize=4;
+const starContinue=computed(usesStarboundFields);
 const choices=computed(()=>lines.value.map(line=>{
   const next=nextRouteItem(line);
   const state=line.paused?'路线已暂停':!line.total?'尚未拆分步骤':line.completed===line.total?'路线已完成':next?
     next.status==='RUNNING'?'正在进行':next.status==='PAUSED'?'步骤已暂停':routeStatus(next.status):'等待前置步骤';
   const tone=next?.status==='PARTIAL'?'partial':next?.status==='RUNNING'||next?.status==='PENDING'?'active':undefined;
-  return {line,next,state,tone,to:{path:'/mainlines',query:{line:line.id}}};
+  const starTone=line.paused||next?.status==='PAUSED'?'paused':line.total&&line.completed===line.total?'done':line.total&&!next?'waiting':tone;
+  return {line,next,state,tone,starTone,to:{path:'/mainlines',query:{line:line.id}}};
 }));
 const featured=computed(()=>choices.value.find(row=>row.next?.status==='RUNNING')??choices.value.find(row=>row.next));
 const remaining=computed(()=>choices.value.filter(row=>row!==featured.value));
@@ -31,7 +34,7 @@ async function load(){
 }
 onMounted(load);
 </script>
-<template><div class="page route-home-page" :class="{'pc-route-continue':desk}">
+<template><div class="page route-home-page" :class="{'pc-route-continue':desk,'pc-route-continue--star':desk&&starContinue}">
   <template v-if="desk">
     <header class="page-head">
       <div><h1>继续路线</h1><p>从可推进的步骤接着做，进度随时保留。</p></div>
@@ -53,11 +56,11 @@ onMounted(load);
         <section v-if="featured?.next" class="pc-route-panel pc-route-feature" aria-labelledby="pc-route-next">
           <header class="pc-route-line">
             <h2 id="pc-route-next">接着做这一步</h2>
-            <span class="pc-route-state" :data-tone="featured.tone">{{featured.state}}</span>
+            <span class="pc-route-state" :data-tone="starContinue?featured.starTone:featured.tone">{{featured.state}}</span>
           </header>
           <div class="pc-route-feature-body">
             <div>
-              <p class="pc-route-name">{{featured.line.name}}</p>
+              <p class="pc-route-name"><i v-if="starContinue&&featured.line.color" class="pc-route-swatch" :style="{backgroundColor:featured.line.color}" aria-hidden="true"/>{{featured.line.name}}</p>
               <h3>{{featured.next.title}}</h3>
               <p>已记录 {{compactRouteDuration(featured.next.accumulatedSeconds)}}</p>
             </div>
@@ -82,13 +85,13 @@ onMounted(load);
             </div>
           </header>
           <article v-for="row in routePage" :key="row.line.id" class="pc-route-row">
-            <h3>{{row.line.name}}</h3>
+            <h3><i v-if="starContinue&&row.line.color" class="pc-route-swatch" :style="{backgroundColor:row.line.color}" aria-hidden="true"/>{{row.line.name}}</h3>
             <div class="pc-route-row-text">
               <p v-if="row.next"><span>{{row.next.status==='RUNNING'?'当前步骤：':'下一步：'}}</span>{{row.next.title}}</p>
               <p v-else>{{row.line.paused?'进度已保留，可在「编排与历史」恢复。':!row.line.total?'先把目标拆成可执行的步骤。':row.line.completed===row.line.total?'所有步骤均已完成。':'查看路线中的前置条件。'}}</p>
             </div>
             <div class="pc-route-row-progress">
-              <span class="pc-route-state" :data-tone="row.tone">{{row.state}}</span>
+              <span class="pc-route-state" :data-tone="starContinue?row.starTone:row.tone">{{row.state}}</span>
               <span v-if="row.line.total">完成 {{row.line.completed}} / {{row.line.total}} 步</span>
             </div>
             <router-link class="btn" :aria-label="`${row.next?'继续':'查看'}${row.line.name}`" :to="row.to">{{row.next?'继续路线':'查看路线'}}</router-link>
@@ -155,4 +158,37 @@ onMounted(load);
   .pc-route-row-progress{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 }
 @media(max-width:700px){.pc-route-feature-body{grid-template-columns:minmax(0,1fr)}}
+.pc-route-continue--star{
+  --route-star-band:#f5edf8;
+  --route-star-border:#d6c6e4;
+  --route-star-ink:#513280;
+  --route-star-accent:#533487;
+  --route-star-track:#e4d6ee;
+  --route-star-fill:linear-gradient(to bottom,var(--route-star-accent) 0 40%,transparent 40% 57%,#a14a6b 57%);
+}
+.pc-route-continue--star>.page-head{
+  padding:14px 16px;border:1px solid var(--route-star-border);border-inline-start:3px solid #bc465b;
+  border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--route-star-band));
+}
+.pc-route-continue--star :is(.page-head h1,.pc-route-line h2,.pc-route-feature-body h3,.pc-route-numbers strong){color:var(--route-star-ink)}
+.pc-route-continue--star .pc-route-panel{border-color:var(--route-star-border);border-radius:10px}
+.pc-route-continue--star .pc-route-feature{background:var(--route-star-band)}
+.pc-route-continue--star :is(.pc-route-line,.pc-route-row){border-color:var(--route-star-border)}
+.pc-route-continue--star .pc-route-list>.pc-route-line{
+  margin:-12px -12px 0;padding:9px 12px;border-start-start-radius:inherit;border-start-end-radius:inherit;background:var(--route-star-band);
+}
+.pc-route-continue--star .pc-route-row:focus-within{background:var(--route-star-band)}
+.pc-route-swatch{display:inline-block;inline-size:4px;block-size:.85em;margin-inline-end:7px;border-radius:2px;vertical-align:-.02em}
+.pc-route-continue--star .pc-route-metric progress{background:var(--route-star-track)}
+.pc-route-continue--star .pc-route-metric progress::-webkit-progress-bar{background:var(--route-star-track)}
+.pc-route-continue--star .pc-route-metric progress::-webkit-progress-value{background:var(--route-star-fill)}
+.pc-route-continue--star .pc-route-metric progress::-moz-progress-bar{background:var(--route-star-fill)}
+.pc-route-continue--star .pc-route-state[data-tone=paused]{border-color:#d6cddd;background:#f0edf5;color:#564868}
+.pc-route-continue--star .pc-route-state[data-tone=waiting]{border-color:#cdd3df;background:#eef0f4;color:#455266}
+.pc-route-continue--star .pc-route-state[data-tone=done]{border-color:#bedac6;background:#e5f3e9;color:#195a38}
+.pc-route-continue--star .btn:not(.primary):not(:disabled){border-color:var(--route-star-border);color:var(--route-star-ink)}
+.pc-route-continue--star .btn:not(.primary):hover:not(:disabled){border-color:var(--route-star-ink);background:var(--route-star-band)}
+.pc-route-continue--star .btn.primary{border-color:var(--route-star-accent);background:var(--route-star-accent);color:#fff}
+.pc-route-continue--star .btn.primary:hover{border-color:#43276f;background:#43276f}
+.pc-route-continue--star :is(a,button,summary):focus-visible{outline-color:#2557bd}
 </style>

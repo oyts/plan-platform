@@ -10,7 +10,8 @@ import EmailChangePanel from '@/components/EmailChangePanel.vue';
 import PcSettingsAppearance from '@/components/PcSettingsAppearance.vue';
 import PcBackupOverview from '@/components/PcBackupOverview.vue';
 import AiJsonFile from '@/components/AiJsonFile.vue';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import ThemePreferences from '@/ui-foundation/ThemePreferences.vue';
 import { changeUiPreference, uiPreferences, uiPreferenceStatus } from '@/uiPreferences';
 
@@ -31,6 +32,7 @@ const profile=reactive({displayName:''}); const password=reactive({currentPasswo
 const fileName=ref(''); const payload=ref<unknown>(null); const preview=ref<MigrationPreview|null>(null); const history=ref<MigrationHistory[]>([]); const busy=ref(false); const message=ref(''); const error=ref('');
 const pcSettingsTabs=[{id:'appearance',label:'外观偏好'},{id:'security',label:'账号与安全'},{id:'data',label:'数据管理'}] as const;
 const pcTab=ref<typeof pcSettingsTabs[number]['id']>('appearance'),readingFile=ref(false);
+const migrationError=ref('');
 watch(()=>route.query.tab,value=>{const tab=pcSettingsTabs.find(item=>item.id===value);pcTab.value=tab?.id??'appearance';},{immediate:true});
 const legacyVisited=ref(false);
 function movePcTab(event:KeyboardEvent){
@@ -65,21 +67,19 @@ async function saveProfile(){accountBusy.value=true;error.value='';try{const {da
 async function changePassword(){if(password.newPassword!==password.confirmPassword){error.value='两次输入的新密码不一致。';return;}accountBusy.value=true;error.value='';try{await api.post('/auth/password',{currentPassword:password.currentPassword,newPassword:password.newPassword});await auth.logout();await router.push('/login');}catch(reason){error.value=apiMessage(reason);}finally{accountBusy.value=false;}}
 async function loadHistory(){await readSetting('history',async()=>{history.value=(await api.get<MigrationHistory[]>('/migrations/legacy')).data;});}
 async function choose(event:Event){const file=(event.target as HTMLInputElement).files?.[0];if(file)await previewFile(file);}
-async function previewFile(file:File){fileName.value=file.name;preview.value=null;message.value='';try{payload.value=JSON.parse(await file.text());preview.value=(await api.post<MigrationPreview>('/migrations/legacy/preview',payload.value)).data;error.value=preview.value.errors.join('；');}catch(reason){payload.value=null;error.value=reason instanceof SyntaxError?'JSON 文件无法解析。':apiMessage(reason);}}
-async function migrate(){if(!payload.value||!preview.value?.ready)return;busy.value=true;try{const{data}=await api.post('/migrations/legacy/import',payload.value);message.value=`迁移完成：${data.tasks} 个计划任务、${data.mainlineItems} 个路线步骤、${data.timeEntries} 条计时流水。`;error.value='';await loadHistory();}catch(reason){error.value=apiMessage(reason);}finally{busy.value=false;}}
+async function previewFile(file:File,issue=error){fileName.value=file.name;preview.value=null;message.value='';issue.value='';try{payload.value=JSON.parse(await file.text());preview.value=(await api.post<MigrationPreview>('/migrations/legacy/preview',payload.value)).data;issue.value=preview.value.errors.join('；');}catch(reason){payload.value=null;issue.value=reason instanceof SyntaxError?'JSON 文件无法解析。':apiMessage(reason);}}
+async function runMigration(issue=error){if(!payload.value||!preview.value?.ready)return;busy.value=true;issue.value='';try{const{data}=await api.post('/migrations/legacy/import',payload.value);message.value=`迁移完成：${data.tasks} 个计划任务、${data.mainlineItems} 个路线步骤、${data.timeEntries} 条计时流水。`;await loadHistory();}catch(reason){issue.value=apiMessage(reason);}finally{busy.value=false;}}
+const migrate=()=>runMigration(),migratePc=()=>runMigration(migrationError);
 async function rollback(item:MigrationHistory){if(!confirm('将删除这一批迁移创建的周期计划和目标路线，原始 JSON 快照仍会保留。确认继续吗？'))return;busy.value=true;try{await api.post(`/migrations/legacy/${item.importId}/rollback`);message.value='迁移已回滚，原始快照仍保存在服务器。';error.value='';await loadHistory();}catch(reason){error.value=apiMessage(reason);}finally{busy.value=false;}}
-async function choosePc(file:File){if(readingFile.value||busy.value)return;readingFile.value=true;error.value='';try{await previewFile(file);}finally{readingFile.value=false;}}
+async function choosePc(file:File){if(readingFile.value||busy.value)return;readingFile.value=true;try{await previewFile(file,migrationError);}finally{readingFile.value=false;}}
 onMounted(()=>{
  const work=[loadSessions(),loadProfile()];
- if(hasSimpleWorkspaceLayout())void Promise.allSettled(work);
+ if(usesWorkspaceLayout())void Promise.allSettled(work);
  else Promise.all([loadHistory(),...work]).catch(reason=>{error.value=apiMessage(reason);});
-});
-watch(hasSimpleWorkspaceLayout,simple=>{
- if(!simple&&!legacyVisited.value)void loadHistory().catch(reason=>{if(!hasSimpleWorkspaceLayout())error.value=apiMessage(reason);});
 });
 </script>
 <template>
-<div v-if="hasSimpleWorkspaceLayout()" class="page pc-settings">
+<div v-if="usesWorkspaceLayout()" class="page pc-settings" :class="{'pc-settings--star':usesStarboundFields()}">
   <header class="page-head"><div><h1>设置</h1><p>调整外观，管理账号与数据。</p></div></header>
   <div class="pc-settings-tabs" role="tablist" aria-label="设置分类" @keydown="movePcTab">
     <button v-for="tab in pcSettingsTabs" :id="'pc-settings-tab-'+tab.id" :key="tab.id" type="button" role="tab" :aria-selected="pcTab===tab.id" :aria-controls="'pc-settings-panel-'+tab.id" :tabindex="pcTab===tab.id?0:-1" @click="pcTab=tab.id">{{tab.label}}</button>
@@ -147,14 +147,17 @@ watch(hasSimpleWorkspaceLayout,simple=>{
         <div class="pc-settings-columns pc-settings-data-columns">
       <section class="pc-settings-card" aria-labelledby="pc-migration-title">
         <h2 id="pc-migration-title">旧版备份迁移</h2><p>选择旧版导出的 JSON。先预检，确认后才会导入。</p>
-        <AiJsonFile label="选择旧版备份文件" :name="fileName" :disabled="busy||readingFile" @selected="choosePc"/>
-        <p v-if="readingFile" role="status">正在预检文件…</p>
-        <template v-if="preview">
-          <h3>预检结果</h3>
-          <dl class="pc-migration-metrics"><div v-for="[title,value] in [['计划',preview.plans],['任务',preview.tasks],['路线',preview.mainlines],['步骤',preview.mainlineItems],['复盘',preview.reflections],['计时',preview.timeEntries]]" :key="title"><dt>{{title}}</dt><dd>{{value}}</dd></div></dl>
-          <ul v-if="preview.warnings.length" class="warning-list"><li v-for="item in preview.warnings" :key="item">{{item}}</li></ul>
-        </template>
-        <button class="btn primary" type="button" :disabled="!preview?.ready||busy||readingFile" @click="migrate">{{busy?'处理中…':'确认迁移'}}</button>
+        <div class="pc-migration-flow">
+          <AiJsonFile label="选择旧版备份文件" :name="fileName" :disabled="busy||readingFile" @selected="choosePc"/>
+          <p v-if="readingFile" role="status">正在预检文件…</p>
+          <div v-if="preview" class="pc-migration-preview">
+            <h3>预检结果</h3>
+            <dl class="pc-migration-metrics"><div v-for="[title,value] in [['计划',preview.plans],['任务',preview.tasks],['路线',preview.mainlines],['步骤',preview.mainlineItems],['复盘',preview.reflections],['计时',preview.timeEntries]]" :key="title"><dt>{{title}}</dt><dd>{{value}}</dd></div></dl>
+            <ul v-if="preview.warnings.length" class="warning-list"><li v-for="item in preview.warnings" :key="item">{{item}}</li></ul>
+          </div>
+          <p v-if="migrationError" class="error-text" role="alert">{{migrationError}}</p>
+          <button class="btn primary" type="button" :disabled="!preview?.ready||busy||readingFile" @click="migratePc">{{busy?'处理中…':'确认迁移'}}</button>
+        </div>
       </section>
       <section class="pc-settings-card" aria-labelledby="pc-history-title">
         <h2 id="pc-history-title">迁移历史</h2>
@@ -177,7 +180,7 @@ watch(hasSimpleWorkspaceLayout,simple=>{
     </details>
   </div>
 </div>
-<div v-else class="page settings-page"><section class="page-head"><div><h1>设置</h1><p>界面偏好、账号安全与数据，各就其位。</p></div></section><div class="settings-tabs" role="tablist" aria-label="设置分类" @keydown="moveSettingTab"><button v-for="tab in settingsTabs" :id="'settings-tab-'+tab.id" :key="tab.id" type="button" role="tab" :aria-selected="activeTab===tab.id" :aria-controls="'settings-panel-'+tab.id" :tabindex="activeTab===tab.id?0:-1" @click="activeTab=tab.id">{{tab.label}}</button></div><p v-if="message" class="success-text">{{message}}</p><p v-if="error" class="error-text">{{error}}</p><div id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" v-show="activeTab==='appearance'"><section class="section"><ThemePreferences :theme="uiPreferences.theme" :show-ip="uiPreferences.showIp" @update:theme="changeUiPreference({ theme: $event })" @update:show-ip="changeUiPreference({ showIp: $event })"/><p v-if="!uiPreferenceStatus.persistent" role="status">当前设备无法保存偏好，本次显示已调整，重开可能恢复默认。</p></section></div><div id="settings-panel-security" role="tabpanel" aria-labelledby="settings-tab-security" v-show="activeTab==='security'"><section class="settings-grid account-grid"><form class="editor-card account-panel" @submit.prevent="saveProfile"><div><strong class="panel-number small">01</strong><h2>个人资料</h2><p>显示名称用于客户端顶部与后续协作界面，邮箱作为登录标识，不能在此处直接修改。</p></div><label>显示名称<input v-model="profile.displayName" maxlength="80" required/></label><label>登录邮箱<input :value="auth.user?.email" disabled/></label><button class="btn primary" :disabled="accountBusy">保存资料</button></form><form class="editor-card account-panel" @submit.prevent="changePassword"><div><strong class="panel-number small">02</strong><h2>修改密码</h2><p>修改成功后，所有设备都会退出，需使用新密码重新登录。</p></div><label>当前密码<input v-model="password.currentPassword" type="password" autocomplete="current-password" required/></label><label>新密码<input v-model="password.newPassword" type="password" minlength="10" pattern="(?=.*[A-Za-z])(?=.*\d).+" autocomplete="new-password" required/></label><label>确认新密码<input v-model="password.confirmPassword" type="password" autocomplete="new-password" required/></label><button class="btn danger" :disabled="accountBusy">更新密码并退出</button></form></section><EmailVerificationPanel/><EmailChangePanel/><section class="section"><div class="section-title"><div><strong class="panel-number small">03</strong><h2>登录会话</h2></div><button class="btn danger" :disabled="busy||!sessions.length" @click="logoutEverywhere">退出全部设备</button></div><div v-if="!sessions.length" class="empty">没有可用的刷新会话。</div><div v-for="item in sessions" :key="item.id" class="migration-row"><div><strong>{{item.current?'当前设备':'其他设备'}}</strong><p>登录于 {{new Date(item.createdAt).toLocaleString()}} · 到期 {{new Date(item.expiresAt).toLocaleString()}}</p></div><span class="migration-status">{{item.current?'CURRENT':'ACTIVE'}}</span><button class="btn danger" :disabled="busy" @click="revokeSession(item)">退出此设备</button></div></section></div><div id="settings-panel-data" role="tabpanel" aria-labelledby="settings-tab-data" v-show="activeTab==='data'"><LegacyRecyclingPanel/><section class="section settings-grid"><div><strong class="panel-number">04</strong><h2>选择旧版 JSON</h2><p>请从旧版计划控制台重新导出备份。新版导出会携带暑假计划、吉他和项目升级路线的任务目录。</p><p>较早的备份仍可上传，但预检会明确列出只能保存在原始快照中的数据。</p></div><div class="upload-box"><label class="file-button">选择 JSON<input type="file" accept="application/json,.json" @change="choose"/></label><strong>{{fileName||'尚未选择文件'}}</strong><template v-if="preview"><div class="migration-metrics"><span>计划 <b>{{preview.plans}}</b></span><span>任务 <b>{{preview.tasks}}</b></span><span>目标路线 <b>{{preview.mainlines}}</b></span><span>步骤 <b>{{preview.mainlineItems}}</b></span><span>复盘 <b>{{preview.reflections}}</b></span><span>计时 <b>{{preview.timeEntries}}</b></span></div><ul v-if="preview.warnings.length" class="warning-list"><li v-for="item in preview.warnings" :key="item">{{item}}</li></ul></template><button class="btn primary" :disabled="!preview?.ready||busy" @click="migrate">{{busy?'处理中…':'确认迁移'}}</button></div></section><section class="section"><div class="section-title"><div><strong class="panel-number small">05</strong><h2>迁移历史</h2></div><span>{{history.length}}</span></div><div v-if="!history.length" class="empty">还没有迁移记录。</div><div v-for="item in history" :key="item.importId" class="migration-row"><div><strong>{{item.sourceVersion}}</strong><p>{{item.importId}} · {{new Date(item.createdAt).toLocaleString()}}</p></div><span class="migration-status">{{item.status}}</span><button v-if="item.status==='COMPLETED'" class="btn danger" :disabled="busy" @click="rollback(item)">回滚本批</button></div></section><details class="client-roadmap"><summary>客户端支持</summary><section class="section"><strong class="panel-number">06</strong><h2>客户端路线</h2><div class="roadmap"><article><strong>Web</strong><p>Vue 3 当前实现，作为所有客户端的业务基准。</p></article><article><strong>Windows</strong><p>Tauri 客户端已提供，复用相同账号与业务 API。macOS 暂未提供安装包。</p></article><article><strong>Android</strong><p>Capacitor 客户端已提供给受邀成员测试，使用同一云端账号同步数据；官网 APK 下载暂未开放。</p></article><article><strong>微信小程序</strong><p>使用独立 UI 层复用账号和业务 API。</p></article></div></section></details></div></div></template>
+<div v-else class="page settings-page"><section class="page-head"><div><h1>设置</h1><p>界面偏好、账号安全与数据，各就其位。</p></div></section><div class="settings-tabs" role="tablist" aria-label="设置分类" @keydown="moveSettingTab"><button v-for="tab in settingsTabs" :id="'settings-tab-'+tab.id" :key="tab.id" type="button" role="tab" :aria-selected="activeTab===tab.id" :aria-controls="'settings-panel-'+tab.id" :tabindex="activeTab===tab.id?0:-1" @click="activeTab=tab.id">{{tab.label}}</button></div><p v-if="message" class="success-text">{{message}}</p><p v-if="error" class="error-text">{{error}}</p><div id="settings-panel-appearance" role="tabpanel" aria-labelledby="settings-tab-appearance" v-show="activeTab==='appearance'"><section class="section"><ThemePreferences :theme="uiPreferences.theme" @update:theme="changeUiPreference({ theme: $event })"/><p v-if="!uiPreferenceStatus.persistent" role="status">当前设备无法保存偏好，本次显示已调整，重开可能恢复默认。</p></section></div><div id="settings-panel-security" role="tabpanel" aria-labelledby="settings-tab-security" v-show="activeTab==='security'"><section class="settings-grid account-grid"><form class="editor-card account-panel" @submit.prevent="saveProfile"><div><strong class="panel-number small">01</strong><h2>个人资料</h2><p>显示名称用于客户端顶部与后续协作界面，邮箱作为登录标识，不能在此处直接修改。</p></div><label>显示名称<input v-model="profile.displayName" maxlength="80" required/></label><label>登录邮箱<input :value="auth.user?.email" disabled/></label><button class="btn primary" :disabled="accountBusy">保存资料</button></form><form class="editor-card account-panel" @submit.prevent="changePassword"><div><strong class="panel-number small">02</strong><h2>修改密码</h2><p>修改成功后，所有设备都会退出，需使用新密码重新登录。</p></div><label>当前密码<input v-model="password.currentPassword" type="password" autocomplete="current-password" required/></label><label>新密码<input v-model="password.newPassword" type="password" minlength="10" pattern="(?=.*[A-Za-z])(?=.*\d).+" autocomplete="new-password" required/></label><label>确认新密码<input v-model="password.confirmPassword" type="password" autocomplete="new-password" required/></label><button class="btn danger" :disabled="accountBusy">更新密码并退出</button></form></section><EmailVerificationPanel/><EmailChangePanel/><section class="section"><div class="section-title"><div><strong class="panel-number small">03</strong><h2>登录会话</h2></div><button class="btn danger" :disabled="busy||!sessions.length" @click="logoutEverywhere">退出全部设备</button></div><div v-if="!sessions.length" class="empty">没有可用的刷新会话。</div><div v-for="item in sessions" :key="item.id" class="migration-row"><div><strong>{{item.current?'当前设备':'其他设备'}}</strong><p>登录于 {{new Date(item.createdAt).toLocaleString()}} · 到期 {{new Date(item.expiresAt).toLocaleString()}}</p></div><span class="migration-status">{{item.current?'CURRENT':'ACTIVE'}}</span><button class="btn danger" :disabled="busy" @click="revokeSession(item)">退出此设备</button></div></section></div><div id="settings-panel-data" role="tabpanel" aria-labelledby="settings-tab-data" v-show="activeTab==='data'"><LegacyRecyclingPanel/><section class="section settings-grid"><div><strong class="panel-number">04</strong><h2>选择旧版 JSON</h2><p>请从旧版计划控制台重新导出备份。新版导出会携带暑假计划、吉他和项目升级路线的任务目录。</p><p>较早的备份仍可上传，但预检会明确列出只能保存在原始快照中的数据。</p></div><div class="upload-box"><label class="file-button">选择 JSON<input type="file" accept="application/json,.json" @change="choose"/></label><strong>{{fileName||'尚未选择文件'}}</strong><template v-if="preview"><div class="migration-metrics"><span>计划 <b>{{preview.plans}}</b></span><span>任务 <b>{{preview.tasks}}</b></span><span>目标路线 <b>{{preview.mainlines}}</b></span><span>步骤 <b>{{preview.mainlineItems}}</b></span><span>复盘 <b>{{preview.reflections}}</b></span><span>计时 <b>{{preview.timeEntries}}</b></span></div><ul v-if="preview.warnings.length" class="warning-list"><li v-for="item in preview.warnings" :key="item">{{item}}</li></ul></template><button class="btn primary" :disabled="!preview?.ready||busy" @click="migrate">{{busy?'处理中…':'确认迁移'}}</button></div></section><section class="section"><div class="section-title"><div><strong class="panel-number small">05</strong><h2>迁移历史</h2></div><span>{{history.length}}</span></div><div v-if="!history.length" class="empty">还没有迁移记录。</div><div v-for="item in history" :key="item.importId" class="migration-row"><div><strong>{{item.sourceVersion}}</strong><p>{{item.importId}} · {{new Date(item.createdAt).toLocaleString()}}</p></div><span class="migration-status">{{item.status}}</span><button v-if="item.status==='COMPLETED'" class="btn danger" :disabled="busy" @click="rollback(item)">回滚本批</button></div></section><details class="client-roadmap"><summary>客户端支持</summary><section class="section"><strong class="panel-number">06</strong><h2>客户端路线</h2><div class="roadmap"><article><strong>Web</strong><p>Vue 3 当前实现，作为所有客户端的业务基准。</p></article><article><strong>Windows</strong><p>Tauri 客户端已提供，复用相同账号与业务 API。macOS 暂未提供安装包。</p></article><article><strong>Android</strong><p>Capacitor 客户端已提供给受邀成员测试，使用同一云端账号同步数据；官网 APK 下载暂未开放。</p></article><article><strong>微信小程序</strong><p>使用独立 UI 层复用账号和业务 API。</p></article></div></section></details></div></div></template>
 <style scoped>
 .pc-settings{--settings-space:12px}
 .pc-settings .page-head{padding-block:12px 16px;border:0}
@@ -241,6 +244,9 @@ watch(hasSimpleWorkspaceLayout,simple=>{
 .pc-settings-file input::file-selector-button{min-height:30px;cursor:pointer;margin-right:9px;border:1px solid var(--line);border-radius:5px;background:var(--blue-soft);color:var(--blue);font:inherit}
 .pc-migration-metrics{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0}
 .pc-migration-metrics div{display:flex;gap:4px}.pc-migration-metrics dd{margin:0;font-weight:700}
+.pc-migration-flow{display:grid;gap:12px;margin-top:12px;min-width:0}
+.pc-migration-flow>p,.pc-migration-preview :is(h3,ul){margin:0}
+.pc-migration-flow>.btn{justify-self:start}
 .pc-settings :deep(.btn){max-width:100%;white-space:normal}
 @media(max-width:850px){.pc-settings-columns{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:680px){
@@ -250,4 +256,37 @@ watch(hasSimpleWorkspaceLayout,simple=>{
  .pc-security-login :deep(.email-verification .btn),.pc-security-details :deep(.email-change-panel .btn){width:auto;flex:0 1 auto}
 }
 @media(max-width:430px){.pc-settings-tabs{column-gap:2px}.pc-settings-tabs button{padding-inline:8px}}
+.pc-settings--star{
+ --settings-star-band:#f5edf8;--settings-star-border:#d6c6e4;--settings-star-ink:#513280;--settings-star-accent:#533487;
+}
+.pc-settings--star .page-head{
+ margin-bottom:12px;padding:14px 16px;border:1px solid var(--settings-star-border);border-inline-start:3px solid #bc465b;
+ border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--settings-star-band));
+}
+.pc-settings--star :is(.page-head h1,.pc-settings-card>h2,.pc-settings-legacy>summary),
+.pc-settings--star :deep(:is(.appearance-options>legend,.appearance-pet>h2,.pc-backup-overview h2)){color:var(--settings-star-ink)}
+.pc-settings--star .pc-settings-tabs{
+ padding:4px;border:1px solid var(--settings-star-border);border-radius:9px;background:var(--settings-star-band);
+}
+.pc-settings--star .pc-settings-tabs button{border:1px solid transparent;border-radius:6px;color:var(--settings-star-ink)}
+.pc-settings--star .pc-settings-tabs button[aria-selected=false]:hover{background:var(--paper);border-color:var(--settings-star-border)}
+.pc-settings--star .pc-settings-tabs button[aria-selected=true]{color:#fff;background:var(--settings-star-accent);border-color:var(--settings-star-accent)}
+.pc-settings--star .pc-settings-tabs button[aria-selected=true]:hover{background:#43276f;border-color:#43276f}
+.pc-settings--star .pc-settings-card,
+.pc-settings--star :deep(:is(.appearance-options,.appearance-pet,.pc-backup-overview,.recycling-panel)){border-color:var(--settings-star-border)}
+.pc-settings--star :deep(.appearance-choice){border-color:var(--settings-star-border)}
+.pc-settings--star :deep(.appearance-choice:not(:has(input:checked)):hover){background:var(--settings-star-band)}
+.pc-settings--star :deep(.appearance-choice:has(input:checked)){
+ border-color:var(--settings-star-accent);background:#eee3f7;box-shadow:inset 2px 0 var(--settings-star-accent);
+}
+.pc-settings--star :deep(.appearance-choice-label strong){color:var(--settings-star-ink)}
+.pc-settings--star :is(.pc-security-details,.pc-session-footer,.pc-settings-list li){border-color:var(--settings-star-border)}
+.pc-settings--star :deep(.backup-tools){border-color:var(--settings-star-border)}
+.pc-settings--star .pc-settings-legacy[open]>summary{background:var(--settings-star-band);border-radius:6px;padding:4px 6px}
+.pc-settings--star :deep(.btn:not(.primary,.danger,[aria-pressed=true],[aria-current=true]):not(:disabled)){color:var(--settings-star-ink);border-color:var(--settings-star-border)}
+.pc-settings--star :deep(.btn:not(.primary,.danger,[aria-pressed=true],[aria-current=true]):hover:not(:disabled)){background:var(--settings-star-band);border-color:var(--settings-star-ink)}
+.pc-settings--star :deep(.btn.primary:not(.danger):not(:disabled)){color:#fff;background:var(--settings-star-accent);border-color:var(--settings-star-accent)}
+.pc-settings--star :deep(.btn.primary:not(.danger):hover:not(:disabled)){background:#43276f;border-color:#43276f}
+.pc-settings--star :deep(:is(button,a,input,summary):focus-visible),
+.pc-settings--star :deep(.appearance-choice:has(input:focus-visible)){outline:2px solid #2557bd;outline-offset:2px}
 </style>

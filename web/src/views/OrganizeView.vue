@@ -9,7 +9,8 @@ import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import {validPlanDate} from '@/pcPlanFields';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import type {PageResponse,Plan,MainlineItem,Todo} from '@/types';
 type RouteSummary={id:string;name:string;version:number;paused:boolean;archived:boolean;deletedAt:string|null;total:number;completed:number};
 type Preview={checksum:string;tasks:number;stages:number;tags:number;milestones:number;changes:{id:string;title:string;beforeDate:string;afterDate:string;beforeMinutes:number;afterMinutes:number;beforeTag:string|null;afterTag:string|null}[];protectedItems:{id:string;title:string;reason:string}[];warnings:string[]};
@@ -32,7 +33,7 @@ const noteDetails=computed(()=>new Map((todos.value?.content??[]).map(item=>{
 })));
 function toggleTodoNote(id:string){if(expandedTodoNotes.value.has(id))expandedTodoNotes.value.delete(id);else expandedTodoNotes.value.add(id);}
 const locked=computed(()=>busy.value||!!pending.value),canApply=computed(()=>ready.value&&!requiresConnection()&&!queue.value&&!busy.value);
-const desk=computed(hasSimpleWorkspaceLayout),batchEarliest=shiftDate(localDate(),1);
+const desk=computed(usesWorkspaceLayout),batchEarliest=shiftDate(localDate(),1);
 const placeholder={value:'',label:'请选择'};
 const mainTabs=[{value:'COPY',label:'计划复制'},{value:'BATCH',label:'批量调整'},{value:'HISTORY',label:'历史查询'}];
 const historyTabs=[{value:'ROUTES',label:'路线与步骤'},{value:'TODOS',label:'待办'}];
@@ -142,7 +143,7 @@ onMounted(()=>run(async()=>{pending.value=await readPrivateDraft<Pending>(scope,
   await Promise.all([loadPlans(),loadRoutes()]);if(context())ready.value=true;
 }));
 </script>
-<template><div class="page organize-page" :class="{'organize-page--simple':desk}">
+<template><div class="page organize-page" :class="{'organize-page--simple':desk,'organize-page--star':usesStarboundFields()}">
   <header class="page-head"><div><h1>编排与历史</h1><p v-if="!desk">复用结构、调整未来节奏，让长期目标按自己的时间推进。</p></div><router-link class="btn organize-sync" to="/sync">查看同步队列</router-link></header>
   <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
   <p v-if="queue" class="helper-text">当前设备有 {{queue}} 项本地操作。先处理同步，再进行复制或批量调整；不会自动清空队列。</p>
@@ -319,4 +320,25 @@ onMounted(()=>run(async()=>{pending.value=await readPrivateDraft<Pending>(scope,
 @media(max-width:800px){.organize-page--simple .record-row{display:grid;grid-template-columns:minmax(0,1fr)}}
 @media(max-width:800px){.organize-page--simple .organize-todo-link{justify-self:start;max-inline-size:100%;white-space:normal}}
 @media(max-width:700px){.organize-page--simple :is(.organize-copy-fields,.organize-batch-dates){grid-template-columns:minmax(0,1fr)}}
+.organize-page--star{
+ --organize-star-band:#f5edf8;--organize-star-border:#d6c6e4;--organize-star-ink:#513280;--organize-star-accent:#533487;
+}
+.organize-page--star .page-head{
+ margin-bottom:12px;padding:14px 16px;border:1px solid var(--organize-star-border);
+ border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--organize-star-band));
+}
+.organize-page--star :is(h1,h2,.organize-subheading,.organize-result-head h3,.organize-result-head h4,.organize-preview-overview dd,.difference span){color:var(--organize-star-ink)}
+.organize-page--star :is(.organize-work,.organize-history,.preview-panel){background:var(--paper);border:1px solid var(--organize-star-border);border-radius:10px}
+.organize-page--star :is(.organize-history-tabs,.organize-subheading,.organize-preview-overview,.organize-preview-overview>div,.difference,.record-row,.steps-panel,.organize-preview-protected,.organize-preview-confirm){border-color:var(--organize-star-border)}
+.organize-page--star :is(.organize-route-filters,.organize-step-filters,.organize-todo-filters,.organize-result-head,.organize-preview-overview){background:var(--organize-star-band);border:1px solid var(--organize-star-border);border-radius:8px}
+.organize-page--star :is(.organize-route-filters,.organize-step-filters,.organize-todo-filters,.organize-result-head){padding:8px 10px}
+.organize-page--star label>input:not([type=checkbox]){background:var(--paper);border-color:var(--organize-star-border);color:var(--ink)}
+.organize-page--star input[type=checkbox]{accent-color:var(--organize-star-accent)}
+.organize-page--star .btn:not(.primary,.danger,:disabled,[aria-pressed=true]){color:var(--organize-star-ink);border-color:var(--organize-star-border);background:var(--paper)}
+.organize-page--star .btn:not(.primary,.danger,:disabled,[aria-pressed=true]):hover{background:var(--organize-star-band);border-color:var(--organize-star-ink)}
+.organize-page--star :is(.organize-main-tabs,.organize-history-tabs,.record-row) .btn[aria-pressed=true],
+.organize-page--star .btn.primary:not(.danger,:disabled){color:#fff;background:var(--organize-star-accent);border-color:var(--organize-star-accent)}
+.organize-page--star :is(.organize-main-tabs,.organize-history-tabs,.record-row) .btn[aria-pressed=true]:hover:not(:disabled),
+.organize-page--star .btn.primary:not(.danger,:disabled):hover{background:#43276f;border-color:#43276f}
+.organize-page--star :is(.btn,input):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 </style>

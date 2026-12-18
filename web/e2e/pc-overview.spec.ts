@@ -45,6 +45,65 @@ async function fixture(page:Page,{theme='simple',empty=false}={}){
 }
 async function choose(page:Page,name:string,value:string){await page.getByRole('combobox',{name,exact:true}).click();await page.getByRole('listbox').getByRole('option',{name:value,exact:true}).click();}
 
+test('Starbound overview preserves item kind colors, category contrast and independent paging',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars'});await f.open();
+ const root=page.locator('.pc-overview--star'), list=root.getByRole('region',{name:'汇总事项列表'});
+ const categories=root.getByRole('navigation',{name:'事项日期分类'});
+ const today=categories.getByRole('button',{name:/今日待完成/}),overdue=categories.getByRole('button',{name:/已逾期/});
+ await expect(root.getByRole('heading',{name:'今日与提醒'})).toHaveCSS('color','rgb(81, 50, 128)');
+ await expect(root.getByRole('region',{name:'事项筛选'})).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(list.getByRole('heading',{name:/合成计划.*第 1 页/})).toBeVisible();
+ await expect(list.locator('.plan-tag-pill i')).toHaveCSS('background-color','rgb(0, 47, 167)');
+ await expect(today).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(today).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(today.locator('strong')).toHaveCSS('color','rgb(255, 255, 255)');
+ await today.hover();await expect(today).toHaveCSS('background-color','rgb(67, 39, 111)');
+ await expect(today).toHaveCSS('color','rgb(255, 255, 255)');
+ await page.mouse.move(0,0);await today.focus();await page.keyboard.press('Tab');
+ await expect(overdue).toBeFocused();await expect(overdue).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Enter');
+ await expect(overdue).toHaveAttribute('aria-pressed','true');await expect(overdue).toHaveCSS('color','rgb(255, 255, 255)');
+ await list.getByRole('button',{name:'下一页',exact:true}).click();
+ await expect(list.getByRole('heading',{name:'逾期事项 6'})).toBeVisible();
+ await page.screenshot({path:info.outputPath('star-overview-overdue-wide.png')});
+ await page.setViewportSize({width:410,height:820});
+ const upcoming=categories.getByRole('button',{name:/即将到期/});await upcoming.press('Enter');
+ await expect(upcoming).toHaveAttribute('aria-pressed','true');await expect(upcoming).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(list.getByRole('heading',{name:'即将到期事项 1'})).toBeVisible();
+ await list.getByRole('button',{name:'下一页',exact:true}).click();
+ await expect(list.getByRole('heading',{name:'即将到期事项 6'})).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(410);
+ await page.screenshot({path:info.outputPath('star-overview-upcoming-410.png')});
+ await today.press('Enter');await choose(page,'模式','今日待办');
+ await expect(list.locator('.plan-tag-pill i')).toHaveCSS('background-color','rgb(14, 116, 144)');
+ await expect(list.getByRole('link',{name:'查看并处理'})).toHaveAttribute('href',`#/todos?date=${day}&focus=TODO-0`);
+ const settings=root.getByRole('button',{name:'站内提醒设置'});await settings.press('Enter');
+ await expect(settings).toHaveAttribute('aria-expanded','true');await expect(settings).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(root.getByRole('button',{name:'保存提醒设置'})).toBeVisible();
+ expect(f.seen.filter(req=>req.method==='PUT')).toHaveLength(0);
+});
+
+test('Starbound overview styles do not apply to Windows simple or ordinary star Web',async({page,browser})=>{
+ const f=await fixture(page);await f.open();
+ await expect(page.locator('.pc-overview')).toBeVisible();
+ await expect(page.locator('.pc-overview--star')).toHaveCount(0);
+ const web=await browser.newPage({baseURL:new URL(page.url()).origin});
+ try{
+  await web.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),person.id);
+  await web.route('**/api/**',route=>{
+   const replies:Record<string,unknown>={
+    '/api/auth/config':{apiVersion:1,registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-overview',user:person},
+    '/api/auth/me':person,'/api/daily/reminders':demo,'/api/daily/items':{content:[],page:0,totalElements:0,totalPages:0}
+   };
+   return route.fulfill({json:replies[new URL(route.request().url()).pathname]??[]});
+  });
+  await web.goto('/overview');
+  await expect(web.locator('html')).toHaveAttribute('data-ui-theme','stars');
+  await expect(web.getByRole('heading',{name:'今日与提醒',exact:true})).toBeVisible();
+  await expect(web.locator('.pc-overview--star')).toHaveCount(0);
+ }finally{await web.close();}
+});
+
 test('workbench uses the same query keys, restores page one after filter changes and ignores older results',async({page},info)=>{
   const f=await fixture(page);await f.open();
   const work=page.locator('.overview-workbench');
@@ -87,7 +146,9 @@ test('reminder opt-in preserves draft on canceled reload and disables saving off
   page.once('dialog',d=>d.dismiss());await page.getByRole('button',{name:'读取云端设置',exact:true}).click();await expect(ahead).toHaveValue('7');
   await save.click();await expect(page.getByText(/站内提醒设置已保存/)).toBeVisible();
   expect(f.seen.filter(r=>r.method==='PUT').map(r=>JSON.parse(r.body??''))).toEqual([{...demo,enabled:true,lookAheadDays:7}]);
-  await context.setOffline(true);await expect(save).toBeDisabled();
+  await context.setOffline(true);
+  await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+  await expect(save).toBeDisabled();
   await page.setViewportSize({width:410,height:690});
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:info.outputPath('overview-offline-narrow.png'),fullPage:true});

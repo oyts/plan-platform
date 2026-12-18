@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue';
 import { normalizeHex, hexToRgb, rgbToHex } from '@/colors';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 const p=withDefaults(defineProps<{slots:readonly {color:string}[];disabled?:boolean;label?:string}>(),{label:'标签颜色'});
 const color=defineModel<string>({required:true});
+const starLayout=computed(usesStarboundFields);
 const emit=defineEmits<{validity:[valid:boolean]}>();
 const uid=useId(),hex=ref(''),rgb=ref<(string|number)[]>([]),mode=ref<'HEX'|'RGB'>('HEX');
 const basic=['#002FA7','#245C9C','#006C67','#3A6E3C','#647228','#8F6817','#9D4D27','#AB414D','#864B80','#56488E','#565E6E','#282F3B'];
@@ -14,7 +16,7 @@ function setHex(value:string){mode.value='HEX';hex.value=value;const next=normal
 function setRgb(index:number,value:string){mode.value='RGB';rgb.value[index]=value;const next=rgbToHex(rgb.value);if(next){hex.value=next;color.value=next;}}
 </script>
 <template>
-  <fieldset class="tag-colors" :disabled="p.disabled" :aria-describedby="!valid?`${uid}-error`:undefined">
+  <fieldset class="tag-colors" :class="{ 'tag-colors--star':starLayout }" :disabled="p.disabled" :aria-describedby="!valid?`${uid}-error`:undefined">
     <legend>{{p.label}}</legend>
     <div class="tag-color-top"><label>自定义<input type="color" :value="normalizeHex(color)??'#002FA7'" :aria-label="`自定义${p.label}`" @input="apply(($event.target as HTMLInputElement).value.toUpperCase())"/></label><label>HEX<input :value="hex" maxlength="7" :aria-invalid="!valid&&mode==='HEX'" placeholder="#002FA7" @input="setHex(($event.target as HTMLInputElement).value)"/></label></div>
     <div class="tag-rgb"><label v-for="(channel,index) in ['R','G','B']" :key="channel">{{ channel }}<input :value="rgb[index]" inputmode="numeric" maxlength="3" :aria-invalid="!valid&&mode==='RGB'" @input="setRgb(index,($event.target as HTMLInputElement).value)"/></label></div>
@@ -36,4 +38,16 @@ function setRgb(index:number,value:string){mode.value='RGB';rgb.value[index]=val
 .tag-swatches{display:grid;gap:6px}.tag-swatches strong{font-size:.78rem;color:var(--muted)}
 .tag-slots{grid-template-columns:repeat(auto-fill,28px);gap:7px}
 .tag-slots button{width:28px;height:28px;min-height:28px}.tag-slots button[aria-pressed=true]{outline:1px solid var(--blue);outline-offset:2px}
+
+.tag-colors--star{--tag-control-line:#bcaacf;border-color:#cbb9dc;border-radius:10px}
+.tag-colors--star legend{color:#39234e}
+fieldset.tag-colors.tag-colors--star :is(.tag-color-top,.tag-rgb) label input:not([type=color]){border-color:var(--tag-control-line);color:#251d38;background:#fff}
+.tag-colors--star input[type=color]{border:1px solid var(--tag-control-line);border-radius:8px;background:#fff}
+fieldset.tag-colors.tag-colors--star :is(.tag-color-top,.tag-rgb) label input[aria-invalid=true]{border-color:#a62c43;box-shadow:inset 0 0 0 1px #a62c43}
+.tag-colors--star .tag-slots button{position:relative;border-color:var(--tag-control-line);border-radius:6px}
+.tag-colors--star .tag-slots button[aria-pressed=true]{outline:none;box-shadow:none}
+.tag-colors--star .tag-slots button[aria-pressed=true]::before,.tag-colors--star .tag-slots button[aria-pressed=true]::after{content:"";position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);pointer-events:none}
+.tag-colors--star .tag-slots button[aria-pressed=true]::before{width:16px;height:16px;border:1px solid #37244e;border-radius:50%;background:#fff}
+.tag-colors--star .tag-slots button[aria-pressed=true]::after{width:13px;height:13px;background:#37244e;mask:url('../ui-foundation/icons/check.svg') center/contain no-repeat}
+.tag-colors--star .tag-slots button:focus-visible,.tag-colors--star input:focus-visible{outline:2px solid #2557bd;outline-offset:1px}
 </style>

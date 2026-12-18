@@ -48,6 +48,54 @@ async function setup(page:Page,theme:'simple'|'stars'='simple'){
  return state;
 }
 const files=(page:Page)=>page.evaluate(()=>(window as unknown as {dataProbe:{files:{fileName:string;body:string}[]}}).dataProbe.files);
+test('Windows star data center keeps formats, file preview and explicit restoration independent',async({page},info)=>{
+ const state=await setup(page,'stars'),root=page.locator('.pc-data-center--star');
+ const exportTab=button(page,'导出'),backupTab=button(page,'备份与恢复');
+ await expect(root).toBeVisible();
+ await expect(exportTab).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await exportTab.hover();await expect(exportTab).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(root.locator('.data-center-modes > section')).toHaveCount(3);
+ const review=root.getByText('导出复盘',{exact:true});
+ await review.press('Enter');
+ await expect(root.getByRole('group',{name:'计划复盘导出格式'})).toBeVisible();
+ await page.screenshot({path:info.outputPath('data-star-exports-wide.png')});
+ await button(page,'导出 Markdown').click();
+ await expect.poll(async()=>(await files(page)).some(f=>f.fileName.endsWith('.md'))).toBe(true);
+ await backupTab.press('Enter');await expect(backupTab).toHaveCSS('color','rgb(255, 255, 255)');
+ await backupTab.blur();await page.keyboard.press('Tab');await backupTab.focus();
+ await expect(backupTab).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await button(page,'下载私有 JSON 备份').click();
+ await expect.poll(async()=>(await files(page)).some(f=>f.fileName.endsWith('.json'))).toBe(true);
+ const chooser=page.waitForEvent('filechooser');await button(page,'选择私有 JSON 备份').click();
+ await (await chooser).setFiles({name:'synthetic-star.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(file))});
+ expect(state.previews).toBe(0);
+ const preview=button(page,'只读预检，不恢复数据');await expect(preview).toBeDisabled();
+ await root.getByRole('checkbox',{name:/同意将文件发送/}).check();await preview.click();
+ await expect(root.locator('.data-preview')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ const restore=button(page,'确认恢复为新副本');await expect(restore).toBeDisabled();
+ await page.setViewportSize({width:410,height:730});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await restore.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('data-star-preflight-narrow.png')});
+ await root.getByRole('checkbox',{name:/确认恢复为新副本/}).check();
+ await expect(restore).toHaveCSS('color','rgb(255, 255, 255)');expect(state.restores).toHaveLength(0);
+ await restore.click();await expect(root.getByRole('status').filter({hasText:'恢复批次 synthetic-batch 已完成'})).toBeVisible();
+ expect(state.restores[0]).toMatchObject({backup:file,checksum,confirmed:true});
+ await page.evaluate(()=>{location.hash='/settings?tab=data';});
+ await expect(page.locator('.pc-data-center--star')).toHaveCount(0);
+});
+
+test('ordinary star Web data center does not acquire the Windows surfaces',async({page})=>{
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),id);
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname,user={id,role:'USER',email:'test@example.test',displayName:'网页合成用户'};
+  const replies:Record<string,unknown>={'/api/auth/config':{registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-data-test',user},'/api/auth/me':user,'/api/plans':[{id:plan,name:'合成周期计划'}]};
+  await route.fulfill({json:replies[path]??[]});
+ });
+ await page.goto('/exports');await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.getByRole('heading',{name:'个人数据中心'})).toBeVisible();
+ await expect(page.locator('.pc-data-center--star')).toHaveCount(0);
+});
+
 test('PC groups exports by source and preserves formats, range and cancel feedback',async({page},info)=>{
  const state=await setup(page);
  await expect(button(page,'导出')).toHaveAttribute('aria-pressed','true');
@@ -79,7 +127,7 @@ test('PC groups exports by source and preserves formats, range and cancel feedba
  const saved=await files(page);expect(saved).toHaveLength(8);expect(saved[0].fileName).toMatch(/\.csv$/);expect(saved[0].body).toBe('\uFEFF合成,内容');expect(saved[3].fileName).toMatch(/\.md$/);expect(saved[3].body).toBe('# 合成复盘');
  await page.evaluate(()=>{(window as unknown as {dataProbe:{cancel:boolean}}).dataProbe.cancel=true;});
  await menu.click();await formats.getByRole('button',{name:'导出 CSV',exact:true}).click();
- await expect(page.getByRole('status')).toHaveText('已取消保存，未写入文件。');expect(await files(page)).toHaveLength(8);
+ await expect(page.locator('.data-center-exports').getByRole('status').filter({hasText:'已取消保存，未写入文件。'})).toBeVisible();expect(await files(page)).toHaveLength(8);
  state.failure=true;await button(page,'下载统计 CSV').click();await expect(page.getByRole('alert')).toHaveText('合成文件生成失败');
  await page.screenshot({path:info.outputPath('exports-wide.png')});
 });

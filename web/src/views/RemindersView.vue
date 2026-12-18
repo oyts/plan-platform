@@ -4,7 +4,8 @@ import {onBeforeRouteLeave} from 'vue-router';
 import {api,apiMessage,currentQueueOwner,serverScope} from '@/api/client';
 import {requiresConnection} from '@/connectionState';
 import {isAndroid,isDesktop,isNativeClient,nativeInvoke} from '@/desktop';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
+import { usesDesktopWorkspaceLayout, usesWebWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 import {useAuthStore} from '@/stores/auth';
 import {disableDeviceReminders,enableDeviceReminders,nativeReminderStatus,notificationDefaults,type ReminderPreferences,type ReminderDevice,type ReminderNativeStatus} from '@/reminders';
 import PlanConfirm from '@/components/PlanConfirm.vue';
@@ -13,7 +14,7 @@ import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ReflectionReminderRules from '@/components/ReflectionReminderRules.vue';
 const auth=useAuthStore(),prefs=reactive(notificationDefaults());
 const devices=ref<ReminderDevice[]>([]),native=ref<ReminderNativeStatus|null>(null),ready=ref(false),busy=ref(false),message=ref(''),error=ref('');
-const desktop=computed(isSimplePlanDesktop);
+const desktop=computed(usesDesktopWorkspaceLayout);
 const localLoading=ref(false),rulesLoading=ref(false),devicesLoading=ref(false),rulesReady=ref(false),devicesReady=ref(false);
 const localError=ref(''),localActionError=ref(''),rulesError=ref(''),saveError=ref(''),devicesError=ref(''),revokeError=ref('');
 const localNotice=ref(''),rulesNotice=ref(''),devicesNotice=ref('');
@@ -144,7 +145,7 @@ onMounted(()=>{mounted=true;if(desktop.value)readDesktop();else void load();wind
 onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',beforeUnload);});
 </script>
 <template>
-<div v-if="desktop" class="page pc-reminders">
+<div v-if="desktop" class="page pc-reminders" :class="{'pc-reminders--star':usesStarboundFields()}">
   <header class="page-head pc-reminder-page-head">
     <div><h1>系统通知与事项提醒</h1><p>单独管理本机通知和随账号同步的提醒规则。</p></div>
     <router-link class="btn pc-reminder-in-app" to="/overview#reminder-settings">站内提醒设置</router-link>
@@ -262,8 +263,30 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
 <div v-else class="page reminders-page"><section class="page-head"><div><h1>系统通知与事项提醒</h1><p>规则随账号同步；是否在本设备通知，由你决定。</p></div><button class="btn" :disabled="busy" @click="load">重新读取状态</button></section>
 <p v-if="error" role="alert" class="error-text">{{error}}</p><p v-if="message" role="status" class="success-text">{{message}}</p>
 <section class="section device-summary"><div><h2>本设备</h2><p v-if="!isNativeClient()">网页版仅提供打开页面且联网时的站内提醒，不承诺关闭浏览器后投递。下方规则可同步至原生客户端。</p><p v-else>{{native?.enabled?'已开启系统提醒':'系统提醒未开启'}} · {{native?.permission===true?'系统允许通知':native?.permission===false?'系统通知尚未授权':'系统许可状态无法读取，投递由系统决定'}}<template v-if="isAndroid()"> · {{native?.exact?'允许精确调度':'系统调度可能延迟'}}</template></p><p>默认关闭。首次开启才申请通知权限，不自动修改系统安全或省电设置。</p></div><div class="button-row" v-if="isNativeClient()"><button class="btn primary" :disabled="busy||!ready" @click="toggle">{{native?.enabled?'关闭本设备提醒':'开启本设备提醒'}}</button><button v-if="isAndroid()&&!native?.exact" class="btn" :disabled="busy" @click="exact">申请精确提醒</button></div></section>
-<form v-if="ready" @submit.prevent="save"><section class="section reminder-rules"><article><h2>周期任务提前提醒</h2><label class="check"><input type="checkbox" v-model="prefs.advanceEnabled"/>提前提醒</label><label>提前分钟<input type="number" v-model.number="prefs.advanceMinutes" min="1" max="120" required/></label><p>只提醒有开始时间、尚未开始的任务；没有时间的任务不会被擅自安排。</p></article><article><h2>到点开始提醒</h2><label class="check"><input type="checkbox" v-model="prefs.startEnabled"/>到点提醒</label><p>到计划开始时间了，是否开始？已经开始、暂停或完成的事项不会再次作为“未开始”提醒。</p></article><article><h2>今日待办收尾</h2><label class="check"><input type="checkbox" v-model="prefs.todoEnabled"/>待办收尾提醒</label><label>每日时间<input type="time" v-model="prefs.todoTime" required/></label><p>仅当天仍有未完成待办时提醒，不把长期目标路线算作今日欠账。</p></article></section>
-<section class="section reminder-options"><div><h2>时间与隐私</h2><label>提醒时区<select v-model="prefs.zone"><option value="Asia/Shanghai">北京时间 Asia/Shanghai</option><option value="UTC">UTC</option><option value="Asia/Tokyo">东京 Asia/Tokyo</option><option value="America/New_York">纽约 America/New_York</option><option value="Europe/London">伦敦 Europe/London</option></select></label><label class="check"><input type="checkbox" v-model="prefs.hideDetails"/>隐藏通知中的事项正文</label><p>默认不展示任务标题。Android锁屏通知使用私密可见性；系统仍可能按自己的设置展示。</p></div><div><h2>免打扰与主设备</h2><label class="check"><input type="checkbox" v-model="prefs.quietEnabled"/>启用免打扰</label><div class="time-pair"><label>开始<input type="time" v-model="prefs.quietFrom" required/></label><label>结束<input type="time" v-model="prefs.quietUntil" required/></label></div><label>主提醒设备<select v-model="prefs.primaryDeviceId"><option :value="null">各已开启设备分别提醒</option><option v-for="d in devices.filter(x=>x.enabled)" :key="d.id" :value="d.id">{{d.label}}</option></select></label><p>免打扰期间跳过，不在结束后一口气补发。主设备选择在联网核对时生效。</p></div></section><button class="btn primary" :disabled="busy">保存提醒规则</button></form>
+<form v-if="ready" @submit.prevent="save"><section class="section reminder-rules"><article><h2>周期任务提前提醒</h2><label class="check"><input type="checkbox" v-model="prefs.advanceEnabled"/>提前提醒</label><label>提前分钟<input type="number" v-model.number="prefs.advanceMinutes" min="1" max="120" required/></label><p>只提醒有开始时间、尚未开始的任务；没有时间的任务不会被擅自安排。</p></article><article><h2>到点开始提醒</h2><label class="check"><input type="checkbox" v-model="prefs.startEnabled"/>到点提醒</label><p>到计划开始时间了，是否开始？已经开始、暂停或完成的事项不会再次作为“未开始”提醒。</p></article><article><h2>今日待办收尾</h2><label class="check"><input type="checkbox" v-model="prefs.todoEnabled"/>待办收尾提醒</label>
+  <PlanTimeInput v-if="usesWebWorkspaceLayout()" v-model="prefs.todoTime" label="每日时间" :disabled="busy" required minute-only/>
+  <label v-else>每日时间<input type="time" v-model="prefs.todoTime" required/></label>
+  <p>仅当天仍有未完成待办时提醒，不把长期目标路线算作今日欠账。</p></article></section>
+<section class="section reminder-options">
+  <div><h2>时间与隐私</h2>
+    <ScheduleSelect v-if="usesWebWorkspaceLayout()" v-model="prefs.zone" label="提醒时区" :options="zoneOptions" :disabled="busy"/>
+    <label v-else>提醒时区<select v-model="prefs.zone"><option value="Asia/Shanghai">北京时间 Asia/Shanghai</option><option value="UTC">UTC</option><option value="Asia/Tokyo">东京 Asia/Tokyo</option><option value="America/New_York">纽约 America/New_York</option><option value="Europe/London">伦敦 Europe/London</option></select></label>
+    <label class="check"><input type="checkbox" v-model="prefs.hideDetails"/>隐藏通知中的事项正文</label><p>默认不展示任务标题。Android锁屏通知使用私密可见性；系统仍可能按自己的设置展示。</p>
+  </div>
+  <div><h2>免打扰与主设备</h2>
+    <label class="check"><input type="checkbox" v-model="prefs.quietEnabled"/>启用免打扰</label>
+    <div class="time-pair">
+      <template v-if="usesWebWorkspaceLayout()">
+        <PlanTimeInput v-model="prefs.quietFrom" label="免打扰开始" :disabled="busy" required minute-only/>
+        <PlanTimeInput v-model="prefs.quietUntil" label="免打扰结束" :disabled="busy" required minute-only/>
+      </template>
+      <template v-else><label>开始<input type="time" v-model="prefs.quietFrom" required/></label><label>结束<input type="time" v-model="prefs.quietUntil" required/></label></template>
+    </div>
+    <ScheduleSelect v-if="usesWebWorkspaceLayout()" :model-value="prefs.primaryDeviceId??''" label="主提醒设备" :options="deviceOptions" :disabled="busy" @update:model-value="prefs.primaryDeviceId=$event||null"/>
+    <label v-else>主提醒设备<select v-model="prefs.primaryDeviceId"><option :value="null">各已开启设备分别提醒</option><option v-for="d in devices.filter(x=>x.enabled)" :key="d.id" :value="d.id">{{d.label}}</option></select></label>
+    <p>免打扰期间跳过，不在结束后一口气补发。主设备选择在联网核对时生效。</p>
+  </div>
+</section><button class="btn primary" :disabled="busy">保存提醒规则</button></form>
 <section class="section"><h2>已授权的提醒设备</h2><p v-if="!devices.length">尚未开启任何提醒设备。</p><article v-for="d in devices" :key="d.id" class="device-row"><div><strong>{{d.label}}</strong><p>{{d.platform}} · {{d.enabled?'已授权':'已关闭'}} · 到期 {{new Date(d.expiresAt).toLocaleString()}}</p></div><button v-if="d.enabled" class="btn" :disabled="busy" @click="revoke(d)">关闭这台设备提醒</button></article></section>
 <section class="section"><h2>投递边界</h2><p>发出前联网核对，离线或状态无法核实时不发“尚未完成”通知。出现本地未同步操作时，本设备提醒会关闭，避免按旧云端状态通知；同步完成后可手动重新开启，不会自动清理队列。</p><p>正常后台可由系统唤醒；关机、系统强停、通知被禁用、省电策略或超过5分钟的延迟可能导致本次提醒跳过。其他端改期、完成或关闭提醒不是远程即时推送，下一次核对后才生效。</p><p v-if="isDesktop()">Windows使用当前用户的单次计划任务唤醒，无需管理员权限或常驻轮询；只有用户保持登录时投递。点击通知使用同服务器网页版查看事项，浏览器可能需要另行登录。</p><p v-if="isAndroid()">Android重启后由系统重新核对并安排；强行停止后需本人重新打开。精确时间由系统授权和节电策略决定。点击通知返回计划舱，不直接修改任务。</p><router-link to="/overview#reminder-settings">站内提醒设置</router-link></section></div></template>
 <style scoped>
@@ -304,6 +327,40 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
 .pc-reminder-devices li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;align-items:center;padding-block:8px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .pc-reminder-device-name span{color:var(--blue);font-size:.75rem}
 .pc-reminder-in-app{text-align:center;text-decoration:none}
+.pc-reminders--star{
+ --reminder-star-band:#f5edf8;--reminder-star-border:#d6c6e4;--reminder-star-ink:#513280;--reminder-star-accent:#533487;
+}
+.pc-reminders--star .page-head{
+ margin-bottom:12px;padding:14px 16px;border:1px solid var(--reminder-star-border);
+ border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--reminder-star-band));
+}
+.pc-reminders--star :is(h1,h2,h3,.pc-reminder-device-name span){color:var(--reminder-star-ink)}
+.pc-reminders--star :deep(.reflection-reminder-head h2){color:var(--reminder-star-ink)}
+.pc-reminders--star .pc-reminder-card{border-color:var(--reminder-star-border);border-radius:10px}
+.pc-reminders--star .pc-reminder-status{
+ padding:8px 10px;border:1px solid var(--reminder-star-border);border-radius:8px;background:var(--reminder-star-band);
+}
+.pc-reminders--star :is(.pc-reminder-advanced,.pc-reminder-options,.pc-reminder-rules,.pc-reminder-rule,.pc-reminder-save,.pc-reminder-devices li){border-color:var(--reminder-star-border)}
+.pc-reminders--star :deep(.reflection-reminder-row){border-color:var(--reminder-star-border)}
+.pc-reminders--star :is(.pc-reminder-advanced[open] summary,.pc-reminder-advanced summary:hover){background:var(--reminder-star-band)}
+.pc-reminders--star .pc-reminder-advanced summary{border-radius:inherit;color:var(--reminder-star-ink)}
+.pc-reminders--star .pc-reminder-input input{background:var(--paper);border-color:var(--reminder-star-border);color:var(--ink)}
+.pc-reminders--star :deep(.reflection-reminder-row>label){display:flex;align-items:center;gap:7px}
+.pc-reminders--star .pc-reminder-check input[type=checkbox],
+.pc-reminders--star :deep(.reflection-reminder-row input[type=checkbox]){
+ margin:0;padding:0;flex:0 0 18px;inline-size:18px;block-size:18px;min-block-size:0;accent-color:var(--reminder-star-accent)
+}
+.pc-reminders--star .btn:not(.primary,.danger,:disabled),
+.pc-reminders--star :deep(.reflection-reminder-head .btn:not(.primary,:disabled)){color:var(--reminder-star-ink);border-color:var(--reminder-star-border);background:var(--paper)}
+.pc-reminders--star .btn:not(.primary,.danger,:disabled):hover,
+.pc-reminders--star :deep(.reflection-reminder-head .btn:not(.primary,:disabled):hover){background:var(--reminder-star-band);border-color:var(--reminder-star-ink)}
+.pc-reminders--star .btn.primary:not(.danger,:disabled),
+.pc-reminders--star :deep(.reflection-reminder-head .btn.primary:not(:disabled)){color:#fff;background:var(--reminder-star-accent);border-color:var(--reminder-star-accent)}
+.pc-reminders--star .btn.primary:not(.danger,:disabled):hover,
+.pc-reminders--star :deep(.reflection-reminder-head .btn.primary:not(:disabled):hover){background:#43276f;border-color:#43276f}
+.pc-reminders--star :is(a,button,input,summary):focus-visible,
+.pc-reminders--star :deep(.reflection-reminder-row input:focus-visible),
+.pc-reminders--star :deep(.reflection-reminder-head button:focus-visible){outline:2px solid #2557bd;outline-offset:2px}
 @media(max-width:1100px){.pc-reminder-options{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:1050px){.pc-reminder-rule{grid-template-columns:minmax(0,180px) minmax(0,250px)}.pc-rule-detail{grid-column:1/-1}}
 @media(max-width:640px){.pc-reminder-rule,.pc-reminder-devices li{grid-template-columns:minmax(0,1fr)}.pc-reminder-rule h3+.pc-rule-detail{grid-column:1/-1}.pc-reminder-devices .btn{justify-self:start}}

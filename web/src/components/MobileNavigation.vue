@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { requiredClientUpdate, updateRouteAllowed } from '@/clientUpdates';
 import { isNativeClient } from '@/desktop';
-import {isSimpleWebWorkspace} from '@/simpleWorkspace';
+import {usesWebWorkspaceLayout} from '@/workspaceLayout';
 import { workspace } from '@/workspace';
 import {primaryNavigation,navigationGroups} from '@/navigationCatalog';
 import NavigationGroups from './NavigationGroups.vue';
@@ -18,7 +18,7 @@ const primary = computed(() => primaryNavigation(workspace.mode));
 const groups=computed(()=>navigationGroups(workspace.mode,auth.user?.role==='ADMIN',isNativeClient()));
 const secondary=computed(()=>groups.value.flatMap(group=>group.items));
 const exactOrChild=(path:string)=>path==='/'?route.path==='/':route.path===path||route.path.startsWith(path+'/');
-const moreActive = computed(() => isSimpleWebWorkspace()
+const moreActive = computed(() => usesWebWorkspaceLayout()
   ? !primary.value.some(item=>exactOrChild(item.path))&&secondary.value.some(item=>exactOrChild(item.path))
   : secondary.value.some(item => item.path === route.path));
 function allowed(path: string) { return !requiredClientUpdate() || updateRouteAllowed(path); }
@@ -28,7 +28,7 @@ function logout() { open.value = false; emit('logout'); }
 <template>
   <nav class="mobile-navigation" :class="{ 'mobile-navigation--todo': workspace.mode === 'todo' }" aria-label="手机主导航">
     <template v-for="item in primary" :key="item.path">
-      <router-link v-if="allowed(item.path)" :to="item.path" :class="{active:isSimpleWebWorkspace()?exactOrChild(item.path):item.path==='/'?route.path==='/':route.path.startsWith(item.path)}"><ThemeNavIcon :path="item.path"/><span>{{ item.label }}</span></router-link>
+      <router-link v-if="allowed(item.path)" :to="item.path" :class="{active:usesWebWorkspaceLayout()?exactOrChild(item.path):item.path==='/'?route.path==='/':route.path.startsWith(item.path)}"><ThemeNavIcon :path="item.path"/><span>{{ item.label }}</span></router-link>
       <button v-else disabled type="button"><AppIcon :name="item.icon"/><span>{{ item.label }}</span></button>
     </template>
     <button type="button" :class="{ active: moreActive || open }" :aria-expanded="open" aria-haspopup="dialog" @click="open = true"><AppIcon name="more"/><span>更多</span></button>

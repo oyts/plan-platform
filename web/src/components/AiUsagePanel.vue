@@ -10,7 +10,9 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import {shiftDate} from '@/todos';
 import {validScheduleDate} from '@/scheduleWindow';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
 const props=defineProps<{compact?:boolean}>();
+const useCalendar=usesWorkspaceLayout;
 const dates=usageDates(),from=ref(dates.from),to=ref(dates.to),report=ref<UsageReport|null>(null),busy=ref(false),error=ref('');
 const earliest=shiftDate(dates.to,-89);
 const endMax=computed(()=>[shiftDate(from.value,30),dates.to].sort()[0]);
@@ -26,10 +28,10 @@ const trendRows=computed(()=>report.value?.days.map(day=>({date:day.date,value:d
 watch(()=>[report.value?.from,report.value?.to],([start,end],[oldStart,oldEnd])=>{if(start!==oldStart||end!==oldEnd)dayPage.value=1;});
 watch(dayPages,count=>{dayPage.value=Math.min(dayPage.value,count);});
 const stateColor=(state:string)=>state==='SUCCEEDED'?'#047857':state==='FAILED'?'#B42318':state==='UNKNOWN'?'#98610A':'#002FA7';
-function setFrom(value:string){from.value=value;if(to.value>endMax.value)to.value=endMax.value;}
+function setFrom(value:string){from.value=value;if(props.compact&&to.value>endMax.value)to.value=endMax.value;}
 async function load(page=0,range={from:from.value,to:to.value},filter=applied.value,recentOnly=false){
  if(busy.value)return;
- if(props.compact&&(!validScheduleDate(range.from)||!validScheduleDate(range.to)||range.from<earliest||range.from>range.to||range.to>dates.to||shiftDate(range.from,30)<range.to)){error.value='请选择最近 90 天内、不超过 31 天的统计范围。';return;}
+ if(useCalendar()&&(!validScheduleDate(range.from)||!validScheduleDate(range.to)||range.from<earliest||range.from>range.to||range.to>dates.to||shiftDate(range.from,30)<range.to)){error.value='请选择最近 90 天内、不超过 31 天的统计范围。';return;}
  lastRequest.value={...range,page,filter:{...filter},recentOnly};busy.value=true;error.value='';recentError.value='';
  try{
    const read=(index:number)=>api.get<UsageReport>('/admin/ai/usage',{params:{...range,page:index,size:10,member:props.compact&&filter.member||undefined,state:props.compact&&filter.state||undefined}});
@@ -55,7 +57,7 @@ onMounted(()=>load());
 </script>
 <template><section class="section ai-usage" :class="{'pc-usage':compact}" aria-labelledby="ai-usage-title"><header class="section-title"><div><h2 id="ai-usage-title">AI 用量与运行状态</h2><p>只统计请求元数据，不展示成员对话、草稿或私人计划。</p></div></header>
 <form class="usage-filter" @submit.prevent="load()">
-  <template v-if="compact"><ScheduleDatePicker :model-value="from" label="统计开始日期" :today="dates.to" :min="earliest" :max="to" :disabled="busy" required @update:model-value="setFrom"/><ScheduleDatePicker v-model="to" label="统计结束日期" :today="dates.to" :min="from" :max="endMax" :disabled="busy" required/></template>
+  <template v-if="useCalendar()"><ScheduleDatePicker :model-value="from" label="统计开始日期" :today="dates.to" :min="earliest" :max="to" :disabled="busy" required @update:model-value="setFrom"/><ScheduleDatePicker v-model="to" label="统计结束日期" :today="dates.to" :min="from" :max="endMax" :disabled="busy" required/></template>
   <template v-else><label>统计开始日期<input v-model="from" type="date" :max="to" :disabled="busy" required /></label><label>统计结束日期<input v-model="to" type="date" :min="from" :max="dates.to" :disabled="busy" required /></label></template>
   <button class="btn" :class="{primary:compact}" :disabled="busy">{{busy?'正在读取…':'刷新用量'}}</button><small v-if="compact">北京时间 · 单次最多 31 天</small>
 </form>

@@ -71,6 +71,99 @@ async function go(page:Page,path='/routes'){await page.evaluate(target=>{locatio
 const list=(page:Page)=>page.getByRole('region',{name:/其他目标路线|我的目标路线/});
 const feature=(page:Page)=>page.getByRole('region',{name:'接着做这一步'});
 
+test('Starbound continue shows actual route colors and semantic states without changing recommendations',async({page,context},info)=>{
+ const data=fixtures.map(row=>({...row,color:row.id==='running'?'#269384':'#b44279'}));
+ const state=await open(page,{data,theme:'stars'});await go(page);
+ const root=page.locator('.pc-route-continue--star');
+ await expect(feature(page).getByRole('heading',{name:'当前进行的步骤'})).toBeVisible();
+ await expect(feature(page).locator('.pc-route-swatch')).toHaveCSS('background-color','rgb(38, 147, 132)');
+ await expect(feature(page).locator('[data-tone=active]')).toHaveText('正在进行');
+ await expect(feature(page).locator('[data-tone=active]')).toHaveCSS('background-color','rgb(238, 229, 248)');
+ const progress=feature(page).getByRole('progressbar');
+ await expect(progress).toHaveAttribute('value','1');
+ await expect(progress).toHaveAttribute('max','3');
+ await expect(progress).toHaveCSS('background-color','rgb(228, 214, 238)');
+ await expect(list(page).locator('[data-tone=paused]')).toHaveText('路线已暂停');
+ const dest=feature(page).getByRole('link',{name:'继续这条路线'});
+ await dest.focus();await expect(dest).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.screenshot({path:info.outputPath('star-continue-wide.png')});
+ await page.setViewportSize({width:410,height:780});
+ await list(page).getByRole('button',{name:'下一页'}).click();
+ await expect(list(page).locator('[data-tone=waiting]')).toHaveText('等待前置步骤');
+ const partial=list(page).locator('article').filter({hasText:'部分完成的路线'});
+ await expect(partial.locator('[data-tone=partial]')).toHaveCSS('background-color','rgb(255, 241, 216)');
+ await expect(partial.locator('.pc-route-swatch')).toHaveCSS('background-color','rgb(180, 66, 121)');
+ await expect(partial.getByRole('link')).toHaveAttribute('href','#/mainlines?line=partial');
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(410);
+ await page.screenshot({path:info.outputPath('star-continue-410.png')});
+ await dest.focus();await page.keyboard.press('Enter');
+ await expect(page).toHaveURL(/#\/mainlines\?line=running$/);
+ expect(state.mutations+state.writes.length).toBe(0);
+ const simple=await context.newPage();
+ try{
+  await open(simple);await go(simple);
+  await expect(feature(simple)).toBeVisible();
+  await expect(simple.locator('.pc-route-continue--star,.pc-route-swatch')).toHaveCount(0);
+ }finally{await simple.close();}
+ await expect(root).toHaveCount(0);
+});
+
+test('Starbound mainlines preserves route colors, progress and stage navigation',async({page},info)=>{
+ const state=await open(page,{theme:'stars'});
+ await go(page,'/mainlines?line=partial');
+ const main=page.locator('.pc-route-manage--star');
+ const selected=main.locator('.pc-line-choice[aria-current=true]');
+ await expect(selected).toContainText('部分完成的路线');
+ await expect(selected.locator('i')).toHaveCSS('background-color','rgb(49, 83, 164)');
+ await expect(selected).toHaveCSS('background-color','rgb(238, 227, 247)');
+ const listPages=main.getByRole('navigation',{name:'路线列表分页'});
+ await expect(listPages.getByRole('status')).toHaveText('2 / 2');
+ const track=main.getByRole('progressbar',{name:'路线步骤完成进度'});
+ await expect(track).toHaveAttribute('value','1');
+ await expect(track).toHaveAttribute('max','2');
+ await expect(track).toHaveCSS('background-color','rgb(228, 214, 238)');
+ const stage=main.locator('.route-stage');
+ const toggle=stage.locator('.route-stage-toggle');
+ await expect(toggle).toHaveAttribute('aria-expanded','true');
+ await page.screenshot({path:info.outputPath('star-mainlines-wide.png')});
+ await toggle.focus();await page.keyboard.press('Space');
+ await expect(toggle).toHaveAttribute('aria-expanded','false');
+ await expect(toggle).toBeFocused();
+ await expect(toggle).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Enter');
+ await expect(stage.locator('[data-step-status=PARTIAL]')).toHaveCSS('background-color','rgb(255, 241, 216)');
+ await expect(stage.locator('[data-step-status=COMPLETED]')).toHaveCSS('background-color','rgb(229, 243, 233)');
+ await expect(main.locator('.pc-route-recycle')).toHaveCSS('color','rgb(173, 40, 75)');
+ await page.setViewportSize({width:410,height:780});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(410);
+ await page.screenshot({path:info.outputPath('star-mainlines-410.png')});
+ await listPages.getByRole('button',{name:'上一页'}).click();
+ await main.getByRole('button',{name:/正在推进的路线/}).click();
+ await expect(main.getByRole('heading',{name:'正在推进的路线'})).toBeVisible();
+ expect(state.mutations+state.writes.length+state.deleted.length).toBe(0);
+});
+
+test('Starbound mainlines surfaces stay off Windows simple and ordinary star Web',async({page,browser})=>{
+ await open(page);await go(page,'/mainlines?line=running');
+ await expect(page.locator('.pc-route-manage')).toBeVisible();
+ await expect(page.locator('.pc-route-manage--star')).toHaveCount(0);
+ const web=await browser.newPage();
+ const user={id:'01000000-0000-4000-8000-000000000002',role:'USER',email:'web-route@example.test',displayName:'网页路线验收'};
+ try{
+  await web.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+  await web.route('**/api/**',route=>{
+   const values:Record<string,unknown>={'/api/auth/config':{apiVersion:1,serverVersion:'0.1.32'},'/api/auth/refresh':{accessToken:'synthetic-web-session',user},'/api/auth/me':user,'/api/mainlines':fixtures};
+   return route.fulfill({json:values[new URL(route.request().url()).pathname]??[]});
+  });
+  await web.goto(new URL('/mainlines?line=running',page.url()).href);
+  await expect(web.getByRole('heading',{name:'正在推进的路线'})).toBeVisible();
+  await expect(web.locator('.pc-route-manage--star')).toHaveCount(0);
+  await web.goto(new URL('/routes',page.url()).href);
+  await expect(feature(web)).toBeVisible();
+  await expect(web.locator('.pc-route-continue--star,.pc-route-swatch')).toHaveCount(0);
+ }finally{await web.close();}
+});
+
 test('PC route management differentiates status and only labels active timers as timing',async({page},info)=>{
  const route=line('states','练习路线',[
    item('complete','已完成练习','COMPLETED'),
@@ -138,7 +231,7 @@ test('PC picks the first available route in API order without a timer and hides 
  await open(page,{data});await go(page);
  await expect(feature(page).getByRole('heading',{name:'第 1 次小练习'})).toBeVisible();
  await expect(feature(page).getByText('部分完成',{exact:true})).toHaveAttribute('data-tone','partial');
- await expect(feature(page).getByText('已记录 0 小时 5 分')).toBeVisible();
+ await expect(feature(page).getByText('已记录 5 分',{exact:true})).toBeVisible();
  await expect(feature(page).locator('summary')).toHaveCount(0);
  await expect(list(page).locator('article')).toHaveCount(4);
  await expect(list(page).getByRole('group',{name:'路线分页'})).toHaveCount(0);
@@ -260,6 +353,18 @@ test('PC route management distinguishes loading, failure and empty; stars keeps 
  await stars.getByRole('button',{name:'添加步骤',exact:true}).click();
  await expect(stars.getByLabel('验收项（每行一项）')).toBeVisible();
  await stars.close();
+});
+
+test('Starbound alignment also reaches the route step checklist',async({page})=>{
+ await open(page,{theme:'stars'});await go(page,'/mainlines?line=running');
+ await expect(page.getByRole('heading',{name:'正在推进的路线'})).toBeVisible();
+ await page.getByRole('button',{name:'添加步骤',exact:true}).click();
+ const editor=page.getByRole('dialog',{name:'添加步骤'});
+ await editor.getByRole('button',{name:'添加验收项'}).click();
+ const field=editor.getByRole('textbox',{name:'验收项 2',exact:true}),button=editor.getByRole('button',{name:'移除验收项 2',exact:true});
+ await expect(field).toBeFocused();const a=(await field.boundingBox())!,b=(await button.boundingBox())!;
+ expect(Math.abs(a.y+a.height/2-b.y-b.height/2)).toBeLessThanOrEqual(1);
+ await button.click();await expect(editor.getByRole('textbox',{name:'验收项 1',exact:true})).toBeFocused();
 });
 
 test('PC route management prioritizes a running stage, resets on search and route changes, and keeps editor contracts',async({page},info)=>{
@@ -404,6 +509,54 @@ test('PC route management stacks its panels and handles new-route retry, focus, 
  expect(state.creates).toEqual(Array(2).fill({name:'新建第七条',description:'合成路线说明',executionMode:'SEQUENTIAL',color:'#AABBCC'}));
  await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
  await expect(trigger).toBeDisabled();expect(state.creates).toHaveLength(2);
+});
+
+test('Starbound progress tracks preserve real Windows counts, pagination and cached reads',async({page},info)=>{
+ const near=line('near','只差一步',Array.from({length:200},(_,i)=>({...item('near-'+i,'练习 '+i,i===199?'PENDING':'COMPLETED'),accumulatedSeconds:i===0?3600:0})));
+ const state=await open(page,{theme:'stars',data:[fixtures[0],fixtures[1],fixtures[3],fixtures[4],near,fixtures[6]]});
+ state.fail=true;await go(page,'/route-progress');
+ await expect(page.getByRole('alert')).toContainText('合成路线读取失败');
+ state.fail=false;await page.getByRole('button',{name:'重新读取路线'}).press('Enter');
+ const pageBody=page.locator('.route-progress--star'),rows=pageBody.locator('.pc-progress-row');
+ const summary=pageBody.locator('.pc-progress-summary');
+ await expect(rows).toHaveCount(5);
+ expect(await summary.locator('.pc-progress-route-total').evaluate(el=>getComputedStyle(el,'::after').maskImage)).toMatch(/^url\(/);
+ expect(await summary.getByText('完成步骤',{exact:true}).evaluate(el=>getComputedStyle(el,'::before').maskImage)).toMatch(/^url\(/);
+ await expect(summary.getByRole('progressbar',{name:'总体完成进度'})).toHaveCSS('background-color','rgb(233, 222, 243)');
+ for(const [name,percent,value,max] of [['先返回的路线','0%','0','3'],['正在推进的路线','33%','1','3'],['已完成的路线','100%','1','1'],['只差一步','99%','199','200']]){
+  const row=rows.filter({hasText:name}),bar=row.getByRole('progressbar',{name:`${name}完成进度`});
+  await expect(row.getByText(percent,{exact:true})).toBeVisible();
+  await expect(bar).toHaveAttribute('value',value);await expect(bar).toHaveAttribute('max',max);
+ }
+ await expect(rows.filter({hasText:'只差一步'})).toContainText('1 小时');
+ const zero=rows.filter({hasText:'尚未拆分的路线'});await expect(zero.getByText('尚未添加步骤')).toBeVisible();await expect(zero.getByRole('progressbar')).toHaveCount(0);
+ await pageBody.screenshot({path:info.outputPath('starbound-route-progress-1280.png')});
+ await page.setViewportSize({width:410,height:740});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await pageBody.screenshot({path:info.outputPath('starbound-route-progress-410.png')});
+ const nav=page.getByRole('navigation',{name:'各路线进度分页'});
+ await nav.getByRole('button',{name:'下一页'}).press('Enter');await expect(rows).toHaveCount(1);
+ await expect(rows.getByRole('link')).toHaveAttribute('href','#/mainlines?line=resumable');
+ await go(page,'/help');await expect(page.getByRole('heading',{name:'帮助与版本',exact:true})).toBeVisible();
+ const reads=state.reads;await page.evaluate(()=>window.dispatchEvent(new Event('offline')));await go(page,'/route-progress');
+ await expect(page.getByText('正在查看本机缓存，路线进展可能尚未更新。')).toBeVisible();await expect(rows).toHaveCount(5);
+ expect(state.reads).toBe(reads);expect(state.mutations).toBe(0);
+});
+
+test('Starbound progress artwork stays off ordinary Windows simple and Web stars',async({page,context})=>{
+ await open(page);await go(page,'/route-progress');
+ const css=async(p:Page)=>p.locator('.pc-progress-route-total').evaluate(el=>getComputedStyle(el,'::after').maskImage);
+ await expect(page.getByRole('progressbar',{name:'总体完成进度'})).toBeVisible();expect(await css(page)).toBe('none');
+ const web=await context.newPage();
+ const user={id:'web-progress-shared',role:'USER',email:'web-progress@example.test',displayName:'网页进展'};
+ await web.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+ await web.route('**/api/**',route=>{
+  const p=new URL(route.request().url()).pathname;
+  return route.fulfill({json:p==='/api/auth/me'?user:p==='/api/auth/refresh'?{accessToken:'synthetic-progress',user}:p==='/api/mainlines'?fixtures:p==='/api/auth/config'?{apiVersion:1}:[]});
+ });
+ await web.goto('/route-progress');await expect(web.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(web.getByRole('progressbar',{name:'总体完成进度'})).toBeVisible();expect(await css(web)).toBe('none');
+ await expect(web.locator('.pc-progress-row').first().getByRole('link')).toHaveAttribute('href','/mainlines?line=pending');
 });
 
 test('PC route progress aligns recorded time and steps, with usable pagination and links',async({page},info)=>{

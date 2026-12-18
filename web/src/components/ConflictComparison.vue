@@ -8,7 +8,7 @@ import AppSheet from './AppSheet.vue';
 import ScheduleSelect from './ScheduleSelect.vue';
 import PlanGrowText from './PlanGrowText.vue';
 import ThemeStatusIcon from '@/ui-foundation/ThemeStatusIcon.vue';
-const props=defineProps<{operation:OfflineOperation|null;compact?:boolean;destination?:string;discarding?:boolean;fitWebViewport?:boolean}>();const emit=defineEmits<{close:[];replaced:[];discard:[OfflineOperation]}>();
+const props=defineProps<{operation:OfflineOperation|null;compact?:boolean;destination?:string;discarding?:boolean;fitWebViewport?:boolean;starSurface?:boolean}>();const emit=defineEmits<{close:[];replaced:[];discard:[OfflineOperation]}>();
 const cloud=ref<EditableSnapshot|null>(null),error=ref(''),busy=ref(false),confirmed=ref(false);const choices=reactive<Record<string,string>>({}),edited=reactive<Record<string,string>>({});
 const reading=ref(false),readError=ref('');
 const options=[{value:'',label:'请主动选择'},{value:'CLOUD',label:'保留云端'},{value:'LOCAL',label:'采用本机'},{value:'EDIT',label:'手动填写'}];
@@ -32,7 +32,7 @@ async function submit(){const operation=props.operation,snapshot=cloud.value,own
   }catch(e){error.value=apiMessage(e);}finally{busy.value=false;}
 }
 </script>
-<template><AppSheet :open="!!operation" title="比较并重新提交" title-id="conflict-comparison-title" :busy="busy||reading||discarding" :fit-web-viewport="fitWebViewport" @close="emit('close')"><section class="conflict-comparison" :inert="discarding">
+<template><AppSheet :open="!!operation" title="比较并重新提交" title-id="conflict-comparison-title" :busy="busy||reading||discarding" :fit-web-viewport="fitWebViewport" @close="emit('close')"><section class="conflict-comparison" :class="{'pc-conflict--star':starSurface}" :inert="discarding">
   <p><ThemeStatusIcon name="conflict"/>仅比较你选择的这一条操作。不会扫描其他计划，也不会自动合并或发送修改。</p><div v-if="readError"><p class="error-text" role="alert">{{compact?'读取云端失败：':''}}{{readError}}</p><button v-if="compact" class="btn" type="button" :disabled="requiresConnection()" @click="read()">重新读取云端</button></div><p v-if="error" class="error-text" role="alert">{{compact?'未生成本机操作：':''}}{{error}}</p><p v-if="reading||busy" role="status">{{compact&&busy?'正在生成本机操作…':'正在读取最新内容…'}}</p>
   <template v-if="cloud"><p>{{operation?.base?'下方包含编辑时的共同基础、本机修改及最新云端版本。':'旧操作没有可靠共同基础，只能展示本机与云端两方内容；不推测哪一方先改。'}}</p><p>最新云端版本：{{cloud.version}}。选择后会生成新的本机操作，还需回到同步中心提交；若云端再次变化，仍会返回冲突。</p>
     <div v-if="allowed" class="button-row"><button class="btn" :disabled="busy" @click="chooseAll('CLOUD')">全部保留云端</button><button class="btn" :disabled="busy" @click="chooseAll('LOCAL')">全部采用本机</button></div>
@@ -44,4 +44,15 @@ async function submit(){const operation=props.operation,snapshot=cloud.value,own
 <style scoped>
 .pc-conflict-other{justify-content:space-between;flex-wrap:wrap}.pc-conflict-other>a{display:inline-flex;align-items:center;text-decoration:none}
 .conflict-comparison{display:grid;gap:20px;min-width:0}.comparison-field{border-top:1px solid var(--line);padding-top:20px;display:grid;gap:16px}.comparison-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}.comparison-values section{background:var(--canvas);padding:12px;min-width:0}.comparison-values h4{color:var(--blue);margin:0 0 10px}.comparison-values p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.conflict-comparison label{display:grid;gap:8px}.conflict-comparison .check{display:flex;align-items:start;gap:10px}.check input{width:20px;height:20px;min-height:20px;flex:0 0 20px;accent-color:var(--blue)}.conflict-comparison textarea{min-width:0;width:100%}@media(max-width:600px){.comparison-values{grid-template-columns:minmax(0,1fr)}}
+.pc-conflict--star{
+  --sync-star-band:#f5edf8;--sync-star-border:#d6c6e4;--sync-star-ink:#513280;--sync-star-accent:#533487;
+}
+.pc-conflict--star .comparison-field{border-color:var(--sync-star-border)}
+.pc-conflict--star .comparison-values section{background:var(--sync-star-band);border:1px solid var(--sync-star-border);border-radius:8px}
+.pc-conflict--star .comparison-values h4{color:var(--sync-star-ink)}
+.pc-conflict--star .btn:not(.primary,.danger):not(:disabled){color:var(--sync-star-ink);border-color:var(--sync-star-border)}
+.pc-conflict--star .btn:not(.primary,.danger):hover:not(:disabled){background:var(--sync-star-band);border-color:var(--sync-star-ink)}
+.pc-conflict--star .btn.primary:not(:disabled){background:var(--sync-star-accent);border-color:var(--sync-star-accent);color:#fff}
+.pc-conflict--star .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-conflict--star .btn:focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 </style>

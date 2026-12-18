@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { useId } from 'vue';
+import { computed, useId } from 'vue';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 const props=withDefaults(defineProps<{label:string;maxlength?:number;disabled?:boolean;placeholder?:string;required?:boolean}>(),{maxlength:8000});
 const value=defineModel<string>({required:true});
 const id=useId();
+const starField=computed(usesStarboundFields);
 </script>
 <template>
-  <div class="grow-field">
+  <div class="grow-field" :class="{ 'starbound-field':starField }">
     <label :for="id">{{ props.label }}</label>
     <div class="grow-body" :data-text="value+' '">
       <textarea :id="id" v-model="value" :maxlength="props.maxlength" :disabled="props.disabled" :placeholder="props.placeholder" :required="props.required" rows="2"/>

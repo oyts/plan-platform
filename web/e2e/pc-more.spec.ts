@@ -17,14 +17,65 @@ async function fixture(page:Page,{role='USER',required=false,theme='simple'}={})
      :cmd==='desktop_request'?w.pcMoreApi(args.request):cmd==='reminder_status'?{enabled:false}:cmd==='desktop_check_update'?{version:'0.1.31',notes:'合成验收',mandatory:true}:null};
  },{server,user,required,theme});
  await page.goto(required?'/#/desktop':'/#/');
+ if(!required)await expect(page.getByRole('heading',{name:'今日控制台',exact:true})).toBeVisible();
  const trigger=page.locator('.desktop-navigation').getByRole('button',{name:'更多',exact:true}),menu=page.getByRole('dialog',{name:'更多功能'});
  await expect(trigger).toBeVisible();
  return {trigger,menu,open:async()=>{await trigger.click();await expect(menu).toBeVisible();}};
 }
+test('Starbound more styles the same links in wide and narrow Windows sheets',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars'});
+ await page.evaluate(()=>{location.hash='/stats';});
+ await expect(page).toHaveURL(/#\/stats$/);
+ await f.open();
+ const group=f.menu.getByRole('navigation',{name:'当前工作区'});
+ const current=group.getByRole('link',{name:'统计',exact:true});
+ await expect(current).toHaveAttribute('aria-current','page');
+ await expect(current).toHaveCSS('color','rgb(81, 50, 128)');
+ await expect(current).toHaveCSS('background-color','rgb(238, 227, 247)');
+ await current.hover();await expect(current).toHaveCSS('background-color','rgb(230, 214, 241)');
+ await expect(f.menu.locator('.navigation-group--star-more')).toHaveCount(4);
+ await expect(group.locator('svg,img').first()).toBeVisible();
+ await f.menu.getByRole('button',{name:'关闭面板'}).focus();await page.keyboard.press('Tab');
+ await expect(current).toBeFocused();await expect(current).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.screenshot({path:info.outputPath('star-more-wide.png')});
+ await page.keyboard.press('Escape');await expect(f.menu).toBeHidden();await expect(f.trigger).toBeFocused();
+ await page.setViewportSize({width:390,height:760});
+ const narrow=page.locator('.mobile-navigation').getByRole('button',{name:'更多',exact:true});
+ await expect(narrow).toBeVisible();await narrow.press('Enter');
+ await expect(f.menu.locator('.navigation-group--star-more')).toHaveCount(4);
+ await expect(f.menu.getByRole('link',{name:'统计',exact:true})).toHaveCSS('background-color','rgb(238, 227, 247)');
+ expect(await f.menu.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('star-more-390.png')});
+ await f.menu.getByRole('link',{name:'设置',exact:true}).press('Enter');
+ await expect(page).toHaveURL(/#\/settings$/);await expect(f.menu).toBeHidden();
+});
+
+test('Starbound more keeps required-update restrictions and leaves ordinary star Web unchanged',async({page,browser})=>{
+ const f=await fixture(page,{role:'ADMIN',required:true,theme:'stars'});await f.open();
+ await expect(f.menu.locator('.navigation-group--star-more').first()).toBeVisible();
+ await expect(f.menu.locator('[aria-disabled=true]').first()).toContainText('更新客户端后可用');
+ await expect(f.menu.getByRole('link',{name:'管理中心',exact:true})).toHaveCount(0);
+ await expect(f.menu.getByRole('link',{name:'客户端',exact:true})).toHaveAttribute('href','#/desktop');
+ const web=await browser.newPage({baseURL:new URL(page.url()).origin,viewport:{width:390,height:760}});
+ try{
+  const user={id:'web-more-star',email:'menu-web@example.test',displayName:'网页验收',role:'USER'};
+  await web.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+  await web.route('**/api/**',route=>{
+   const replies:Record<string,unknown>={'/api/auth/config':{apiVersion:1,registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-menu',user},'/api/auth/me':user};
+   return route.fulfill({json:replies[new URL(route.request().url()).pathname]??[]});
+  });
+  await web.goto('/help');await expect(web.locator('html')).toHaveAttribute('data-ui-theme','stars');
+  await web.locator('.mobile-navigation').getByRole('button',{name:'更多',exact:true}).click();
+  const menu=web.getByRole('dialog',{name:'更多功能'});
+  await expect(menu.locator('.navigation-group').first()).toBeVisible();
+  await expect(menu.locator('.navigation-group--star-more')).toHaveCount(0);
+ }finally{await web.close();}
+});
+
 test('PC more restores the standard menu and keeps keyboard, backdrop and route navigation',async({page},info)=>{
  const f=await fixture(page);await f.open();
  await expect(f.menu.locator('h3')).toHaveText(['当前工作区','规划与回顾','数据与连接','帮助与账号']);
- await expect(f.menu.locator('.pc-more-menu, .pc-more-details, summary')).toHaveCount(0);
+ await expect(f.menu.locator('.pc-more-menu, .pc-more-details, .navigation-group--star-more, summary')).toHaveCount(0);
  const current=f.menu.getByRole('navigation',{name:'当前工作区'});
  expect(await current.getByRole('link').evaluateAll(links=>links.map(l=>l.getAttribute('href')))).toEqual(['#/stats','#/reviews','#/records']);
  await expect(f.menu.getByRole('link',{name:'设置',exact:true})).toBeVisible();
@@ -59,6 +110,7 @@ test('PC sidebar picks one active entry for shortcuts and nested more routes',as
  const nav=page.locator('.desktop-navigation');
  for(const [path,label] of [['/settings','设置'],['/templates','个人模板库'],['/overview','今日与提醒']]){
   await page.evaluate(p=>{location.hash=p;},path);
+  await expect(page).toHaveURL(url=>url.hash==='#'+path);
   await expect(nav.getByRole('link',{name:label,exact:true})).toHaveClass(/is-current/);
   await expect(trigger).not.toHaveClass(/\bactive\b/);
   await expect(nav.locator('a.is-current')).toHaveCount(1);

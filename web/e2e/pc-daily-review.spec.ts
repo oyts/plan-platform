@@ -164,7 +164,7 @@ test('daily review protects unsaved input and versions during racing reads and s
  save();await expect(editor(page).getByText('当日复盘已保存。')).toBeVisible();
  oldPage();await expect.poll(f.replies).toBe(4);
  await expect(history(page).getByRole('list').getByRole('button',{name:/2026-11-01/})).toContainText('合成完成');
- await expect(history(page).getByText('第 1 / 1 页')).toBeVisible();
+ await expect(history(page).getByRole('button',{name:'下一页'})).toHaveCount(0);
  expect(JSON.parse(f.writes[1].body!)).toEqual(request);
  await f.open();
  await expect(finished(page)).toHaveValue(text);
@@ -262,4 +262,59 @@ test('daily review previews mouse stars without changing the draft, and keeps re
   await expect(touchRating.locator('.lit')).toHaveCount(2);
   await expect(touchRating.locator('.previewed')).toHaveCount(0);
  }finally{await touch.close();}
+});
+
+test('Windows star daily review separates checked, preview and empty stars, and keeps history and export operable',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars'});await f.open();
+ const root=page.locator('.pc-review--star'),area=editor(page),records=history(page);
+ const rating=area.getByRole('group',{name:'精力评分'});
+ const three=rating.getByRole('radio',{name:'3 星'}),five=rating.getByRole('radio',{name:'5 星'});
+ const checked=rating.locator('label:has(input:checked)');
+ await expect(root).toBeVisible();
+ await expect(three).toBeChecked();
+ await expect(checked).toHaveCSS('background-color','rgb(238, 228, 246)');
+ await expect(checked.locator('svg')).toHaveCSS('fill','rgb(83, 52, 135)');
+ await expect(five.locator('..').locator('svg')).toHaveCSS('fill','rgba(0, 0, 0, 0)');
+ await five.hover();
+ await expect(rating.locator('.previewed svg')).toHaveCSS('fill','rgb(155, 66, 86)');
+ await expect(three).toBeChecked();expect(f.writes).toHaveLength(0);
+ await page.screenshot({path:info.outputPath('review-star-preview.png')});
+ await area.getByRole('heading').hover();
+ await expect(rating.locator('.lit')).toHaveCount(3);
+ await expect(checked.locator('svg')).toHaveCSS('fill','rgb(83, 52, 135)');
+ const next=records.getByRole('button',{name:'下一页'});
+ await page.keyboard.press('Tab');await next.focus();
+ await expect(next).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Enter');await expect(records).toContainText('第 2 / 3 页');
+ const latest=records.locator('.pc-review-row').first();
+ await latest.click();await expect(latest).toHaveAttribute('aria-current','date');
+ await expect(latest).toHaveCSS('border-inline-start-color','rgb(83, 52, 135)');
+ await rating.getByRole('button',{name:'清除评分'}).click();
+ await expect(rating.getByText('未评分')).toBeVisible();
+ await expect(rating.locator('.lit')).toHaveCount(0);
+ await area.getByRole('button',{name:'保存复盘'}).click();
+ await expect(area.getByText('当日复盘已保存。')).toBeVisible();
+ expect(JSON.parse(f.writes[0].body!).energy).toBeNull();
+ const trigger=records.getByText('导出',{exact:true});
+ await trigger.press('Enter');await expect(records.getByRole('button',{name:'导出 CSV'})).toBeVisible();
+ await records.getByRole('button',{name:'导出 Markdown'}).press('Escape');
+ await expect(trigger).toBeFocused();
+ await page.setViewportSize({width:410,height:720});
+ await trigger.click();await expect(records.getByRole('button',{name:'导出 Markdown'})).toBeInViewport();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('review-star-narrow-export.png')});
+ await records.getByRole('button',{name:'导出 Markdown'}).click();
+ await expect.poll(()=>new URLSearchParams(f.exports.at(-1)?.query??'').get('format')).toBe('MARKDOWN');
+});
+
+test('ordinary star Web daily review does not acquire Windows star card surfaces',async({page})=>{
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  const replies:Record<string,unknown>={'/api/auth/config':{registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-review-session',user},'/api/auth/me':user,'/api/plans':[]};
+  await route.fulfill({json:replies[path]??[]});
+ });
+ await page.goto('/reviews');await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.locator('.pc-review')).toBeVisible();
+ await expect(page.locator('.pc-review--star')).toHaveCount(0);
 });

@@ -2,15 +2,21 @@
 import {computed,watch} from 'vue';
 import {templateCopyValidation,type Practice} from '@/learningModel';
 import RestDaysPicker from './RestDaysPicker.vue';
+import ScheduleSelect from './ScheduleSelect.vue';
+import ScheduleDatePicker from './ScheduleDatePicker.vue';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
 const p=defineModel<Practice>({required:true});const props=defineProps<{step:number}>();
+const workspace=usesWorkspaceLayout;
 const validation=computed(()=>templateCopyValidation(p.value));
+const sourceOptions=[{value:'',label:'请选择'},{value:'PLAN',label:'一周阅读周期'},{value:'ROUTE',label:'吉他入门路线'}];
 watch(()=>[p.value.name,p.value.templateKind],()=>{if(props.step===0){p.value.templateReviewed=false;p.value.templateSaved=false;p.value.templateCopied=false;p.value.templateSourceChanged=false;p.value.done=false;}});
 watch(()=>[p.value.templateCopyName,p.value.start,p.value.end,JSON.stringify(p.value.rest)],()=>{if(props.step===2){p.value.templateCopied=false;p.value.templateCopyConfirmed=false;}});
 </script>
 <template>
 <div class="template-learning">
  <template v-if="step===0">
-  <label>练习结构来源<select v-model="p.templateKind"><option value="">请选择</option><option value="PLAN">一周阅读周期</option><option value="ROUTE">吉他入门路线</option></select></label>
+  <ScheduleSelect v-if="usesWorkspaceLayout()" v-model="p.templateKind" label="练习结构来源" :options="sourceOptions"/>
+  <label v-else>练习结构来源<select v-model="p.templateKind"><option v-for="option in sourceOptions" :key="option.value" :value="option.value">{{option.label}}</option></select></label>
   <label>练习模板名称<input v-model="p.name" maxlength="120" placeholder="我的阅读方法"/></label>
   <p>本例只使用合成内容。真实保存来源必须是本人记录；AI草稿需要先独立保存完整的新建规划。</p>
  </template>
@@ -27,12 +33,21 @@ watch(()=>[p.value.templateCopyName,p.value.start,p.value.end,JSON.stringify(p.v
  </template>
  <template v-else-if="step===2">
   <label>练习副本名称<input v-model="p.templateCopyName" maxlength="120"/></label>
-  <template v-if="p.templateKind==='PLAN'"><label>练习新周期开始<input v-model="p.start" type="date"/></label><label>练习新周期结束<input v-model="p.end" type="date"/></label><RestDaysPicker v-model="p.rest"/></template>
+  <template v-if="p.templateKind==='PLAN'">
+   <template v-if="usesWorkspaceLayout()">
+    <ScheduleDatePicker v-model="p.start" label="练习新周期开始"/>
+    <ScheduleDatePicker v-model="p.end" label="练习新周期结束"/>
+   </template>
+   <template v-else><label>练习新周期开始<input v-model="p.start" type="date"/></label><label>练习新周期结束<input v-model="p.end" type="date"/></label></template>
+   <RestDaysPicker v-model="p.rest" :wide="usesWorkspaceLayout()"/>
+  </template>
   <p v-if="!validation.ready" role="status">{{validation.reason}}</p>
   <div v-else class="practice-record"><strong>{{p.templateCopyName}}</strong><p>{{p.templateKind==='PLAN'?`新周期：${p.start} 至 ${p.end}，安排按起点等距平移。`:'保留阶段及前置关系，不设置截止日期。'}}</p><p>新副本从未完成、实际用时0开始；来源和模板不被覆盖。</p></div>
-  <label class="check"><input v-model="p.templateCopyConfirmed" type="checkbox"/>确认建立练习副本，不修改来源</label>
-  <button type="button" class="btn" :disabled="!validation.ready||!p.templateCopyConfirmed" @click="p.templateCopied=true">建立练习副本</button>
-  <p v-if="p.templateCopied" role="status">已建立练习副本，没有创建真实计划或路线。</p>
+  <div class="template-copy-actions" :class="{'template-copy-actions--grouped':workspace()}" :role="workspace()?'group':undefined" :aria-label="workspace()?'确认练习副本':undefined">
+   <label class="check"><input v-model="p.templateCopyConfirmed" type="checkbox"/>确认建立练习副本，不修改来源</label>
+   <button type="button" class="btn" :disabled="!validation.ready||!p.templateCopyConfirmed" @click="p.templateCopied=true">建立练习副本</button>
+   <p v-if="p.templateCopied" role="status">已建立练习副本，没有创建真实计划或路线。</p>
+  </div>
  </template>
  <template v-else>
   <button type="button" class="btn" @click="p.templateSourceChanged=true">修改来源标题（练习）</button>
@@ -43,3 +58,10 @@ watch(()=>[p.value.templateCopyName,p.value.start,p.value.end,JSON.stringify(p.v
 </div>
 </template>
 <style scoped>.template-learning{display:grid;gap:18px;min-width:0}.template-learning label:not(.check){display:grid;gap:8px}.template-learning p,.template-learning li{line-height:1.7;overflow-wrap:anywhere}.template-learning .practice-record{border:1px solid var(--line);padding:18px}.template-learning .check{display:flex;gap:10px;align-items:center}.template-learning .check input{width:20px;min-height:20px;flex:0 0 20px}.template-learning input,.template-learning select{max-width:100%;min-width:0}</style>
+<style scoped>
+.template-copy-actions{display:contents}
+.template-copy-actions--grouped{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px}
+.template-copy-actions--grouped .check{flex:1 1 220px;min-width:0;margin:0;overflow-wrap:anywhere}
+.template-copy-actions--grouped>.btn{flex:0 1 auto;max-width:100%;white-space:normal}
+.template-copy-actions--grouped>p{flex:1 0 100%;margin:0;color:var(--success)}
+</style>

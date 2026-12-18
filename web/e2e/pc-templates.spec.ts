@@ -94,6 +94,62 @@ const entry=(page:Page,name:string)=>page.getByRole('button',{name:new RegExp('^
 const selected=(page:Page)=>page.getByRole('region',{name:'所选模板'});
 const detailTitle=(page:Page,name:string)=>selected(page).getByRole('heading',{name,exact:true,level:2});
 const confirm=(page:Page)=>page.getByRole('region',{name:'模板提交预览'});
+
+test('Starbound templates preserve independent lists, semantic colors and accessible selection',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars',dense:true});
+ await page.evaluate(()=>{location.hash='/templates';});
+ await expect(page.getByRole('heading',{name:'个人模板库',exact:true})).toBeVisible();
+ const root=page.locator('.pc-template--star'), lib=root.getByRole('region',{name:'我的模板'});
+ const structure=selected(page).getByRole('region',{name:'完整模板结构'});
+ const plan=entry(page,names[0]), route=entry(page,names[1]);
+ await expect(lib.locator('form')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(plan).toHaveAttribute('aria-pressed','true');
+ await expect(plan).toHaveCSS('background-color','rgb(238, 227, 247)');
+ await expect(plan).toHaveCSS('color','rgb(81, 50, 128)');
+ await plan.hover();await expect(plan).toHaveCSS('background-color','rgb(230, 214, 241)');
+ await expect(plan).toHaveCSS('color','rgb(81, 50, 128)');
+ await expect(plan.getByText('已收藏')).toBeVisible();
+ await expect(plan.locator('.plan-tag-pill i')).toHaveCSS('background-color','rgb(0, 47, 167)');
+ await expect(route.locator('.plan-tag-pill i')).toHaveCSS('background-color','rgb(14, 116, 144)');
+ await expect(button(page,'使用模板')).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(structure.locator(':scope>header')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await page.mouse.move(0,0);
+ await page.screenshot({path:info.outputPath('star-templates-wide.png')});
+ await structure.getByRole('button',{name:'下一页结构'}).press('Enter');
+ await expect(structure.locator('article').first()).toContainText('写一段合成练习 07');
+ await lib.getByRole('button',{name:'下一页模板'}).press('Enter');
+ await expect(structure.locator('article').first()).toContainText('写一段合成练习 07');
+ await lib.getByRole('button',{name:'上一页模板'}).press('Enter');
+ await plan.focus();await page.keyboard.press('Tab');
+ await expect(route).toBeFocused();await expect(route).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Enter');
+ await expect(detailTitle(page,names[1])).toBeVisible();await expect(route).toHaveAttribute('aria-pressed','true');
+ await expect(structure.locator('article').first()).toContainText('认识琴弦 01');
+ await page.setViewportSize({width:410,height:810});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await selected(page).locator('header').first().scrollIntoViewIfNeeded();
+ await page.screenshot({path:info.outputPath('star-templates-preview-410.png')});
+ expect(f.writes).toEqual([]);
+});
+
+test('Starbound templates surfaces stay off Windows simple and ordinary star Web',async({page,browser})=>{
+ const f=await fixture(page);await f.open();
+ await expect(page.locator('.pc-template')).toBeVisible();
+ await expect(page.locator('.pc-template--star')).toHaveCount(0);
+ const web=await browser.newPage({baseURL:new URL(page.url()).origin});
+ try{
+  await web.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+  await web.route('**/api/**',route=>{
+   const replies:Record<string,unknown>={'/api/auth/config':{apiVersion:1,registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-templates',user},'/api/auth/me':user,'/api/health':{ok:true,service:'plan-platform-api',version:'0.1.32',apiVersion:1,capabilities:{structureTemplates:true}},[base]:{content:[],page:0,totalElements:0,totalPages:0}};
+   return route.fulfill({json:replies[new URL(route.request().url()).pathname]??[]});
+  });
+  await web.goto('/templates');
+  await expect(web.locator('html')).toHaveAttribute('data-ui-theme','stars');
+  await expect(web.locator('.pc-template')).toBeVisible();
+  await expect(web.locator('.pc-template--star')).toHaveCount(0);
+ }finally{await web.close();}
+});
+
 test('filter controls align at their edges and checkbox center in wide and narrow windows',async({page},info)=>{
   const f=await fixture(page);await f.open();
   for(const width of [1280,430,340]){
@@ -214,6 +270,15 @@ test('unknown result survives reload without replay, original retry key is reuse
   await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();await f.open();
   await expect(page.getByRole('heading',{name:'上次提交结果待核对'})).toBeVisible();
   await expect(button(page,'原样重试确认结果')).toBeEnabled();
+  const group=page.getByRole('region',{name:'待核对的模板提交'}).locator('.pending-actions');
+  for(const width of [1280,410]){
+    await page.setViewportSize({width,height:820});
+    const spaced=await group.evaluate(el=>{
+      const [first,next]=Array.from(el.querySelectorAll('button'),child=>child.getBoundingClientRect());
+      return Math.max(next.left-first.right,next.top-first.bottom);
+    });
+    expect(spaced).toBeGreaterThanOrEqual(8);
+  }
   await context.setOffline(true);await expect(button(page,'原样重试确认结果')).toBeDisabled();expect(apply()).toHaveLength(1);
   await context.setOffline(false);await page.goto('/#/');await page.reload();
   await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();await f.open();

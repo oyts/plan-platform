@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue';
 import {demoCases} from '@/helpModel';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
 const mode=ref<keyof typeof demoCases>('plan'),completed=ref<Record<string,boolean>>({}),proposal=ref(false),applied=ref(false);
 const example=computed(()=>demoCases[mode.value]);
-const desk=computed(hasSimpleWorkspaceLayout);
+const desk=computed(usesWorkspaceLayout);
 const adjustments={
  plan:{prompt:'这周较忙，想少读一点。',change:'下一项阅读练习从 20 分钟减到 15 分钟。',result:'整理章节提纲（15 分钟）'},
  route:{prompt:'开放和弦不好上手，想先练一个简单动作。',change:'把下一项和弦练习改成先练一次换指。',result:'练习一次开放和弦换指'},

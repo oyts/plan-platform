@@ -3,9 +3,11 @@ import { computed, onMounted, ref } from 'vue';
 import { api, apiMessage } from '@/api/client';
 import { compactRouteDuration as compactDuration, routeDuration, routeSummary } from '@/routeProgress';
 import type { Mainline } from '@/types';
-import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
+import { usesWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 const lines = ref<Mainline[]>([]); const error = ref(''); const summary = computed(() => routeSummary(lines.value));
-const desk = computed(hasSimpleWorkspaceLayout);
+const desk = computed(usesWorkspaceLayout);
+const starLayout = computed(usesStarboundFields);
 const completedRoutes = computed(() => lines.value.filter(line => line.total > 0 && line.completed === line.total).length);
 const loading = ref(true), readingCache = ref(false), page = ref(1), pageSize = 5;
 const pageCount = computed(() => Math.max(1, Math.ceil(lines.value.length / pageSize)));
@@ -30,7 +32,7 @@ async function load() {
 }
 onMounted(load);
 </script>
-<template><div class="page route-progress-page" :class="{'pc-route-progress':desk}">
+<template><div class="page route-progress-page" :class="{'pc-route-progress':desk,'route-progress--star':starLayout}">
   <template v-if="desk">
     <header class="page-head">
       <div><h1>路线进展</h1><p>查看各条目标路线的完成进度和累计投入。</p></div>
@@ -125,6 +127,22 @@ onMounted(load);
 .pc-progress-steps progress::-moz-progress-bar { background: var(--blue); border-radius: inherit; }
 .pc-progress-time { font-size: .85rem; white-space: nowrap; }
 .pc-progress-time-label { display: none; }
+.route-progress--star .pc-progress-summary, .route-progress--star .pc-progress-list { border-color:#d9cbe8; }
+.route-progress--star .pc-progress-route-total { position:relative; isolation:isolate; }
+.route-progress--star .pc-progress-route-total::after {
+  content:""; position:absolute; z-index:-1; pointer-events:none; inset:auto 8px 6px auto; width:clamp(32px,10vw,72px); aspect-ratio:1;
+  background:linear-gradient(135deg,#c45e82 0 49%,#536da8 51%); opacity:.48;
+  mask:url('../ui-foundation/motifs/dual-trails.svg') center/contain no-repeat;
+}
+.route-progress--star .pc-progress-summary div:nth-child(2) dt::before {
+  content:""; display:inline-block; width:16px; height:16px; margin-inline-end:4px; vertical-align:-3px; background:#315895;
+  mask:url('../ui-foundation/motifs/feather.svg') center/contain no-repeat;
+}
+.route-progress--star .pc-progress-count strong { color:#513280; }
+.route-progress--star .pc-progress-steps progress { background:#e9def3; }
+.route-progress--star .pc-progress-steps progress::-webkit-progress-bar { background:#e9def3; }
+.route-progress--star .pc-progress-steps progress::-webkit-progress-value { background:linear-gradient(to bottom,#a3456c 0 45%,#f9f5fc 45% 55%,#405c9e 55%); }
+.route-progress--star .pc-progress-steps progress::-moz-progress-bar { background:linear-gradient(to bottom,#a3456c 0 45%,#f9f5fc 45% 55%,#405c9e 55%); }
 @media (max-width: 800px) {
   .pc-progress-column-head { display: none; }
   .pc-progress-row { grid-template-columns: minmax(0, 1fr) minmax(6rem, auto); gap: 7px 12px; }

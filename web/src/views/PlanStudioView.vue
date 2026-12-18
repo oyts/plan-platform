@@ -11,12 +11,14 @@ import PlanTimeInput from '@/components/PlanTimeInput.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import { cleanChecklist, validPlanDate, validPlanTime } from '@/pcPlanFields';
-import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
+import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import type { Milestone, Plan, RecurrenceBatch, Tag, Task, TaskTemplate } from '@/types';
 import '@/components/pcPlan.css';
 
 const route = useRoute();
-const desk=computed(hasSimpleWorkspaceLayout);
+const desk=computed(usesWorkspaceLayout);
+const starStudio=computed(usesStarboundFields);
 const planId = String(route.params.id);
 const plan = ref<Plan | null>(null);
 const tags = ref<Tag[]>([]);
@@ -181,7 +183,7 @@ onMounted(() => {void load();if(desk.value)void api.get<Task[]>(`/plans/${planId
 </script>
 
 <template>
-  <div class="page studio-page" :class="{'pc-plan':desk}">
+  <div class="page studio-page" :class="{'pc-plan':desk,'pc-studio--star':starStudio}">
   <div v-if="loading" class="pc-read-notice" role="status"><p>{{ loaded?'正在刷新计划工作台…':'正在读取计划工作台…' }}</p></div>
   <div v-if="loadError" class="pc-read-notice"><p class="error-text" role="alert">{{ loaded?'刷新失败，仍显示上次数据，草稿未清除。':'工作台读取失败。' }}{{ loadError }}</p><button class="btn" type="button" :disabled="!!activity||sheetBusy||confirmBusy" @click="load">重试读取</button></div>
   <template v-if="desk">
@@ -287,7 +289,7 @@ onMounted(() => {void load();if(desk.value)void api.get<Task[]>(`/plans/${planId
       <div v-if="batchPages>1" class="pagination-bar" aria-label="批次分页"><span>第 {{ batchPage+1 }} / {{ batchPages }} 页 · {{ recurrences.length }} 批</span><div class="pc-plan-actions"><button class="btn" type="button" :disabled="!batchPage" @click="batchPage--">上一页</button><button class="btn" type="button" :disabled="batchPage+1>=batchPages" @click="batchPage++">下一页</button></div></div>
     </section>
     </template>
-    <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" :open="!!sheet" :title="sheet==='template'?(editingTemplate?'编辑任务模板':'新增任务模板'):(editingMilestone?'编辑里程碑':'新增里程碑')" title-id="pc-studio-editor" :busy="sheetBusy" @close="closeStudioSheet">
+    <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" :open="!!sheet" :title="sheet==='template'?(editingTemplate?'编辑任务模板':'新增任务模板'):(editingMilestone?'编辑里程碑':'新增里程碑')" title-id="pc-studio-editor" :busy="sheetBusy" @close="closeStudioSheet">
       <form v-if="sheet==='template'" class="sheet-form pc-plan-fields" @submit.prevent="saveTemplate">
         <p v-if="sheetError" class="error-text" role="alert">{{ sheetError }}</p>
         <label>模板名称<input v-model="templateDraft.name" maxlength="80" required/></label><PlanContentFields :model-value="templateDraft" :categories="categories"/>

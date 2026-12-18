@@ -11,7 +11,8 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import OpsPagedDisclosure from '@/components/OpsPagedDisclosure.vue';
 import type {PageResponse} from '@/types';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 interface Policy{keepNewest:number;retentionDays:number;backupMaxHours:number;diskMinPercent:number;version:number}
 interface Proof{backupName:string|null;verifiedAt:string|null;verified:boolean}
 interface Status{enabled:boolean;mailAlertsEnabled:boolean;dataAvailable:boolean;observedAt:string|null;policy:Policy;checks:{code:string;message:string;ok:boolean}[];backups:{name:string;completedAt:string;bytes:number;localVerified:boolean}[];cleanupPreview:{name:string;candidate:boolean;reason:string}[];oss:Proof;restore:Proof;diskFreeBytes:number;diskTotalBytes:number}
@@ -21,7 +22,8 @@ const mail=ref<MailStatus|null>(null);
 const props=withDefaults(defineProps<{section?:'operations'|'members';memberPanel?:'MEMBERS'|'AUDIT'}>(),{section:'operations'});
 const auth=useAuthStore(),localTab=ref(props.section==='members'?'MEMBERS':'STATUS'),status=ref<Status|null>(null),busy=ref(false),error=ref(''),notice=ref(''),alerts=ref<Record<string,unknown>[]>([]);
 const memberDesk=computed(()=>props.section==='members'&&!!props.memberPanel);
-const opsDesk=computed(()=>props.section==='operations'&&isSimplePlanDesktop());
+const opsDesk=computed(()=>props.section==='operations'&&usesDesktopWorkspaceLayout());
+const opsStar=computed(()=>opsDesk.value&&usesStarboundFields());
 const opsTabs=[{key:'STATUS',label:'服务概览'},{key:'POLICY',label:'备份与保留'},{key:'MAIL',label:'邮件服务'}] as const;
 const opsAuditOpen=ref(false),mailVisited=ref(false),mailReadError=ref('');
 const tab=computed({get:()=>memberDesk.value?(props.memberPanel??'MEMBERS'):localTab.value,set:value=>localTab.value=value});
@@ -122,7 +124,7 @@ async function movePolicyAudit(delta:number){
 watch(tab,()=>{if(memberDesk.value&&auth.user?.role==='ADMIN'){void readActive();}});
 onMounted(()=>{if(auth.user?.role==='ADMIN'){if(memberDesk.value)void readActive();else void refresh();}});
 </script>
-<template><div class="operations-page" :class="{page:!memberDesk,embedded:props.section==='members','member-desk':memberDesk,'pc-ops':opsDesk}"><header v-if="!memberDesk" :class="opsDesk?'pc-ops-heading':'page-head'"><div><h2 v-if="props.section==='members'">成员状态与审计</h2><h1 v-else>运行与安全</h1><p>{{opsDesk?'查看服务采样、备份证据和邮件投递状态。':'只展示运行证据和必要账号状态，不读取成员的私人计划、AI 对话或备份正文。'}}</p></div><button class="btn" :disabled="busy||requiresConnection()" @click="refresh">重新读取状态</button></header>
+<template><div class="operations-page" :class="{page:!memberDesk,embedded:props.section==='members','member-desk':memberDesk,'pc-ops':opsDesk,'pc-ops--star':opsStar}"><header v-if="!memberDesk" :class="opsDesk?'pc-ops-heading':'page-head'"><div><h2 v-if="props.section==='members'">成员状态与审计</h2><h1 v-else>运行与安全</h1><p>{{opsDesk?'查看服务采样、备份证据和邮件投递状态。':'只展示运行证据和必要账号状态，不读取成员的私人计划、AI 对话或备份正文。'}}</p></div><button class="btn" :disabled="busy||requiresConnection()" @click="refresh">重新读取状态</button></header>
   <p v-if="auth.user?.role!=='ADMIN'" role="alert">只有管理员可以查看此页面。</p><template v-else><p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p><p v-if="requiresConnection()" class="helper-text">本页需要联网，不使用私人数据缓存，不将管理操作加入离线队列。</p>
   <nav v-if="opsDesk" class="pc-ops-tabs" aria-label="运行与安全功能"><button v-for="item in opsTabs" :key="item.key" class="btn" type="button" :disabled="busy" :aria-pressed="tab===item.key" @click="selectOps(item.key)">{{item.label}}</button></nav>
   <section v-if="opsDesk&&tab==='STATUS'" class="section pc-ops-snapshot" aria-labelledby="pc-ops-snapshot-title">
@@ -195,7 +197,7 @@ onMounted(()=>{if(auth.user?.role==='ADMIN'){if(memberDesk.value)void readActive
   </section>
   <section v-if="!memberDesk&&tab==='MEMBERS'" class="section"><h2>成员停用与恢复</h2><p>{{governance?'成员治理开关已启用。':'成员治理开关关闭：先确认停用和令牌策略，再由维护者启用。当前不能执行停用／恢复。'}}</p><p>启用后，停用在下一次联网请求生效并撤销刷新会话；恢复须重新登录，旧令牌不复活。不会远程删除设备内容，离线缓存身份仍按原 24 小时边界处理。不能在此停用自己或管理员。</p><form class="search-row" @submit.prevent="searchMembers"><label>搜索成员<input v-model="search" maxlength="190" placeholder="邮箱或显示名称"/></label><button class="btn" :disabled="busy">查询成员</button></form><article v-for="member in members?.content??[]" :key="member.id" class="member-row"><div><h3>{{member.displayName}}</h3><p>{{member.email}}</p><small>{{member.role==='ADMIN'?'管理员':'普通成员'}} · {{member.enabled?'可登录':'已停用'}}</small></div><button v-if="member.role==='USER'" class="btn" :disabled="busy||!governance||requiresConnection()" @click="openMember(member)">{{member.enabled?'停用成员':'恢复成员'}}</button></article><footer v-if="members" class="pagination-bar"><span><template v-if="members.totalPages>1">第 {{memberPage+1}} 页 · </template>共 {{members.totalElements}} 人</span><template v-if="members.totalPages>1"><button class="btn" :disabled="busy||memberPage===0" @click="moveMember(-1)">上一页成员</button><button class="btn" :disabled="busy||memberPage+1>=members.totalPages" @click="moveMember(1)">下一页成员</button></template></footer></section>
   <section v-if="!memberDesk&&tab==='AUDIT'" class="section"><template v-if="props.section==='members'"><h2>成员状态操作记录</h2><p>仅包含操作者、目标编号、原因及时间，不包含成员计划或会话凭据。</p><article v-for="item in audit?.content??[]" :key="String(item.id)" class="record-row"><strong>{{item.action==='DISABLE'?'停用':'恢复'}} · {{time(item.created_at)}}</strong><p>成员 {{item.target_id}} · 管理员 {{item.actor_id}}</p><p>{{item.reason}}</p></article><p v-if="audit&&!audit.totalElements">暂无操作记录。</p><footer v-if="audit" class="pagination-bar"><span>共 {{audit.totalElements}} 条</span><template v-if="audit.totalPages>1"><button class="btn" :disabled="busy||auditPage===0" @click="moveAudit(-1)">上一页审计</button><button class="btn" :disabled="busy||auditPage+1>=audit.totalPages" @click="moveAudit(1)">下一页审计</button></template></footer></template><template v-else><h2>运维规则审计</h2><article v-for="item in policyAudit?.content??[]" :key="String(item.id)" class="record-row"><strong>{{time(item.created_at)}} · 版本 {{item.previous_version}} → {{item.new_version}}</strong><details><summary>查看规则前后内容</summary><p>变更前</p><pre>{{item.before_json}}</pre><p>变更后</p><pre>{{item.after_json}}</pre></details></article><footer v-if="policyAudit" class="pagination-bar"><span>共 {{policyAudit.totalElements}} 条规则记录</span><template v-if="policyAudit.totalPages>1"><button class="btn" :disabled="busy||policyAuditPage===0" @click="movePolicyAudit(-1)">上一页规则记录</button><button class="btn" :disabled="busy||policyAuditPage+1>=policyAudit.totalPages" @click="movePolicyAudit(1)">下一页规则记录</button></template></footer></template></section>
-  <AppSheet :open="!!target" title="确认成员状态变更" title-id="governance-change-title" :busy="busy" @close="target=null"><form class="member-editor" @submit.prevent="changeMember"><p v-if="error" class="error-text" role="alert">{{error}}</p><h2>{{target?.displayName}}</h2><p>{{target?.email}}</p><p>{{target?.enabled?'此成员的联网请求和旧会话将失效；不删除计划或本机草稿。':'此成员可重新登录；旧令牌和旧刷新会话不会恢复。'}}</p><PlanGrowText v-if="memberDesk&&isSimplePlanDesktop()" v-model="reason" label="变更原因" required :maxlength="500" placeholder="简要说明原因，不填写密码或私人计划内容。"/><label v-else>变更原因<textarea v-model="reason" required maxlength="500" rows="4" placeholder="简要说明原因，不填写密码或私人计划内容。"/></label><label class="confirm-check"><input v-model="confirmed" type="checkbox"/>我已确认目标账号与影响，执行本次状态变更。</label><button class="btn primary" :disabled="busy||!confirmed||!reason.trim()||!governance">确认变更成员状态</button></form></AppSheet>
+  <AppSheet :open="!!target" title="确认成员状态变更" title-id="governance-change-title" :busy="busy" @close="target=null"><form class="member-editor" @submit.prevent="changeMember"><p v-if="error" class="error-text" role="alert">{{error}}</p><h2>{{target?.displayName}}</h2><p>{{target?.email}}</p><p>{{target?.enabled?'此成员的联网请求和旧会话将失效；不删除计划或本机草稿。':'此成员可重新登录；旧令牌和旧刷新会话不会恢复。'}}</p><PlanGrowText v-if="memberDesk&&usesDesktopWorkspaceLayout()" v-model="reason" label="变更原因" required :maxlength="500" placeholder="简要说明原因，不填写密码或私人计划内容。"/><label v-else>变更原因<textarea v-model="reason" required maxlength="500" rows="4" placeholder="简要说明原因，不填写密码或私人计划内容。"/></label><label class="confirm-check"><input v-model="confirmed" type="checkbox"/>我已确认目标账号与影响，执行本次状态变更。</label><button class="btn primary" :disabled="busy||!confirmed||!reason.trim()||!governance">确认变更成员状态</button></form></AppSheet>
   <details v-if="opsDesk&&tab==='POLICY'&&status" class="section pc-ops-card pc-ops-audit" :open="opsAuditOpen" @toggle="toggleOpsAudit">
     <summary>规则审计<span v-if="policyAudit"> · {{policyAudit.totalElements}} 条</span></summary>
     <p v-if="busy&&!policyAudit" role="status">正在读取规则审计…</p>
@@ -231,4 +233,22 @@ onMounted(()=>{if(auth.user?.role==='ADMIN'){if(memberDesk.value)void readActive
 .pc-ops-alert--active{border-inline-start-color:#98610a;background:#fff8eb}
 .pc-ops-alert--resolved{border-inline-start-color:#d1e8df;background:#f7faf8}
 .pc-ops-alert--resolved strong{color:var(--muted)}
+.pc-ops--star{--ops-star-band:#f5edf8;--ops-star-border:#d6c6e4;--ops-star-ink:#513280;--ops-star-accent:#533487}
+.pc-ops--star .pc-ops-heading{border-color:var(--ops-star-border);border-inline-start:3px solid #bc465b;background:linear-gradient(115deg,#faf0f4,var(--ops-star-band))}
+.pc-ops--star .pc-ops-heading h1,.pc-ops--star :deep(.section :is(h2,h3)){color:var(--ops-star-ink)}
+.pc-ops--star :deep(.section){border-color:var(--ops-star-border)}
+.pc-ops--star :is(.pc-ops-proof>div,.pc-ops-snapshot dl,.pc-ops-snapshot dl>div,.pc-ops-rule-note,.pc-ops-preview,.form-grid input),
+.pc-ops--star :deep(:is(.runtime-readings>div,.metric-table,.ops-disclosure)){border-color:var(--ops-star-border)}
+.pc-ops--star :is(.pc-ops-proof>div,.pc-ops-snapshot dl,.pc-ops-card form:has(.pc-ops-save) .form-grid),
+.pc-ops--star :deep(:is(.runtime-readings>div,.metric-table th)){background:var(--ops-star-band);border-color:var(--ops-star-border)}
+.pc-ops--star :is(.pc-ops-proof,.pc-ops-snapshot) dd,.pc-ops--star :deep(.runtime-readings dd){color:var(--ops-star-ink)}
+.pc-ops--star :deep(.runtime-metrics svg rect){fill:var(--ops-star-accent)}
+.pc-ops--star :is(.pc-ops-card,.pc-ops-audit) summary,.pc-ops--star :deep(.runtime-metrics summary){color:var(--ops-star-ink)}
+.pc-ops--star :is(.pc-ops-card details,.pc-ops-audit):is([open],:hover)>summary,
+.pc-ops--star :deep(:is(.runtime-metrics details:is([open],:hover)>summary,.ops-disclosure-toggle:is([aria-expanded=true],:hover))){color:var(--ops-star-ink);background:var(--ops-star-band);border-radius:4px}
+.pc-ops.pc-ops--star .pc-ops-tabs .btn[aria-pressed=true]{background:var(--ops-star-accent);border-color:var(--ops-star-accent);color:#fff}
+.pc-ops--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true])){background:var(--paper);border-color:var(--ops-star-border);color:var(--ops-star-ink)}
+.pc-ops--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true]):hover){background:var(--ops-star-band);border-color:var(--ops-star-ink)}
+.pc-ops--star :deep(.btn.primary:not(.danger,:disabled)){background:var(--ops-star-accent);border-color:var(--ops-star-accent);color:#fff}
+.pc-ops--star :deep(:is(button,summary,input):focus-visible){outline:2px solid #2557bd;outline-offset:2px}
 </style>

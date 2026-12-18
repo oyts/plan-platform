@@ -30,8 +30,8 @@ async function fixture(page:Page,{stale=false,mailFailure=false,mailEnabled=true
   return {counts:()=>({supplements,starts,verifies,completes}),requests,verifyBoth:()=>{oldVerified=true;newVerified=true;}};
 }
 test('recycling preview never writes before explicit consent and has a clear scope',async({page},info)=>{
-  const f=await fixture(page);await page.goto('/settings');const panel=page.getByRole('region',{name:'补迁旧版回收站'});
-  await panel.getByLabel('已完成批次').selectOption(batch);await panel.getByRole('button',{name:'只读预检'}).click();
+  const f=await fixture(page);await page.goto('/settings?tab=data');await page.getByText('旧版迁移工具',{exact:true}).click();const panel=page.getByRole('region',{name:'补迁旧版回收站'});
+  await panel.getByRole('combobox',{name:'已完成批次'}).click();await panel.getByRole('option',{name:/1\.10\.1（合成）/}).click();await panel.getByRole('button',{name:'只读预检'}).click();
   await expect(panel.getByText('待补快照 1 项')).toBeVisible();expect(f.counts().supplements).toBe(0);
   const apply=panel.getByRole('button',{name:'确认补迁回收站'});await expect(apply).toBeDisabled();await panel.getByRole('checkbox').check();await apply.click();
   await expect(panel.getByRole('status')).toContainText('原有任务与历史未被覆盖');expect(f.counts().supplements).toBe(1);expect(f.requests[0]).toMatchObject({confirmed:true,fingerprint:'b'.repeat(64)});
@@ -39,8 +39,8 @@ test('recycling preview never writes before explicit consent and has a clear sco
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await panel.screenshot({path:info.outputPath('recycling-panel.png')});
 });
 test('stale recycling preview keeps the request and does not claim success',async({page})=>{
-  const f=await fixture(page,{stale:true});await page.goto('/settings');const panel=page.getByRole('region',{name:'补迁旧版回收站'});
-  await panel.getByLabel('已完成批次').selectOption(batch);await panel.getByRole('button',{name:'只读预检'}).click();await panel.getByRole('checkbox').check();await panel.getByRole('button',{name:'确认补迁回收站'}).click();
+  const f=await fixture(page,{stale:true});await page.goto('/settings?tab=data');await page.getByText('旧版迁移工具',{exact:true}).click();const panel=page.getByRole('region',{name:'补迁旧版回收站'});
+  await panel.getByRole('combobox',{name:'已完成批次'}).click();await panel.getByRole('option',{name:/1\.10\.1（合成）/}).click();await panel.getByRole('button',{name:'只读预检'}).click();await panel.getByRole('checkbox').check();await panel.getByRole('button',{name:'确认补迁回收站'}).click();
   await expect(panel.getByRole('alert')).toContainText('重新预检');await expect(panel.getByRole('status')).toHaveCount(0);await expect(panel.getByText('待补快照 1 项')).toBeVisible();expect(f.counts().supplements).toBe(1);
 });
 test('email change checks repeated email and requires two proofs plus final consent',async({page},info)=>{

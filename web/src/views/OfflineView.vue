@@ -3,14 +3,15 @@ import {computed,nextTick,onMounted,onUnmounted,ref} from 'vue';
 import {api,apiMessage,currentQueueOwner,serverScope} from '@/api/client';
 import {cacheInventory,readResponse,type CacheEntry} from '@/offlineCache';
 import {scheduleCarryoverParams,schedulePages,scheduleWeek,validScheduleDate,MAX_SCHEDULE_PAGES,SCHEDULE_PAGE_SIZE} from '@/scheduleWindow';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import {requiresConnection} from '@/connectionState';
 import {localDate,shiftDate} from '@/todos';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import type {PageResponse,Plan,Task} from '@/types';
 const scope=serverScope(),owner=currentQueueOwner()??'',plans=ref<Plan[]>([]),entries=ref<CacheEntry[]>([]),plan=ref(''),start=ref(localDate()),busy=ref(false),error=ref(''),notice=ref('');let active=true;onUnmounted(()=>{active=false;});const context=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
-const calendarWeek=computed(hasSimpleWorkspaceLayout);
+const calendarWeek=computed(usesWorkspaceLayout);
 const offline=computed(requiresConnection),inventoryStatus=ref<'loading'|'ready'|'error'>('loading'),inventoryError=ref('');
 const plansLoading=ref(true),plansError=ref(''),progress=ref(''),interrupted=ref('');
 const chosenPlan=computed(()=>plans.value.find(item=>item.id===plan.value));
@@ -81,7 +82,7 @@ function clearPreloadFeedback(){error.value='';notice.value='';interrupted.value
 onMounted(async()=>{if(calendarWeek.value){await loadPlans();await inspect();}else{await inspect();await loadPlans();}});
 </script>
 <template>
-<div v-if="calendarWeek" class="page offline-page pc-offline">
+<div v-if="calendarWeek" class="page offline-page pc-offline" :class="{'pc-offline--star':usesStarboundFields()}">
   <header class="page-head"><div><h1>离线范围与预加载</h1></div><router-link class="btn" to="/sync">同步中心</router-link></header>
   <section class="pc-offline-card pc-offline-overview" aria-label="连接与本机缓存">
     <div><h2>连接状态</h2><strong class="offline-connection" :class="{disconnected:offline}">{{offline?'离线':'已连接'}}</strong><p>{{offline?'可查看已有快照。联网后才能预加载。':'可预加载所选计划的一周日程。'}}</p></div>
@@ -187,6 +188,30 @@ onMounted(async()=>{if(calendarWeek.value){await loadPlans();await inspect();}el
 .offline-constraints{margin-top:10px}
 .offline-constraints summary{cursor:pointer;color:var(--blue);font-weight:650}
 .offline-constraints p{margin-top:5px}
+.pc-offline--star{
+ --offline-star-band:#f5edf8;--offline-star-border:#d6c6e4;--offline-star-ink:#513280;--offline-star-accent:#533487;
+}
+.pc-offline--star .page-head{
+ margin-bottom:12px;padding:14px 16px;border:1px solid var(--offline-star-border);
+ border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--offline-star-band));
+}
+.pc-offline--star :is(h1,h2,.offline-constraints summary){color:var(--offline-star-ink)}
+.pc-offline--star .pc-offline-card{border-color:var(--offline-star-border);border-radius:10px}
+.pc-offline--star .pc-offline-overview{background:var(--offline-star-band)}
+.pc-offline--star :is(.pc-offline-rules>div,.pc-offline-inventory li){border-color:var(--offline-star-border)}
+.pc-offline--star .pc-offline-inventory-head{
+ padding:7px 10px;border:1px solid var(--offline-star-border);border-radius:8px;background:var(--offline-star-band);
+}
+.pc-offline--star .pc-offline-days button{border-color:var(--offline-star-border);border-radius:7px}
+.pc-offline--star .btn:not(.primary,.danger,:disabled),
+.pc-offline--star .pc-offline-days button[aria-pressed=false]:hover:not(:disabled){color:var(--offline-star-ink);border-color:var(--offline-star-border)}
+.pc-offline--star .btn:not(.primary,.danger,:disabled):hover,
+.pc-offline--star .pc-offline-days button[aria-pressed=false]:hover:not(:disabled){background:var(--offline-star-band);border-color:var(--offline-star-ink)}
+.pc-offline--star .pc-offline-days button[aria-pressed=true],
+.pc-offline--star .btn.primary:not(:disabled){background:var(--offline-star-accent);border-color:var(--offline-star-accent);color:#fff}
+.pc-offline--star .pc-offline-days button[aria-pressed=true]:hover:not(:disabled),
+.pc-offline--star .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-offline--star :is(.btn,.pc-offline-days button,summary):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 @media(max-width:700px){
  .pc-offline-overview,.pc-offline-inventory li{grid-template-columns:minmax(0,1fr)}
  .pc-offline-overview>.btn{justify-self:start}

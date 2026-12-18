@@ -57,7 +57,7 @@ test('admin mobile handling preserves text after stale version and renders plain
   await expect(page.getByText('<script>never execute</script>',{exact:true})).toBeVisible();
   await page.getByLabel('处理说明',{exact:true}).fill('合成处理说明');version=1;await page.getByRole('button',{name:'保存处理记录',exact:true}).click();await expect(page.getByRole('alert')).toContainText('当前文字仍保留');await expect(page.getByLabel('处理说明',{exact:true})).toHaveValue('合成处理说明');
   await page.getByRole('button',{name:'读取最新记录（保留输入）',exact:true}).click();await expect(page.getByLabel('处理说明',{exact:true})).toHaveValue('合成处理说明');
-  await page.getByLabel('更新状态',{exact:true}).selectOption('RESOLVED');await page.getByRole('button',{name:'保存处理记录',exact:true}).click();await expect(page.getByText('合成处理说明',{exact:true})).toBeVisible();
+  await page.getByRole('combobox',{name:'更新状态',exact:true}).click();await page.getByRole('option',{name:'已解决',exact:true}).click();await page.getByRole('button',{name:'保存处理记录',exact:true}).click();await expect(page.getByText('合成处理说明',{exact:true})).toBeVisible();
   if(info.project.name==='mobile-web')await page.setViewportSize({width:320,height:760});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath('feedback-admin.png'),fullPage:true});
 });

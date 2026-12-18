@@ -6,18 +6,19 @@ import {formatLedgerSeconds, scheduleCarryoverParams, schedulePages, scheduleWee
 import LocalBadge from '@/components/LocalBadge.vue';
 import AppSheet from '@/components/AppSheet.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import { useMobileLayout } from '@/useMobileLayout';
 import { requiresConnection } from '@/connectionState';
 import { isPlanRestDay, restDaySummary } from '@/restDays';
-import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
+import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
 import { localDate, shiftDate } from '@/todos';
 import type { Milestone, Plan, Progress, Task, PageResponse } from '@/types';
 
 const route = useRoute();
 const mobile = useMobileLayout();
 const router = useRouter();
-const desk = computed(hasSimpleWorkspaceLayout);
+const desk = computed(usesWorkspaceLayout);
 const plans = ref<Plan[]>([]);
 const planId = ref(typeof route.query.plan === 'string' ? route.query.plan : '');
 const anchor = ref(validScheduleDate(route.query.date) ? route.query.date : localDate());
@@ -245,7 +246,7 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
 </script>
 
 <template>
-  <div class="page schedule-page" :class="{ 'schedule-focus': desk }">
+  <div class="page schedule-page" :class="{ 'schedule-focus': desk, 'schedule-focus--star': usesStarboundFields() }">
     <header class="page-head schedule-head">
       <div><p v-if="!desk" class="eyebrow">SCHEDULE / DATE RAIL</p><h1>执行日程</h1><p>{{ desk ? '一周内的计划任务与补做安排。' : '原计划、补做任务和实际用时在同一条日期轨道上查看。' }}</p><p v-if="activePlan" class="helper-text">{{ restDaySummary(activePlan.restDays) }} · <router-link :to="`/plans/${planId}`">编辑计划设置</router-link></p></div>
       <ScheduleSelect v-if="desk" class="plan-picker" label="显示计划" :model-value="planId" :options="planOptions" :disabled="busy || !plans.length" @update:model-value="changePlan"/>
@@ -282,7 +283,7 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
             <p v-else class="rail-empty">{{ desk && loading ? '读取中…' : desk && error ? '本日日程尚未读取。' : dayKind(date).startsWith('休息日') ? '休息日可安排补做' : '没有安排任务' }}</p>
           </article>
         </section>
-        <component :is="mobile ? AppSheet : 'aside'" ref="inspector" :class="{ 'schedule-inspector': !mobile }" :open="Boolean(selected)" :title="selected?.title || '任务详情'" title-id="schedule-task-title" :busy="busy" :fit-web-viewport="mobile&&isSimpleWebWorkspace()" @close="selected = null">
+        <component :is="mobile ? AppSheet : 'aside'" ref="inspector" :class="{ 'schedule-inspector': !mobile }" :open="Boolean(selected)" :title="selected?.title || '任务详情'" title-id="schedule-task-title" :busy="busy" :fit-web-viewport="mobile&&usesWebWorkspaceLayout()" @close="selected = null">
           <div v-if="selected" :class="{ 'sheet-form': mobile }">
             <p v-if="!desk" class="eyebrow">TASK / INSPECTOR</p><span v-else class="inspector-plan">{{ planNames.get(selected.planId) }}</span><h2>{{ selected.title }}</h2><LocalBadge :state="selected.localState"/>
             <p class="inspector-meta">{{ selectedDay }} · {{ selected.tagName ?? selected.category }} · 计划 {{ selected.plannedMinutes }} 分钟</p>
@@ -376,14 +377,25 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
 .inspector-note-size textarea { resize:none; overflow:auto; line-height:1.5; }
 .inspector-manual { display:grid; gap:8px; }
 .inspector-manual .btn { justify-self:start; }
+.schedule-focus--star :is(.week-readout b,.rail-task-plan,.inspector-plan,.inspector-notice){color:var(--blue)}
+.schedule-focus--star .rail-day--today>header{background:var(--blue-soft);color:var(--blue)}
+.schedule-focus--star .rail-day--today>header :is(span,small){color:var(--blue)}
+.schedule-focus--star .rail-task:not([data-progress="COMPLETED"],[data-progress="PARTIAL"]){--task-status-surface:var(--paper)}
+.schedule-focus--star .rail-task em{color:var(--muted)}
+.schedule-focus--star .rail-task:hover:not(:disabled):not(.active){box-shadow:inset 0 0 0 1px #baaccb}
+.schedule-focus--star .rail-task.active,.schedule-focus--star .rail-task.active:hover{box-shadow:inset 0 0 0 2px var(--blue)}
+.schedule-focus--star .rail-task:focus-visible{outline-color:#2557bd}
+.schedule-focus--star .schedule-inspector{background:var(--paper);border-color:var(--line)}
+.schedule-focus--star .inspector-checklist label:has(input:checked){background:var(--blue-soft)}
+.schedule-focus--star .inspector-checklist input[type=checkbox]{accent-color:var(--blue)}
 @media(min-width:701px) {
   .schedule-focus .schedule-layout { grid-template-columns:minmax(0,1fr) clamp(250px,27vw,318px); gap:16px; }
   .schedule-focus .schedule-inspector { position:sticky; top:86px; max-height:calc(100dvh - 103px); overflow:auto; padding:15px; }
 }
 @media(min-width:701px) and (max-width:1000px) {
-  :global(html.desktop-client[data-ui-theme="simple"] .workspace-shell:has(.schedule-focus) .site-header .workspace-switcher) { padding-inline:8px; }
-  :global(html.desktop-client[data-ui-theme="simple"] .workspace-shell:has(.schedule-focus) .site-header .workspace-toggle) { grid-template-columns:18px max-content 12px; gap:6px; padding-inline:8px; font-size:.82rem; }
-  :global(html.desktop-client[data-ui-theme="simple"] .workspace-shell:has(.schedule-focus) .site-header .workspace-toggle>span) { white-space:nowrap; }
+  :global(html.desktop-client .workspace-shell:has(.schedule-focus) .site-header .workspace-switcher) { padding-inline:8px; }
+  :global(html.desktop-client .workspace-shell:has(.schedule-focus) .site-header .workspace-toggle) { grid-template-columns:18px max-content 12px; gap:6px; padding-inline:8px; font-size:.82rem; }
+  :global(html.desktop-client .workspace-shell:has(.schedule-focus) .site-header .workspace-toggle>span) { white-space:nowrap; }
 }
 @media(min-width:701px) and (max-width:900px) {
   .schedule-focus .schedule-inspector { top:112px; max-height:calc(100dvh - 126px); }

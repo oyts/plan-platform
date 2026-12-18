@@ -5,11 +5,12 @@ import { forgetScope } from '@/offlineCache';
 import { serverScope } from '@/api/client';
 import { getDesktopInfo, isNativeClient as isDesktop, isAndroid, probeDesktopServer, saveDesktopServer, type DesktopInfo } from '@/desktop';
 import ClientUpdatePanel from '@/components/ClientUpdatePanel.vue';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 const auth = useAuthStore();
 const info = ref<DesktopInfo | null>(null);
 const serverUrl = ref('');
-const action=ref<'probe'|'saved-probe'|'save'|''>(''),busy=computed(()=>action.value!==''),desk=computed(isSimplePlanDesktop);
+const action=ref<'probe'|'saved-probe'|'save'|''>(''),busy=computed(()=>action.value!==''),desk=computed(usesDesktopWorkspaceLayout);
 const reading=ref(false),readError=ref('');
 const message = ref('');
 const error = ref('');
@@ -64,7 +65,7 @@ watch(serverUrl,()=>{if(desk.value&&!busy.value){error.value='';message.value=''
 onMounted(loadAddress);
 </script>
 <template>
-  <div class="page desktop-page" :class="{'pc-client-page':desk}">
+  <div class="page desktop-page" :class="{'pc-client-page':desk,'pc-client-page--star':usesStarboundFields()}">
     <header class="page-head"><div><h1>{{ isAndroid() ? '手机客户端' : '桌面客户端' }}</h1><p v-if="!desk">连接自己的计划舱服务器，管理安装版本。</p></div><router-link class="btn" :to="auth.user ? '/settings' : '/login'">{{ auth.user ? '返回设置' : '返回登录' }}</router-link></header>
     <p v-if="!isDesktop()" class="error-text">此页面仅在已安装的客户端中使用。</p>
     <template v-else-if="desk">
@@ -135,5 +136,35 @@ onMounted(loadAddress);
 .pc-server-details{margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
 .pc-server-details summary{cursor:pointer;color:var(--blue);font-weight:650}
 .pc-client-page :is(button,a,summary):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pc-client-page--star{
+  --client-star-band:#f5edf8;--client-star-border:#d6c6e4;--client-star-ink:#513280;--client-star-accent:#533487;
+}
+.pc-client-page--star .page-head{
+  margin-bottom:12px;padding:14px 16px;border:1px solid var(--client-star-border);
+  border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--client-star-band));
+}
+.pc-client-page--star :is(h1,h2,.pc-server-details summary){color:var(--client-star-ink)}
+.pc-client-page--star :deep(.pc-client-update :is(h2,.pc-update-facts>div:first-child dd,summary)){color:var(--client-star-ink)}
+.pc-client-page--star .pc-client-card,
+.pc-client-page--star :deep(.pc-client-update){border-color:var(--client-star-border);border-radius:10px}
+.pc-client-page--star .pc-server-address,
+.pc-client-page--star :deep(.pc-update-facts){background:var(--client-star-band);border:1px solid var(--client-star-border);border-radius:8px}
+.pc-client-page--star :deep(.pc-update-facts){padding:8px 10px}
+.pc-client-page--star :is(.pc-server-saved,.pc-server-details,.pc-client-server form),
+.pc-client-page--star :deep(.pc-client-update :is(.desktop-update,.pc-update-preference,.pc-update-history)){border-color:var(--client-star-border)}
+.pc-client-page--star .pc-client-server form{
+  padding:10px 12px;border:1px solid var(--client-star-border);border-radius:8px;background:var(--client-star-band);
+}
+.pc-client-page--star .pc-client-server input{background:var(--paper);border-color:var(--client-star-border);color:var(--ink)}
+.pc-client-page--star .pc-server-details summary,
+.pc-client-page--star :deep(.pc-client-update summary){padding:4px 6px;border-radius:5px}
+.pc-client-page--star .pc-server-details:is([open],:hover)>summary,
+.pc-client-page--star :deep(.pc-client-update details:is([open],:hover)>summary){background:var(--client-star-band)}
+.pc-client-page--star :deep(.pc-update-preference input){accent-color:var(--client-star-accent)}
+.pc-client-page--star :deep(.btn:not(.primary,.danger,:disabled)){color:var(--client-star-ink);background:var(--paper);border-color:var(--client-star-border)}
+.pc-client-page--star :deep(.btn:not(.primary,.danger,:disabled):hover){background:var(--client-star-band);border-color:var(--client-star-ink)}
+.pc-client-page--star :deep(.btn.primary:not(.danger,:disabled)){color:#fff;background:var(--client-star-accent);border-color:var(--client-star-accent)}
+.pc-client-page--star :deep(.btn.primary:not(.danger,:disabled):hover){background:#43276f;border-color:#43276f}
+.pc-client-page--star :deep(:is(button,a,summary,input):focus-visible){outline:2px solid #2557bd;outline-offset:2px}
 @media(max-width:600px){.pc-client-card{padding:12px}.pc-server-saved{grid-template-columns:minmax(0,1fr)}}
 </style>

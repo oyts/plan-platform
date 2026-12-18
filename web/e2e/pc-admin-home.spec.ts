@@ -90,7 +90,8 @@ async function setup(page:Page,role:Role,theme='simple',useMetricsFixture=false,
      if(useUsageFixture){
      state.usageQueries.push({from,to,page:index});
      const totals={requests:12,succeeded:10,failed:1,unknown:1,queued:0,running:0,untracked:0,inputTokens:541,outputTokens:1024,tokenKnownRequests:10};
-     const report={from,to,timezone:'Asia/Shanghai',totals,days:[{date:to,totals}],runtime:{enabled:false,maxConcurrent:1,queueCapacity:2,queued:0,running:0,circuit:{active:0,queued:0,circuitOpen:false,retryAfterSeconds:0}},recent:{page:index,size:10,total:12,items:Array.from({length:index?2:10},(_,i)=>({
+     const previous=dayOffset(to,-1),days=[{date:to,totals},...(previous>=from?[{date:previous,totals:Object.fromEntries(Object.keys(totals).map(key=>[key,0]))}]:[])];
+     const report={from,to,timezone:'Asia/Shanghai',totals,days,runtime:{enabled:false,maxConcurrent:1,queueCapacity:2,queued:0,running:0,circuit:{active:0,queued:0,circuitOpen:false,retryAfterSeconds:0}},recent:{page:index,size:10,total:12,items:Array.from({length:index?2:10},(_,i)=>({
        requestId:`synthetic-request-${index*10+i+1}`,member:`合成成员 ${index*10+i+1}`,email:'usage@example.test',quotaDate:to,state:i===0?'UNKNOWN':'SUCCEEDED',quotaState:'PENDING',errorCode:i===0?'UPSTREAM_UNKNOWN':null,createdAt:to+'T08:00:00+08:00',completedAt:null,durationMs:i===0?null:1100,inputTokens:i===0?null:54,outputTokens:i===0?null:102,
      }))}};
      return {status:state.usageFailure?503:200,headers:{'content-type':'application/json'},body:JSON.stringify(state.usageFailure?{message:'合成用量暂不可用'}:report)};
@@ -173,6 +174,80 @@ test('PC consistency: quota audit retries independently, usage translates errors
  await link.focus();await link.press('Enter');await expect(page).toHaveURL(/#\/admin\/operations/);
 });
 
+test('Windows star admin AI keeps three panels, policy draft and usage states at both widths',async({page},info)=>{
+ const f=await setup(page,'admin','stars',false,true);await locate(page,'/admin/ai');
+ const root=page.locator('.pc-admin-ai--star'),nav=root.getByRole('navigation',{name:'AI 管理功能'});
+ const tab=(name:string)=>nav.getByRole('button',{name,exact:true});
+ await expect(root).toBeVisible();
+ await expect(tab('运行策略')).toHaveCSS('background-color','rgb(83, 52, 135)');
+ const runtime=root.getByRole('region',{name:'AI运行策略'}),concurrency=runtime.getByRole('spinbutton',{name:'全局并发上限'});
+ await expect(concurrency).toBeVisible();const value=(await concurrency.inputValue())==='2'?'1':'2';await concurrency.fill(value);
+ await tab('成员额度').press('Enter');
+ const quota=root.getByRole('region',{name:'AI 对话额度'});
+ await expect(quota.locator('.pc-quota-tools')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect.poll(()=>f.live.quotaQueries.at(-1)?.size).toBe(6);
+ await tab('运行策略').press('Enter');await expect(concurrency).toHaveValue(value);
+ await tab('用量查询').press('Enter');
+ const usage=root.getByRole('region',{name:'AI 用量与运行状态'});
+ await expect(usage.locator('.usage-filter')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(usage.getByText('共 12 项',{exact:true})).toBeVisible();
+ await expect(usage.locator('.usage-entries>article:nth-child(2)')).toHaveCSS('background-color','rgb(250, 245, 252)');
+ await expect(usage.locator('.usage-day-summary tbody>tr:nth-child(2)')).toHaveCSS('background-color','rgb(250, 245, 252)');
+ const totals=usage.locator('.usage-totals dd');await expect(totals).toHaveCount(6);
+ for(const total of await totals.all())await expect(total).toHaveCSS('color','rgb(81, 50, 128)');
+ await expect(usage.locator('.usage-daily-board .trend svg rect').first()).toHaveCSS('fill','rgb(83, 52, 135)');
+ await expect(usage.locator('.usage-day-summary .usage-warn').first()).toHaveCSS('color','rgb(152, 97, 10)');
+ const status=usage.locator('.usage-entries .plan-tag-pill').first();
+ await expect(status).toHaveText('结果待核实');
+ await expect(status).toHaveCSS('--tag-accent', '#98610A');
+ await page.screenshot({path:info.outputPath('admin-ai-star-wide.png')});
+ await page.setViewportSize({width:410,height:720});
+ await usage.getByRole('navigation',{name:'AI 请求分页'}).getByRole('button',{name:'下一页'}).press('Enter');
+ await expect(usage.getByText('合成成员 11',{exact:true})).toBeVisible();expect(f.live.usageQueries.at(-1)?.page).toBe(1);
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('admin-ai-star-narrow.png')});
+});
+
+test('Windows Starbound audit visits every shipped workspace surface in a short and wide window',async({page},info)=>{
+ test.setTimeout(120_000);
+ const f=await setup(page,'admin','stars');
+ const stamp=new Date().toISOString().slice(0,10);
+ const plan=await page.request.post(origin+'/api/plans',{headers:f.live.headers,data:{name:'布局审计合成计划',description:'合成布局审计，不含私人数据。',startDate:stamp,endDate:dayOffset(stamp,8),restDays:[7],overallTagName:'长标签文字换行测试',overallTagColor:'#996633'}});
+ expect(plan.status()).toBe(201);
+ const id=(await plan.json()).id;
+ const routes=['/','/schedule','/plans',`/plans/${id}`,`/plans/${id}/studio`,'/routes','/mainlines','/route-progress','/route-records','/todos','/ai','/sync','/reflection','/overview','/templates','/settings','/stats','/reviews','/records','/reminders','/organize','/exports','/offline','/desktop','/help','/learn','/learn/plan','/feedback','/admin','/admin/members','/admin/ai','/admin/operations','/admin/feedback'];
+ const compact=new Set(['/schedule','/reflection','/admin/ai','/admin/members','/admin/feedback','/admin/operations','/settings','/ai','/todos','/learn/plan']);
+ const report=[] as unknown[],issues=[] as string[],errors=[] as string[];
+ page.on('pageerror',error=>errors.push(error.message));
+ for(const [index,route] of routes.entries()){
+   await page.setViewportSize({width:1280,height:860});
+   await locate(page,route);
+   await expect(page.locator('h1:visible').first(),route).toBeVisible();
+   await page.waitForTimeout(140);
+   for(const width of compact.has(route)?[1280,410,370,320]:[1280,410]){
+     await page.setViewportSize({width,height:width===1280?860:540});
+     const metrics=await page.evaluate(()=>{
+       const controls=Array.from(document.querySelectorAll<HTMLElement>('main :is(.btn.primary,.btn[aria-pressed=true]):not(:disabled,[aria-disabled=true])'));
+       const luminance=(rgb:number[])=>rgb.slice(0,3).map(value=>value/255).reduce((sum,v,i)=>sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4),0);
+       const flags=[] as {label:string;contrast:number}[];
+       for(const control of controls){
+         if(!control.getClientRects().length||!control.textContent?.trim())continue;
+         const s=getComputedStyle(control),a=s.color.match(/[\d.]+/g)?.map(Number),b=s.backgroundColor.match(/[\d.]+/g)?.map(Number);
+         if(!a||!b||a.length!==3||b.length!==3||s.backgroundImage!=='none')continue;
+         const values=[luminance(a),luminance(b)].sort((x,y)=>y-x),contrast=(values[0]+.05)/(values[1]+.05);
+         if(contrast<4.49)flags.push({label:control.textContent.trim(),contrast:Number(contrast.toFixed(2))});
+       }
+       return {path:location.hash,theme:document.documentElement.dataset.uiTheme,heading:document.querySelector('h1')?.textContent?.trim(),width:innerWidth,pageWidth:document.documentElement.scrollWidth,flags};
+     });
+     report.push({route,...metrics});
+     if(metrics.path.split('?')[0]!==`#${route}`||metrics.theme!=='stars'||metrics.pageWidth>width+1||metrics.flags.length)issues.push(`${route} ${width}: ${JSON.stringify(metrics)}`);
+     if(width===1280||width===410)await page.screenshot({path:info.outputPath(`${index}-${width}.png`),animations:'disabled'});
+   }
+ }
+ await writeFile(info.outputPath('starbound-page-matrix.json'),JSON.stringify({report,issues,errors},null,2));
+ expect(errors).toEqual([]);expect(issues).toEqual([]);
+});
+
 test('admin ai: preserves panel drafts, confirms live changes and keeps usage dates and pages coherent',async({page},info)=>{
  await page.setViewportSize({width:1282,height:891});
  const f=await setup(page,'admin','simple',false,true);
@@ -205,7 +280,8 @@ test('admin ai: preserves panel drafts, confirms live changes and keeps usage da
  f.live.quotaReadFailure=true;await quota.getByRole('button',{name:'搜索',exact:true}).click();
  await expect(quota.getByRole('alert')).toContainText('读取成员失败');
  f.live.quotaReadFailure=false;await quota.getByRole('button',{name:'重试成员查询'}).click();
- const edit=quota.getByRole('button',{name:'修改额度：管理中心合成member'});await expect(edit).toBeVisible();
+ const memberRow=quota.getByRole('row').filter({hasText:'管理中心合成member'});
+ const edit=memberRow.getByRole('button',{name:/^修改.*管理中心合成member/});await expect(edit).toBeVisible();
  await page.screenshot({path:info.outputPath('admin-ai-quota.png')});
  await edit.click();const editor=page.getByRole('dialog',{name:'修改成员额度'});
  await editor.getByLabel('使用默认额度').uncheck();await editor.getByRole('spinbutton').fill('17');
@@ -405,6 +481,39 @@ test('operations desk: separate evidence, retention and mail with read-only requ
  await page.screenshot({path:info.outputPath('operations-service-narrow.png'),fullPage:true});
 });
 
+test('Windows star operations themes samples, alerts, backup policy and mail without affecting members',async({page},info)=>{
+ const f=await setup(page,'admin','stars'),fixture=syntheticOperations();f.live.operations=fixture;
+ await locate(page,'/admin/operations');
+ const root=page.locator('.pc-ops--star'),nav=root.getByRole('navigation',{name:'运行与安全功能'});
+ const tab=(name:string)=>nav.getByRole('button',{name,exact:true});
+ await expect(tab('服务概览')).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(tab('服务概览')).toHaveCSS('color','rgb(255, 255, 255)');
+ const runtime=root.getByRole('region',{name:'轻量运行与请求指标'});
+ await expect(runtime.locator('svg rect').first()).toHaveCSS('fill','rgb(83, 52, 135)');
+ const alerts=root.getByText(/^去重事件/);await alerts.press('Enter');
+ await expect(alerts).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(root.locator('.pc-ops-alert--active')).toHaveCSS('background-color','rgb(255, 248, 235)');
+ await expect(root.locator('.pc-ops-alert--resolved').first()).toHaveCSS('background-color','rgb(247, 250, 248)');
+ await page.screenshot({path:info.outputPath('star-operations-overview.png')});
+ await tab('备份与保留').press('Enter');
+ await expect(root.locator('.form-grid')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ const files=root.getByRole('button',{name:/^备份文件与校验证据/});await files.press('Enter');
+ const rows=root.getByRole('region',{name:/^备份文件与校验证据/}).locator('.pc-ops-ledger-row');
+ await expect(rows).toHaveCount(5);
+ await root.getByRole('navigation',{name:'备份文件与校验证据分页'}).getByRole('button',{name:'下一页'}).press('Enter');
+ await expect(rows).toHaveCount(4);await expect(files).toHaveAttribute('aria-expanded','true');
+ await page.screenshot({path:info.outputPath('star-operations-backups-wide.png'),fullPage:true});
+ await page.setViewportSize({width:410,height:740});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('star-operations-backups-narrow.png'),fullPage:true});
+ await tab('邮件服务').press('Enter');
+ await expect(root.getByRole('region',{name:'告警邮件投递状态'})).toBeVisible();
+ await expect(root.getByRole('button',{name:'发送管理员测试邮件'})).toBeDisabled();
+ expect(fixture.attempts).toHaveLength(0);
+ await locate(page,'/admin/members');await expect(page.getByRole('heading',{name:'成员与邀请',exact:true})).toBeVisible();
+ await expect(root).toHaveCount(0);
+});
+
 test('operations followup: readable evidence, isolated policy conflict and no maintenance action',async({page},info)=>{
  await page.setViewportSize({width:1282,height:891});
  const f=await setup(page,'admin'),fixture=syntheticOperations();f.live.operations=fixture;
@@ -505,6 +614,38 @@ test('admin ai: desktop quota uses six per page and retries the applied query',a
  await expect(quota.locator('.quota-cards article')).toHaveCount(6);
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await expect(next).toBeVisible();await page.screenshot({path:info.outputPath('admin-ai-quota-six-narrow.png'),fullPage:true});
+});
+
+test('Windows star members themes invitations and embedded governance without affecting operations',async({page},info)=>{
+ const f=await setup(page,'admin','stars');
+ f.live.invitationRows=Array.from({length:8},(_,i)=>({
+  id:'star-invite-'+i,email:`star-${i}@example.test`,createdBy:'合成管理员',expiresAt:new Date(Date.now()+86400000).toISOString(),
+  acceptedAt:i===1?new Date().toISOString():null,revokedAt:null,deliveryStatus:'SENT',retryAt:null,
+ }));
+ await locate(page,'/admin/members');
+ const root=page.locator('.pc-members--star'),tabs=root.getByRole('navigation',{name:'成员与邀请功能'});
+ await expect(root).toBeVisible();
+ await expect(tabs.getByRole('button',{name:'邀请记录'})).toHaveCSS('background-color','rgb(83, 52, 135)');
+ const ledger=root.getByRole('region',{name:'最近邀请记录'});
+ await expect(ledger.locator('.plan-tag-pill')).toHaveCount(6);
+ await expect(ledger.getByRole('list',{name:'邀请列表'}).getByText('已接受',{exact:true})).toBeVisible();
+ await ledger.getByRole('button',{name:'下一页'}).press('Enter');await expect(ledger.locator('.plan-tag-pill')).toHaveCount(2);
+ await root.getByRole('button',{name:'创建邀请',exact:true}).click();
+ const dialog=page.getByRole('dialog',{name:'创建邀请'});
+ await expect(dialog.getByLabel('受邀邮箱')).toBeFocused();
+ await expect(dialog.locator('.sheet-header')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await page.keyboard.press('Escape');await expect(dialog).toBeHidden();
+ await page.screenshot({path:info.outputPath('members-star-wide.png')});
+ await tabs.getByRole('button',{name:'成员状态'}).press('Enter');
+ await expect(root.getByRole('list',{name:'成员列表'})).toBeVisible();
+ await expect(root.locator('.governance-tools')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await page.setViewportSize({width:410,height:730});
+ await tabs.getByRole('button',{name:'操作记录'}).press('Enter');
+ await expect(root.getByRole('heading',{name:'成员状态操作记录'})).toBeVisible();
+ await expect(root.getByRole('combobox',{name:'操作类型'})).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('members-star-audit-narrow.png')});
+ await locate(page,'/admin/operations');await expect(root).toHaveCount(0);
 });
 
 test('members: dense invitation list, all statuses, read retry, re-invite draft and narrow layout',async({page},info)=>{
@@ -684,6 +825,28 @@ test('members: real filtered governance pages, search, failure retry and audit',
  await expect(members.locator('.governance-columns')).toBeHidden();
  await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await writeFile(info.outputPath('governance-layout-geometry.json'),JSON.stringify({viewport:1282,invite:{x:inviteBounds.x,width:inviteBounds.width},...geometry,narrow:410}));
+});
+
+test('Windows star admin overview keeps Beijing range, true zero and missing dates distinct',async({page},info)=>{
+ await page.clock.setFixedTime(new Date('2026-12-01T16:15:00Z'));
+ const f=await setup(page,'admin','stars',true);await locate(page,'/admin');
+ const root=page.locator('.pc-admin-home--star'),panel=root.getByRole('region',{name:'注册增长与官网访问'});
+ await expect(root).toBeVisible();await expect(summary(page).locator('dd').first()).toHaveText('3');
+ const month=panel.getByRole('button',{name:'近30日'});await month.press('Enter');
+ await expect(panel.getByText(/北京时间 2026-11-03 至 2026-12-02/)).toBeVisible();
+ await expect(month).toHaveCSS('background-color','rgb(83, 52, 135)');await expect(month).toHaveCSS('color','rgb(255, 255, 255)');
+ expect(f.live.metricQueries.slice(-2).every(q=>q.from==='2026-11-03'&&q.to==='2026-12-02')).toBe(true);
+ const pv=panel.locator('.trend').filter({has:page.getByRole('heading',{name:'官网有效浏览PV',exact:true})});
+ await pv.locator('summary').press('Enter');
+ await expect(pv.locator('summary')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(pv.getByText(/天无记录，未按 0 计/)).toBeVisible();
+ await page.screenshot({path:info.outputPath('admin-star-wide.png')});
+ await page.setViewportSize({width:410,height:720});
+ const next=pv.getByRole('button',{name:'下一页'});await next.press('Enter');await next.press('Enter');
+ await expect(pv.getByRole('row',{name:'2026-11-03 0'})).toBeVisible();
+ await expect(pv.getByRole('row',{name:/2026-11-04/})).toHaveCount(0);
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await pv.getByRole('table').scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('admin-star-table-narrow.png')});
 });
 
 test('real administrator sees the desktop overview, live data, and four working shortcuts',async({page},info)=>{
@@ -883,13 +1046,13 @@ test.describe('PC admin growth controls',()=>{
 });
 
 test('real feedback pages five rows, preserves a reply on 409 and reads the latest version before retry',async({page,context},info)=>{
- const admin=await setup(page,'admin');
+ const admin=await setup(page,'admin','stars');
  const baseURL=new URL(page.url()).origin;
  const memberPage=await context.browser()!.newPage({baseURL});
  const secondPage=await context.browser()!.newPage({baseURL});
  try{
   const member=await setup(memberPage,'member');
-  const second=await setup(secondPage,'secondAdmin','stars');
+  const second=await setup(secondPage,'secondAdmin','simple');
   for(let i=1;i<=7;i++){
    const response=await memberPage.request.post(origin+'/api/feedback',{headers:member.live.headers,data:{
      operationKey:crypto.randomUUID(),category:'USABILITY',title:`合成反馈 ${i}`,steps:'打开合成列表并选中一条。',
@@ -901,10 +1064,14 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   await locate(page,'/admin');
   const show=actions(page).getByRole('link',{name:/处理反馈.*7 条/});
   await expect(show).toBeVisible();await show.press('Enter');await expect(page).toHaveURL(/#\/admin\/feedback$/);
+  await expect(page.getByRole('heading',{name:'反馈处理',exact:true})).toHaveCSS('font-size','22.4px');
   const list=page.getByRole('region',{name:'反馈列表'});
   const rows=list.locator('[data-feedback-item]'),pager=list.getByRole('group',{name:'反馈记录分页'});
   const group=list.getByRole('group',{name:'反馈分组'}),pending=group.getByRole('button',{name:'待处理',exact:true}),handled=group.getByRole('button',{name:'已处理',exact:true});
   await expect(pending).toHaveAttribute('aria-pressed','true');
+  await expect(pending).toHaveCSS('background-color','rgb(83, 52, 135)');
+  await expect(pending).toHaveCSS('color','rgb(255, 255, 255)');
+  await expect(list.locator('.feedback-filters')).toHaveCSS('background-color','rgb(245, 237, 248)');
   await handled.press('Enter');await expect(list.getByText('暂无已处理反馈。')).toBeVisible();
   await pending.press('Enter');
   await expect(rows).toHaveCount(5);
@@ -925,6 +1092,8 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   expect((await secondPage.request.put(origin+'/api/admin/feedback/'+id,{headers:second.live.headers,data:{status:'OPEN',body:longHistory,version:0}})).status()).toBe(200);
   await rows.first().press('Enter');
   const sheet=page.getByRole('dialog',{name:'处理反馈'});
+  await expect(sheet).toHaveClass(/pc-admin-feedback-sheet--star/);
+  await expect(sheet.locator('.sheet-footer')).toHaveCSS('background-color','rgb(245, 237, 248)');
   await expect(sheet.getByRole('button',{name:'关闭面板'})).toBeFocused();
   await expect(sheet.getByRole('heading',{name:'反馈原文'})).toBeVisible();
   await expect(sheet.getByRole('heading',{name:'补充与处理记录'})).toBeVisible();
@@ -958,6 +1127,7 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
    await sheet.getByRole('option',{name,exact:true}).click();
   }
   await page.setViewportSize({width:410,height:540});
+  await page.screenshot({path:info.outputPath('admin-feedback-star-reply-narrow.png')});
   await checkReplyLayout();
   await draft.fill('长回复输入。\n'.repeat(150));
   await expect.poll(()=>draft.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true);
@@ -978,6 +1148,8 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   await save.click();
   await expect(sheet.getByRole('alert')).toContainText('当前文字仍保留');
   await expect(reload).toHaveClass(/needs-read/);await expect(reload).toBeInViewport();await expect(save).toBeInViewport();
+  await expect(reload).toHaveCSS('border-top-color','rgb(83, 52, 135)');
+  await expect(reload).toHaveCSS('background-color','rgb(245, 237, 248)');
   await expect(draft).toHaveValue('合成管理员输入，应在冲突后保留。');await expect(save).toBeDisabled();
   await reload.click();
   await expect(sheet.getByRole('status').filter({hasText:'处理说明已保留'})).toBeVisible();
@@ -1011,8 +1183,9 @@ test('real feedback pages five rows, preserves a reply on 409 and reads the late
   await expect(rows).toHaveCount(1);await expect(rows.first().getByText('已解决',{exact:true})).toBeVisible();
   await locate(memberPage,'/feedback');await expect(memberPage.getByRole('heading',{name:'反馈与诊断'})).toBeVisible();
   await expect(memberPage.getByRole('button',{name:'我的反馈'})).toBeVisible();await expect(memberPage.locator('.pc-admin-feedback')).toHaveCount(0);
-  await locate(secondPage,'/admin/feedback');await expect(secondPage.getByRole('heading',{name:'管理员处理'})).toBeVisible();
-  await expect(secondPage.locator('.feedback-filters select')).toBeVisible();
+  await locate(secondPage,'/admin/feedback');await expect(secondPage.getByRole('heading',{name:'反馈列表'})).toBeVisible();
+  await expect(secondPage.locator('.pc-admin-feedback--star')).toHaveCount(0);
+  await expect(secondPage.getByRole('combobox',{name:'处理状态',exact:true})).toBeVisible();
   const states=admin.live.requests.filter(item=>item.path==='/api/admin/feedback/'+id).map(item=>item.status);
   expect(states).toContain(409);
   await writeFile(info.outputPath('real-feedback-handling.json'),JSON.stringify({created:7,pageSize:5,scope:'isolated',conflict:409,replyRetained:true,finalStatus:'RESOLVED'}));
@@ -1026,8 +1199,8 @@ test('web feedback keeps exact status filters without the desktop footer',async(
  await entries(page).getByRole('link',{name:/^反馈处理/}).click();
  const list=page.getByRole('region',{name:'管理员处理'});
  const filter=list.getByRole('combobox',{name:'处理状态',exact:true});
- await expect(filter).toBeVisible();await expect(filter).toHaveValue('ALL');
- await filter.selectOption('IN_PROGRESS');
+ await expect(filter).toBeVisible();await expect(filter).toHaveText('全部');
+ await filter.click();await list.getByRole('option',{name:'处理中',exact:true}).click();
  await expect.poll(()=>f.live.requests.some(item=>item.path.includes('/api/admin/feedback?status=IN_PROGRESS')&&item.status===200)).toBe(true);
  await expect(list.getByRole('group',{name:'反馈分组'})).toHaveCount(0);
  await expect(page.locator('.sheet-footer')).toHaveCount(0);

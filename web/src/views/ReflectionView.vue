@@ -6,9 +6,12 @@ import {requiresConnection} from '@/connectionState';
 import {cacheResponse} from '@/offlineCache';
 import {readPrivateDraft,writePrivateDraft,deletePrivateDraft,deletePrivateDraftIfUnchanged} from '@/privateDrafts';
 import {localDate,shiftDate} from '@/todos';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import duoHearts from '@/ui-foundation/motifs/duo-hearts.svg';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
+import PlanTimeInput from '@/components/PlanTimeInput.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ReflectionRating from '@/components/ReflectionRating.vue';
@@ -25,8 +28,9 @@ import {emptyReflection,reflectionStart,reflectionDraft,reflectionDefaults,refle
 const route=useRoute(),router=useRouter(),owner=currentQueueOwner()??'',scope=serverScope();let active=true,sequence=0;const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const kind=ref<ReviewKind>(route.query.kind==='WEEK'?'WEEK':'DAY'),selected=ref(typeof route.query.date==='string'?route.query.date:localDate()),start=ref('');
 const selectedKind=ref<ReviewKind>(kind.value);
-const desk=computed(hasSimpleWorkspaceLayout);
-const separateDeviceRules=computed(isSimplePlanDesktop);
+const desk=computed(usesWorkspaceLayout);
+const starHeader=computed(usesStarboundFields);
+const separateDeviceRules=computed(usesDesktopWorkspaceLayout);
 const scopeDate=computed(()=>kind.value==='WEEK'?`${start.value}（周一）至 ${shiftDate(start.value,6)}（周日）`:start.value);
 try{start.value=reflectionStart(kind.value,selected.value);}catch{selected.value=localDate();start.value=reflectionStart(kind.value,selected.value);}
 const draft=reactive(emptyReflection()),baseVersion=ref<number|null>(null),baseline=ref(''),localClean=ref(''),current=ref<ReflectionNotes|null>(null);
@@ -49,6 +53,7 @@ const requestVersion=ref<number|null>(null),analysisLocalClean=ref('');
 const recentAdjustments=ref<AiSummary[]>([]);
 const energyOptions=(['LOW','STEADY','HIGH'] as const).map(value=>({value,label:energyLabels[value]}));
 const burdenOptions=(['LIGHT','MANAGEABLE','HEAVY'] as const).map(value=>({value,label:burdenLabels[value]}));
+const weekDayOptions=['一','二','三','四','五','六','日'].map((day,index)=>({value:String(index+1),label:`星期${day}`}));
 const modes=[{value:'PLAN',label:'周期计划'},{value:'TODO',label:'今日待办'},{value:'ROUTE',label:'目标路线'}];
 const buckets=[{value:'ARRANGED',label:'本期安排，显示当前状态'},{value:'OPEN',label:'本期安排且当前未完成'},{value:'ACTUAL',label:'本期实际完成'}];
 const targetOptions=computed(()=>[{value:'',label:'不选择'},...(targets.value?.content??[]).map(t=>({value:t.id,label:t.name}))]);
@@ -182,13 +187,14 @@ onMounted(()=>{baseline.value=JSON.stringify(draft);void load();if(!requiresConn
 onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);window.removeEventListener('beforeunload',beforeUnload);});
 </script>
 <template>
-<div class="page reflection-page" :class="{'pc-reflection':desk}">
- <header class="page-head">
+<div class="page reflection-page" :class="{'pc-reflection':desk,'pc-reflection--star':desk&&starHeader}">
+ <header class="page-head" :class="{'reflection-head--star':starHeader}">
 <div>
 <h1>{{desk?'跨工作区复盘':'日周复盘'}}</h1>
 <p v-if="!desk">先看发生了什么，再决定下一步。不用每日完成率给自己打分。</p>
 </div>
 <router-link v-if="!desk" class="btn" to="/reviews">原周期计划日复盘</router-link>
+<img v-if="starHeader" class="reflection-duo-hearts" :src="duoHearts" alt="" aria-hidden="true" width="54" height="54" draggable="false"/>
 </header>
  <section v-if="desk" class="pc-reflection-select" aria-label="复盘范围">
   <div class="pc-reflection-tools">
@@ -462,17 +468,20 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <div v-if="!separateDeviceRules" class="pc-reflection-setting">
 <label class="check">
 <input v-model="prefs.dailyEnabled" type="checkbox"/>日复盘定时提醒</label>
-<label>日复盘时间（北京时间）<input v-model="prefs.dailyTime" type="time" required/>
+<PlanTimeInput v-if="desk" v-model="prefs.dailyTime" label="日复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required minute-only/>
+<label v-else>日复盘时间（北京时间）<input v-model="prefs.dailyTime" type="time" required/>
 </label>
 </div>
 <div v-if="!separateDeviceRules" class="pc-reflection-setting">
 <label class="check">
 <input v-model="prefs.weeklyEnabled" type="checkbox"/>周复盘定时提醒</label>
-<label>周复盘提醒日<select v-model.number="prefs.weekDay">
+<ScheduleSelect v-if="desk" :model-value="String(prefs.weekDay)" label="周复盘提醒日" :options="weekDayOptions" :disabled="busy||!prefsBaseline" @update:model-value="prefs.weekDay=Number($event)"/>
+<label v-else>周复盘提醒日<select v-model.number="prefs.weekDay">
 <option v-for="(day,i) in ['一','二','三','四','五','六','日']" :key="i" :value="i+1">星期{{day}}</option>
 </select>
 </label>
-<label>周复盘时间（北京时间）<input v-model="prefs.weeklyTime" type="time" required/>
+<PlanTimeInput v-if="desk" v-model="prefs.weeklyTime" label="周复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required minute-only/>
+<label v-else>周复盘时间（北京时间）<input v-model="prefs.weeklyTime" type="time" required/>
 </label>
 </div>
 </div>
@@ -500,6 +509,9 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 .reflection-drafts,.pc-adjustment{border-top:1px solid var(--line);padding:10px 0}
 @media(max-width:720px){.pc-week-history-item{grid-template-columns:1fr}}
 .pc-reflection .page-head .btn,.pc-reflection-tools a{text-decoration:none;text-align:center}
+.pc-reflection .reflection-head--star{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px}
+.reflection-duo-hearts{display:block;inline-size:clamp(34px,8vw,54px);block-size:auto;pointer-events:none}
+.pc-reflection:has(.reflection-head--star) .reflection-metrics strong{color:var(--blue)}
 .pc-reflection-workspace{display:contents}
 .pc-reflection .pc-reflection-workspace{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);grid-template-areas:"editor facts";gap:12px;align-items:start}
 .pc-reflection-editor{grid-area:editor}.pc-reflection-facts{grid-area:facts}
@@ -551,4 +563,36 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 @media(max-width:1040px){.pc-reflection .pc-reflection-workspace{grid-template-columns:minmax(0,1fr);grid-template-areas:"editor" "facts"}}
 @media(max-width:760px){.pc-reflection .pc-reflection-setting-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:530px){.pc-reflection-tools>.button-row{flex:0 0 100%}.pc-reflection-tools>.button-row .btn{flex:1;min-width:0}.pc-reflection .self-report{grid-template-columns:minmax(0,1fr)}}
+.pc-reflection--star{
+  --reflection-star-band:#f5edf8;--reflection-star-border:#d6c6e4;--reflection-star-ink:#513280;--reflection-star-accent:#533487;
+}
+.pc-reflection--star .reflection-head--star{
+  margin-bottom:12px;padding:12px 14px;border:1px solid var(--reflection-star-border);border-inline-start:3px solid #bc465b;
+  border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--reflection-star-band));
+}
+.pc-reflection--star :is(.page-head h1,.pc-reflection-workspace>.section>h2,.pc-week-history>h2,.pc-reflection-period strong){color:var(--reflection-star-ink)}
+.pc-reflection--star :is(.pc-reflection-select,.pc-reflection-workspace>.section,.pc-reflection-items,.pc-reflection-explain,.pc-week-history){border-color:var(--reflection-star-border);border-radius:10px}
+.pc-reflection--star .pc-reflection-select{background:var(--reflection-star-band)}
+.pc-reflection--star .pc-reflection-workspace>.section>h2{
+  margin:-12px -15px 12px;padding:10px 15px;border-bottom:1px solid var(--reflection-star-border);
+  border-start-start-radius:inherit;border-start-end-radius:inherit;background:var(--reflection-star-band);
+}
+.pc-reflection--star .reflection-metrics{gap:6px}
+.pc-reflection--star .reflection-metrics article{
+  padding:7px 9px;border:1px solid var(--reflection-star-border);border-radius:7px;background:var(--reflection-star-band);
+}
+.pc-reflection--star :is(.pc-reflection-explain,.pc-reflection-items)>summary{color:var(--reflection-star-ink)}
+.pc-reflection--star .pc-reflection-details .reflection-item:hover,.pc-reflection--star .pc-reflection-details .reflection-item:focus-visible{background:var(--reflection-star-band);color:var(--reflection-star-ink)}
+.pc-reflection--star .pc-reflection-details .reflection-item svg{stroke:var(--reflection-star-ink)}
+.pc-reflection--star :is(.pc-reflection-select,.pc-reflection-editor,.pc-reflection-details,.pc-week-history) .btn:not(.primary,.danger,[aria-pressed=true]):not(:disabled){color:var(--reflection-star-ink)}
+.pc-reflection--star :is(.pc-reflection-select,.pc-reflection-editor,.pc-reflection-details) .btn:not(.primary,.danger,[aria-pressed=true]):not(:disabled){border-color:var(--reflection-star-border)}
+.pc-reflection--star :is(.pc-reflection-select,.pc-reflection-editor,.pc-reflection-details,.pc-week-history) .btn:not(.primary,.danger,[aria-pressed=true]):hover:not(:disabled){background:var(--reflection-star-band)}
+.pc-reflection--star :is(.pc-reflection-tools,.reflection-drafts) .btn[aria-pressed=true],
+.pc-reflection--star .pc-reflection-editor .btn.primary:not(:disabled){
+  color:#fff;background:var(--reflection-star-accent);border-color:var(--reflection-star-accent);
+}
+.pc-reflection--star :is(.pc-reflection-tools,.reflection-drafts) .btn[aria-pressed=true]:hover:not(:disabled),
+.pc-reflection--star .pc-reflection-editor .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-reflection--star .pc-week-history-item[aria-current=true]{color:var(--reflection-star-ink);background:#eee3f7;box-shadow:inset 2px 0 var(--reflection-star-accent)}
+.pc-reflection--star :is(.btn,summary,.reflection-item):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 </style>

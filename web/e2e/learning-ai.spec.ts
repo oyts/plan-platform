@@ -25,8 +25,9 @@ test('four AI practice steps persist without paid calls or business writes',asyn
   const writes=await fixture(page);await page.goto('/learn/ai');
   const next=page.getByRole('button',{name:'下一步',exact:true});await expect(next).toBeDisabled();
   await page.getByLabel('练习目标',{exact:true}).fill('两周复习英语，每次20分钟');
-  await page.getByLabel('已阅读对话处理说明（练习）').check();await page.getByLabel('选择练习模式').selectOption('ROUTE');await expect(next).toBeDisabled();
-  await page.getByLabel('选择练习模式').selectOption('PLAN');await next.click();
+  const mode=page.getByRole('combobox',{name:'选择练习模式'});
+  await page.getByLabel('已阅读对话处理说明（练习）').check();await mode.click();await page.getByRole('option',{name:'目标路线',exact:true}).click();await expect(next).toBeDisabled();
+  await mode.click();await page.getByRole('option',{name:'周期计划',exact:true}).click();await next.click();
   await page.getByRole('button',{name:'生成示例草稿（不调用 AI）'}).click();await expect(next).toBeDisabled();
   await page.getByLabel('修改练习任务标题').fill('复习5个英语单词');await page.getByRole('button',{name:'保存练习',exact:true}).click();
   await expect(page.getByRole('status').filter({hasText:'练习已保存在当前设备'})).toBeVisible();await page.reload();

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import {onMounted,ref} from 'vue';
+import {computed,onMounted,ref} from 'vue';
 import {api,apiMessage} from '@/api/client';
 import {requiresConnection} from '@/connectionState';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
+import ScheduleSelect from './ScheduleSelect.vue';
 interface Batch {importId:string;sourceVersion:string;status:string;createdAt?:string;completedAt?:string|null}
 interface Entry {type:string;legacyId:string;legacyParentId:string;deletedAt:string;action:string;targetParentId:string|null;parentVersion:number|null}
 interface Preview {importId:string;fingerprint:string;alreadyIncluded:boolean;writeSupported:boolean;retainedPermanentMarkers:number;entries:Entry[];notice:string}
@@ -17,6 +19,8 @@ function batchLabel(batch:Batch){
   ?`${batch.sourceVersion} · ${date.format(new Date(at))} · ${batch.importId.slice(0,8)}`
   :`${batch.sourceVersion} · ${batch.importId}`;
 }
+const batchOptions=computed(()=>[{value:'',label:'请选择批次'},...batches.value.map(batch=>({value:batch.importId,label:batchLabel(batch)}))]);
+function selectBatch(value:string){selected.value=value;preview.value=null;confirmed.value=false;}
 async function load(){
   reading.value=true;if(props.showLoadStatus)error.value='';
   try{batches.value=(await api.get<Batch[]>('/migrations/legacy')).data.filter(b=>b.status==='COMPLETED');}
@@ -49,7 +53,11 @@ onMounted(()=>void load());
     <p v-if="showLoadStatus&&reading" role="status">正在读取已完成的批次…</p>
     <p v-else-if="!batches.length&&!error">暂无已完成的旧版迁移批次。</p>
     <button v-else-if="showLoadStatus&&!batches.length" class="btn" type="button" :disabled="busy||requiresConnection()" @click="load">重新读取批次</button>
-    <div v-else class="button-row"><label>已完成批次<select v-model="selected" :disabled="busy" @change="preview=null;confirmed=false"><option value="">请选择批次</option><option v-for="batch in batches" :key="batch.importId" :value="batch.importId">{{batchLabel(batch)}}</option></select></label><button type="button" class="btn" :disabled="busy||!selected||requiresConnection()" @click="inspect">{{busy?'处理中…':'只读预检'}}</button></div>
+    <div v-else class="button-row">
+      <ScheduleSelect v-if="usesWorkspaceLayout()" class="recycling-batch" :model-value="selected" label="已完成批次" :options="batchOptions" :disabled="busy" @update:model-value="selectBatch"/>
+      <label v-else>已完成批次<select :value="selected" :disabled="busy" @change="selectBatch(($event.target as HTMLSelectElement).value)"><option v-for="option in batchOptions" :key="option.value" :value="option.value">{{option.label}}</option></select></label>
+      <button type="button" class="btn" :disabled="busy||!selected||requiresConnection()" @click="inspect">{{busy?'处理中…':'只读预检'}}</button>
+    </div>
     <div v-if="preview" class="recycling-preview">
       <p v-if="preview.alreadyIncluded" role="status">此批次已经包含回收站转换，无需重复补迁。</p>
       <template v-else>
@@ -63,6 +71,7 @@ onMounted(()=>void load());
   </section>
 </template>
 <style scoped>
+.recycling-batch{flex:1 1 200px;max-width:100%}
 .recycling-panel{padding:24px;border:1px solid #d8d8df;background:#fff}.recycling-panel h2{margin-top:0}.recycling-panel .button-row{align-items:end;flex-wrap:wrap}.recycling-panel label{min-width:0}.recycling-panel select{max-width:100%}.recycling-preview{border-top:1px solid #d8d8df;margin-top:24px;padding-top:16px}.recycling-entries{list-style:none;padding:0}.recycling-entries li{display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 16px;padding:12px 0;border-bottom:1px solid #d8d8df}.recycling-entries small{grid-column:2}.recycling-entries span,.recycling-entries small{overflow-wrap:anywhere}.recycling-confirm{display:flex;gap:12px;align-items:start;margin:20px 0}.recycling-confirm input{width:18px;height:18px;min-height:18px;padding:0;margin:3px 0;flex-shrink:0}
 @media(max-width:700px){.recycling-panel{padding:16px}.recycling-panel .button-row{display:grid}.recycling-entries li{grid-template-columns:1fr}.recycling-entries small{grid-column:auto}.recycling-panel .btn{width:100%}}
 </style>

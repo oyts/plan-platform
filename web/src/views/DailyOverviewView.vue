@@ -6,12 +6,13 @@ import { cacheResponse } from '@/offlineCache';
 import { requiresConnection } from '@/connectionState';
 import { localDate } from '@/todos';
 import { dailyItemDestination, reminderDefaults, type DailySummary, type DailyRoute, type ItemPage, type Reminders } from '@/dailyExperience';
-import { hasSimpleWorkspaceLayout } from '@/simpleWorkspace';
+import { usesWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import type { PageResponse } from '@/types';
-const desk=computed(hasSimpleWorkspaceLayout);
+const desk=computed(usesWorkspaceLayout);
 const route=useRoute(), remindersOpen=ref(false);
 watch(()=>route.hash,hash=>{if(hash==='#reminder-settings')remindersOpen.value=true;},{immediate:true});
 const date=ref(localDate()), days=ref(3), bucket=ref('TODAY'), mode=ref('ALL'), page=ref(0);
@@ -89,7 +90,7 @@ onMounted(()=>{void load();void loadRoutes();void loadSettings();window.addEvent
 onUnmounted(()=>{active=false;generation++;routeGeneration++;window.removeEventListener('beforeunload',beforeUnload);});
 onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value || confirm('提醒设置尚未保存，确定离开吗？')));
 </script>
-<template><div class="page daily-overview" :class="{'pc-overview':desk}">
+<template><div class="page daily-overview" :class="{'pc-overview':desk,'pc-overview--star':desk&&usesStarboundFields()}">
   <header class="page-head"><div><h1>今日与提醒</h1><p>{{desk?'看今天要做什么，也能提前看看接下来的安排。':'先看今天，再决定哪些事项需要改期。三种模式仍独立管理，不自动移动或修改任务。'}}</p></div>
     <div v-if="desk" class="overview-heading-actions"><button class="btn" type="button" aria-controls="reminder-settings" :aria-expanded="remindersOpen" @click="remindersOpen=!remindersOpen">站内提醒设置</button><router-link class="btn" to="/routes">继续路线</router-link><router-link class="btn" :to="{path:'/reflection',query:{kind:'WEEK'}}">本周复盘</router-link></div>
     <router-link v-else class="btn" to="/weekly-review">本周复盘</router-link>
@@ -168,4 +169,36 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
 }
 @media(max-width:720px){.pc-overview .overview-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:410px){.pc-overview .overview-controls{grid-template-columns:1fr}}
+.pc-overview--star{
+  --overview-star-band:#f5edf8;--overview-star-border:#d6c6e4;--overview-star-ink:#513280;--overview-star-accent:#533487;
+}
+.pc-overview--star .page-head{
+  margin-bottom:12px;padding:14px 16px;border:1px solid var(--overview-star-border);border-inline-start:3px solid #bc465b;
+  border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--overview-star-band));
+}
+.pc-overview--star :is(.page-head h1,.overview-reminders h2){color:var(--overview-star-ink)}
+.pc-overview--star :is(.overview-workbench,.overview-reminders){border-color:var(--overview-star-border);border-radius:10px}
+.pc-overview--star :is(.overview-controls,.reminder-form fieldset){
+  padding:9px 11px;border:1px solid var(--overview-star-border);border-radius:8px;background:var(--overview-star-band);
+}
+.pc-overview--star .overview-counts button{
+  background:var(--paper);color:var(--overview-star-ink);border-color:var(--overview-star-border);min-width:0;overflow-wrap:anywhere;
+}
+.pc-overview--star .overview-counts button[aria-pressed=false]:hover{background:var(--overview-star-band);border-color:var(--overview-star-ink)}
+.pc-overview--star :is(.overview-counts button[aria-pressed=true],.overview-heading-actions .btn[aria-expanded=true]){
+  background:var(--overview-star-accent);color:#fff;border-color:var(--overview-star-accent);box-shadow:none;
+}
+.pc-overview--star :is(.overview-counts button[aria-pressed=true],.overview-heading-actions .btn[aria-expanded=true]):hover{
+  background:#43276f;border-color:#43276f;
+}
+.pc-overview--star .overview-counts button>strong{color:inherit}
+.pc-overview--star .overview-row{
+  margin-top:7px;padding:9px 11px;border:1px solid var(--overview-star-border);border-radius:8px;background:var(--paper);
+}
+.pc-overview--star .overview-row:focus-within{background:var(--overview-star-band)}
+.pc-overview--star .btn:not(.primary,.danger,[aria-expanded=true]):not(:disabled){color:var(--overview-star-ink);border-color:var(--overview-star-border)}
+.pc-overview--star .btn:not(.primary,.danger,[aria-expanded=true]):hover:not(:disabled){background:var(--overview-star-band);border-color:var(--overview-star-ink)}
+.pc-overview--star .reminder-form .btn.primary:not(:disabled){background:var(--overview-star-accent);color:#fff;border-color:var(--overview-star-accent)}
+.pc-overview--star .reminder-form .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-overview--star :is(.overview-counts button,.btn):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 </style>

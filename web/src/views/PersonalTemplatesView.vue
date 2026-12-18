@@ -12,13 +12,14 @@ import TemplateStructurePreview from '@/components/TemplateStructurePreview.vue'
 import {localDate} from '@/todos';
 import {supportsPersonalTemplates} from '@/helpModel';
 import {validPlanDate} from '@/pcPlanFields';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 const supported=ref<boolean|null>(null);
-const desk=computed(hasSimpleWorkspaceLayout);
+const desk=computed(usesWorkspaceLayout);
 const route=useRoute(),owner=currentQueueOwner()??'',scope=serverScope();let active=true,stopQueue:(()=>void)|undefined;
 const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const filters=reactive({search:'',kind:'ALL',category:'',favorite:false}),page=ref(0),list=ref<PageResponse<PersonalTemplate>|null>(null),selected=ref<PersonalTemplate|null>(null);
@@ -162,7 +163,7 @@ onMounted(()=>void run(async()=>{try{const saved=await readPrivateDraft<Record<s
 onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeunload',beforeUnload);});
 </script>
 <template>
-<div class="page template-page" :class="{'pc-template':desk}">
+<div class="page template-page" :class="{'pc-template':desk,'pc-template--star':desk&&usesStarboundFields()}">
 <header class="page-head">
 <div>
 <h1>{{desk?'个人模板库':'个人整套模板库'}}</h1>
@@ -178,8 +179,10 @@ onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeun
 <section v-if="pending" class="section pending" aria-label="待核对的模板提交">
 <h2>上次提交结果待核对</h2>
 <p>原请求保存在本机，重开后不会自动提交。原样重试复用编号，不会重复创建。</p>
+<div class="button-row pending-actions">
 <button class="btn primary" :disabled="busy||!canWrite" @click="apply">原样重试确认结果</button>
 <button class="btn" :disabled="busy" @click="clearPending">已核对结果，重新预览</button>
+</div>
 </section>
 <p v-if="result&&!desk">
 <button v-if="result.path.startsWith('/templates')" class="btn" :disabled="locked" @click="choose(result.id)">查看保存的模板</button>
@@ -407,6 +410,7 @@ onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeun
 .pc-template .pc-template-maintenance .btn{font-weight:600}
 .pc-template .pc-library-empty{padding:12px 0 6px;color:var(--muted)}
 .pc-template .template-confirm,.pc-template .pending{border-color:var(--blue)}
+.pending-actions{margin-top:12px}
 .pc-template .template-confirm>.check{margin:12px 0}
 .pc-template .pc-capture form{margin-top:8px}
 .pc-template .use-template{margin-top:10px;padding-top:10px}
@@ -422,5 +426,41 @@ onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeun
  .pc-template .page-head{align-items:flex-start;flex-wrap:wrap}
  .pc-template .page-head>.button-row{justify-content:flex-start}
  .pc-template .button-row>.btn{flex:0 1 auto}
+}
+.pc-template--star{
+  --template-star-band:#f5edf8;--template-star-border:#d6c6e4;--template-star-ink:#513280;--template-star-accent:#533487;
+}
+.pc-template--star .page-head{
+  padding:14px 16px;border:1px solid var(--template-star-border);border-inline-start:3px solid #bc465b;
+  border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--template-star-band));
+}
+.pc-template--star :is(.page-head h1,.pc-library-head h2,.selected>header h2){color:var(--template-star-ink)}
+.pc-template--star :is(.library,.selected){border-color:var(--template-star-border);border-radius:10px}
+.pc-template--star .library>form{padding:8px;border:1px solid var(--template-star-border);border-radius:8px;background:var(--template-star-band)}
+.pc-template--star .pc-template-entry{border-radius:6px}
+.pc-template--star .pc-template-entry[aria-pressed=false]:hover:not(:disabled){background:var(--template-star-band);border-color:var(--template-star-border)}
+.pc-template--star .pc-template-entry[aria-pressed=true]{
+  background:#eee3f7;color:var(--template-star-ink);border-color:var(--template-star-border);
+  border-inline-start-color:var(--template-star-accent);
+}
+.pc-template--star .pc-template-entry[aria-pressed=true]:hover:not(:disabled){background:#e6d6f1;border-color:var(--template-star-accent)}
+.pc-template--star .selected>header{
+  margin:-14px -14px 10px;padding:12px 14px;border-bottom:1px solid var(--template-star-border);
+  border-start-start-radius:inherit;border-start-end-radius:inherit;background:var(--template-star-band);
+}
+.pc-template--star .selected :deep(.structure){
+  padding:10px 12px;border:1px solid var(--template-star-border);border-radius:8px;background:var(--paper);
+}
+.pc-template--star .selected :deep(.structure>header){
+  margin:-10px -12px 0;padding:8px 12px;background:var(--template-star-band);
+  border-color:var(--template-star-border);border-start-start-radius:inherit;border-start-end-radius:inherit;
+}
+.pc-template--star .selected :deep(.structure>article){border-color:var(--template-star-border)}
+.pc-template--star .btn:not(.primary,.danger,[aria-pressed=true],[aria-current=true]):not(:disabled){color:var(--template-star-ink);border-color:var(--template-star-border)}
+.pc-template--star .btn:not(.primary,.danger,[aria-pressed=true],[aria-current=true]):hover:not(:disabled){background:var(--template-star-band);border-color:var(--template-star-ink)}
+.pc-template--star .btn.primary:not(:disabled){color:#fff;background:var(--template-star-accent);border-color:var(--template-star-accent)}
+.pc-template--star .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-template--star :is(.pc-template-entry,.btn):focus-visible,.pc-template--star :deep(.structure summary:focus-visible){
+  outline:2px solid #2557bd;outline-offset:2px;
 }
 </style>

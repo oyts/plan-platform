@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { WEEKDAYS } from '@/restDays';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 defineProps<{ disabled?: boolean; wide?: boolean }>();
 const days = defineModel<number[]>({ required: true });
+const starLayout = computed(usesStarboundFields);
 </script>
 <template>
-  <fieldset class="rest-days" :class="{'rest-days--wide':wide}" :disabled="disabled">
+  <fieldset class="rest-days" :class="{'rest-days--wide':wide,'rest-days--star':starLayout}" :disabled="disabled">
     <legend>每周休息日</legend>
     <div class="weekdays"><label v-for="(label, index) in WEEKDAYS" :key="label" :class="{ selected: days.includes(index + 1) }"><input v-model="days" type="checkbox" :value="index + 1" :aria-label="label" /><span>{{ wide ? label.replace('星期','周') : label }}</span></label></div>
     <p>可多选；不选表示没有固定休息日。休息日仍可安排任务和补做，不会删除已有任务。</p>
@@ -20,4 +23,15 @@ const days = defineModel<number[]>({ required: true });
 .rest-days--wide .weekdays label:has(input:focus-visible){outline:2px solid var(--blue);outline-offset:2px}
 @container (max-width:340px){.rest-days--wide .weekdays{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @container (max-width:190px){.rest-days--wide .weekdays{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.rest-days--star{border-color:#cbb9dc;border-radius:10px;background:#fff}
+.rest-days--star legend{color:#39234e}
+.rest-days--star legend::before{content:"";display:inline-block;width:18px;height:18px;margin-inline-end:5px;vertical-align:-4px;background:#315895;mask:url('../ui-foundation/motifs/feather.svg') center/contain no-repeat}
+.rest-days--star .weekdays label{border-color:#cbb9dc;border-radius:7px;background:#fff;color:#251d38}
+.rest-days--star:not(:disabled) .weekdays label:hover{background:#f7f2fb}
+.rest-days--star .weekdays label.selected,.rest-days--star:not(:disabled) .weekdays label.selected:hover{border-color:#7650a2;background:#eee6fa;color:#48276f}
+.rest-days--star .weekdays input{accent-color:#63409a}
+.rest-days--star .weekdays label:has(input:focus-visible){outline:2px solid #2557bd;outline-offset:1px}
+.rest-days--star .weekdays input:focus-visible{outline:none}
+.rest-days--star:disabled .weekdays label{cursor:not-allowed}
 </style>

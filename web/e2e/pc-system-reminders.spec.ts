@@ -27,6 +27,7 @@ async function fixture(page:Page,{theme='simple',existingDevices=[] as ReminderD
   const {path,method}=req;
   if(path==='/api/auth/config')return reply({registrationEnabled:false});
   if(path==='/api/auth/refresh')return reply({accessToken:'synthetic-reminders-session',expiresInSeconds:3600,user});
+  if(path==='/api/reflection/preferences')return reply({dailyEnabled:false,dailyTime:'22:00',weeklyEnabled:false,weeklyTime:'21:00',weekDay:7,version:1});
   if(path==='/api/dashboard/today')return reply({date,tasks:[],total:0,completed:0,actualSeconds:0,plannedMinutes:0});
   if(path.startsWith('/api/reminders'))requests.push(req);
   if(path==='/api/reminders/preferences'){
@@ -173,6 +174,50 @@ test('PC reminder rules handle independent reads, conflicts and explicit reload 
  await expect.poll(()=>f.actions).toEqual(['reminder_refresh']);expect(f.requests.filter(r=>r.method==='POST')).toHaveLength(0);
 });
 
+test('Starbound Windows reminder time uses minutes and explicit apply',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars'});await f.home();await f.open();
+ const panel=rules(page),trigger=panel.getByRole('button',{name:'选择每日收尾时间'}),input=panel.getByRole('textbox',{name:'每日收尾时间',exact:true});
+ const dialog=page.getByRole('dialog',{name:'每日收尾时间'});
+ await trigger.click();await dialog.getByRole('button',{name:'18:00'}).click();
+ await expect(dialog.locator('.star-time-head [aria-live=polite]')).toHaveText('18:00');
+ await dialog.screenshot({path:info.outputPath('starbound-time-reminder.png')});
+ await dialog.getByRole('button',{name:'取消'}).click();await expect(input).toHaveValue('22:30');await expect(trigger).toBeFocused();
+ await trigger.click();await dialog.getByRole('button',{name:'18:00'}).click();await dialog.getByRole('button',{name:'应用时间'}).click();
+ await expect(input).toHaveValue('18:00');await panel.getByRole('button',{name:'保存提醒规则'}).click();
+ await expect.poll(()=>f.requests.filter(r=>r.method==='PUT').map(r=>JSON.parse(r.body!).todoTime)).toEqual(['18:00']);
+});
+
+test('Starbound select reminder devices keep full labels, pointer focus and Tab commits empty',async({page},info)=>{
+ const longLabel='X'+('会议室东侧的共享提醒设备').repeat(11);
+ const f=await fixture(page,{theme:'stars',existingDevices:[phone,{...phone,id:'long-device',label:longLabel}]});
+ f.fail({devices:true});await f.home();await f.open();await page.setViewportSize({width:410,height:720});
+ const panel=rules(page),select=panel.getByRole('combobox',{name:'通知设备'}),list=panel.getByRole('listbox',{name:'通知设备'});
+ await panel.getByText('更多提醒设置',{exact:true}).click();
+ await expect(select).toBeDisabled();await expect(list).toBeHidden();
+ f.fail({devices:false});await devices(page).getByRole('button',{name:'重试读取设备'}).click();
+ await expect(select).toBeEnabled();await select.press('x');
+ const all=list.getByRole('option',{name:'各已开启设备分别提醒'}),long=list.getByRole('option',{name:longLabel,exact:true});
+ await expect(select).toHaveAttribute('aria-activedescendant',(await long.getAttribute('id'))!);
+ await expect(select).toBeFocused();await expect(all).toHaveAttribute('aria-selected','true');
+ await expect(long).toHaveAttribute('aria-selected','false');
+ await expect(long).toHaveCSS('background-color','rgb(238, 230, 250)');
+ expect(await long.evaluate(el=>el.clientHeight>40&&el.scrollWidth<=el.clientWidth)).toBe(true);
+ expect(await all.evaluate(el=>getComputedStyle(el,'::after').content)).toBe('""');
+ expect(await list.evaluate(el=>Math.abs(el.getBoundingClientRect().width-el.previousElementSibling!.getBoundingClientRect().width))).toBeLessThanOrEqual(1);
+ await list.screenshot({path:info.outputPath('starbound-device-select-410.png')});
+ await select.press('Escape');await expect(select).toHaveText('各已开启设备分别提醒');
+ await select.click();await long.hover();
+ await expect(select).toBeFocused();await expect(select).toHaveAttribute('aria-activedescendant',(await long.getAttribute('id'))!);
+ await long.click();await expect(select).toHaveText(longLabel);
+ expect(await select.locator('span').evaluate(el=>el.scrollWidth>el.clientWidth&&getComputedStyle(el).textOverflow==='ellipsis')).toBe(true);
+ const save=panel.getByRole('button',{name:'保存提醒规则'});
+ await save.click();await expect(panel.getByRole('status')).toContainText('已保存');
+ await select.press('Home');await select.press('Tab');
+ await expect(list).toBeHidden();await expect(select).not.toBeFocused();await expect(select).toHaveText('各已开启设备分别提醒');
+ await save.click();
+ expect(f.requests.filter(r=>r.method==='PUT').map(r=>JSON.parse(r.body!).primaryDeviceId)).toEqual(['long-device',null]);
+});
+
 test('PC reminder options, authorized devices, and in-app deep link work in a narrow window',async({page},info)=>{
  const f=await fixture(page,{existingDevices:[phone,closed,expired]});await f.home();await f.open();
  const panel=rules(page),list=devices(page),settings=panel.getByText('更多提醒设置',{exact:true});
@@ -217,4 +262,55 @@ test('Star theme still has the original reminder settings and exact PC actions',
  await expect(page.getByRole('button',{name:'开启本设备提醒'})).toBeEnabled();
  await expect(page.getByRole('button',{name:'申请精确提醒'})).toHaveCount(0);
  expect(f.actions).toHaveLength(0);
+});
+
+test('Windows star reminder surfaces keep synthetic permission and rule actions independent',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars',existingDevices:[phone,expired]});
+ f.permission(false);await f.home();await f.open();
+ const root=page.locator('.pc-reminders--star'),panel=rules(page),list=devices(page);
+ const link=root.getByRole('link',{name:'站内提醒设置'});
+ await expect(root).toBeVisible();
+ await expect(local(page).getByText('未允许通知',{exact:true})).toBeVisible();
+ await expect(allow(page)).toBeDisabled();
+ await expect(local(page).locator('.pc-reminder-status')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ f.permission(true);await readLocal(page).click();
+ await expect(allow(page)).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(allow(page)).toHaveCSS('color','rgb(255, 255, 255)');
+ await readLocal(page).hover();
+ await expect(readLocal(page)).toHaveCSS('background-color','rgb(245, 237, 248)');
+ const check=panel.getByRole('checkbox',{name:'提前提醒',exact:true});
+ await page.keyboard.press('Tab');await check.focus();
+ await expect(check).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Space');await expect(check).toBeChecked();
+ await expect(check).toHaveCSS('accent-color','rgb(83, 52, 135)');
+ const reflectionCheck=root.getByRole('checkbox',{name:'日复盘定时提醒'});
+ await expect(reflectionCheck).toHaveCSS('width','18px');
+ await expect(reflectionCheck).toHaveCSS('accent-color','rgb(83, 52, 135)');
+ await panel.getByLabel('提前分钟').fill('13');
+ await panel.getByRole('button',{name:'保存提醒规则'}).click();
+ await expect(panel.getByRole('status')).toContainText('提醒规则已保存');
+ expect(f.requests.filter(r=>r.method==='PUT').map(r=>JSON.parse(r.body!))).toEqual([expect.objectContaining({advanceEnabled:true,advanceMinutes:13,version:4})]);
+ await expect(local(page).getByText('本机未开启',{exact:true})).toBeVisible();
+ await expect(list.getByRole('listitem').filter({hasText:expired.label})).toContainText('已过期');
+ await page.screenshot({path:info.outputPath('reminders-star-wide.png'),fullPage:true});
+ await page.setViewportSize({width:410,height:720});
+ await panel.getByText('更多提醒设置',{exact:true}).click();
+ await expect(panel.getByRole('combobox',{name:'提醒时区'})).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('reminders-star-narrow.png'),fullPage:true});
+ await link.click();await expect(page).toHaveURL(/#\/overview#reminder-settings$/);
+ expect(f.requests.filter(r=>['POST','DELETE'].includes(r.method))).toHaveLength(0);
+});
+
+test('ordinary star Web reminders do not acquire Windows surface or authorization controls',async({page})=>{
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  const replies:Record<string,unknown>={'/api/auth/config':{registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-reminders-session',user},'/api/auth/me':user,'/api/reminders/preferences':defaults};
+  await route.fulfill({json:replies[path]??[]});
+ });
+ await page.goto('/reminders');await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.getByRole('heading',{name:'系统通知与事项提醒'})).toBeVisible();
+ await expect(page.locator('.pc-reminders--star')).toHaveCount(0);
+ await expect(allow(page)).toHaveCount(0);
 });

@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { nextTick, ref, useId } from 'vue';
-defineProps<{label:string;disabled?:boolean}>();
+import { computed, nextTick, ref, useId } from 'vue';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { uiPreferences } from '@/uiPreferences';
+const props=defineProps<{label:string;disabled?:boolean;required?:boolean;minuteOnly?:boolean}>();
 const value=defineModel<string>({required:true});
+const starPicker=computed(()=>usesDesktopWorkspaceLayout()&&uiPreferences.theme==='stars');
 const id=useId(),picker=ref<HTMLDialogElement>(),trigger=ref<HTMLButtonElement>();
 const hour=ref('09'),minute=ref('00'),seconds=ref(''),expanded=ref(false);
 const numbers=(size:number)=>Array.from({length:size},(_,i)=>String(i).padStart(2,'0'));
@@ -26,7 +29,7 @@ function onListKey(e:KeyboardEvent,key:Column,count:number){
 }
 function open(){
   const current=/^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/.exec(value.value);
-  hour.value=current?.[1]??'09';minute.value=current?.[2]??'00';seconds.value=current?.[3]??'';
+  hour.value=current?.[1]??'09';minute.value=current?.[2]??'00';seconds.value=props.minuteOnly?'':current?.[3]??'';
   picker.value?.showModal();expanded.value=!!picker.value?.open;
   void nextTick(()=>{if(expanded.value){lists.hour.value?.focus();reveal('hour',true);reveal('minute',true);}});
 }
@@ -43,15 +46,26 @@ function onBackdrop(e:MouseEvent){
   <div class="plan-time">
     <label :for="id">{{ label }}</label>
     <div class="time-entry">
-      <input :id="id" v-model.trim="value" :disabled="disabled" placeholder="HH:MM" maxlength="8" pattern="(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?" :title="`${label}请使用 24 小时格式，例如 09:17`" autocomplete="off"/>
+      <input :id="id" v-model.trim="value" :disabled="disabled" :required="required" placeholder="HH:MM" :maxlength="minuteOnly?5:8" :pattern="minuteOnly?'(?:[01][0-9]|2[0-3]):[0-5][0-9]':'(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?'" :title="`${label}请使用 24 小时格式，例如 09:17`" autocomplete="off"/>
       <button ref="trigger" type="button" :disabled="disabled" :aria-expanded="expanded" :aria-controls="`${id}-picker`" aria-haspopup="dialog" :aria-label="`选择${label}`" @click="open"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg></button>
     </div>
-    <dialog :id="`${id}-picker`" ref="picker" class="time-picker" :aria-labelledby="`${id}-title`" @cancel.stop.prevent="close" @close="closed" @click="onBackdrop">
-      <h3 :id="`${id}-title`">{{ label }}</h3>
-      <p class="time-preview" aria-live="polite">{{ hour }}:{{ minute }}{{ seconds }}</p>
+    <dialog :id="`${id}-picker`" ref="picker" class="time-picker" :class="{'time-picker--star':starPicker}" :aria-labelledby="`${id}-title`" @cancel.stop.prevent="close" @close="closed" @click="onBackdrop">
+      <div v-if="starPicker" class="star-time-head">
+        <h3 :id="`${id}-title`">{{ label }}</h3>
+        <p class="time-preview" aria-live="polite">{{ hour }}:{{ minute }}{{ seconds }}</p>
+      </div>
+      <template v-else>
+        <h3 :id="`${id}-title`">{{ label }}</h3>
+        <p class="time-preview" aria-live="polite">{{ hour }}:{{ minute }}{{ seconds }}</p>
+      </template>
       <div class="time-digits">
         <div v-for="{key,label:columnLabel,options} in columns" :key="key" class="time-column">
-          <strong :id="`${id}-${key}-label`">{{ columnLabel }}</strong>
+          <strong :id="`${id}-${key}-label`">
+            <svg v-if="starPicker" class="star-time-mark" :class="`star-time-mark--${key}`" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+              <path v-if="key==='hour'" d="M50 88C18 70 13 38 50 12c37 26 32 58 0 76ZM50 76V30M50 66L35 49M50 59l13-15"/>
+              <path v-else d="M16 84C25 40 52 15 86 12 81 47 58 75 16 84ZM16 84 72 27M39 60l-1-17M51 48l-1-15M43 57l16 1M56 44l15 1"/>
+            </svg>{{ columnLabel }}
+          </strong>
           <div :ref="node=>lists[key].value=(node as HTMLElement|null)??undefined" class="time-wheel" tabindex="0" role="listbox" :aria-labelledby="`${id}-${key}-label`" :aria-activedescendant="optionId(key,digits[key].value)" @keydown="onListKey($event,key,options.length)">
             <div v-for="n in options" :id="optionId(key,n)" :key="n" role="option" :aria-selected="digits[key].value===n" @click="chooseDigit(key,n)">{{ n }}</div>
           </div>
@@ -82,4 +96,17 @@ function onBackdrop(e:MouseEvent){
 .time-shortcuts,.time-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .time-shortcuts .btn{flex:1;min-width:0;min-height:34px;padding:4px 6px;font-variant-numeric:tabular-nums}
 .time-actions{justify-content:flex-end;padding-top:12px;border-top:1px solid var(--line)}
+.time-picker--star{width:min(360px,calc(100% - 32px));border-color:#cbb9dc;border-radius:14px;box-shadow:0 18px 60px #21103540}
+.time-picker--star::backdrop{background:#1a123f70}
+.star-time-head{position:relative;isolation:isolate;overflow:hidden;margin:-16px -16px 16px;padding:14px 16px;background:linear-gradient(120deg,#342149,#1d3260);color:#fff}
+.star-time-head::after{position:absolute;z-index:-1;inset:14px -10px auto auto;width:122px;height:52px;border-block:1.5px solid;border-top-color:#ea819b;border-bottom-color:#80a5f1;border-radius:50%;transform:rotate(-14deg);opacity:.65;pointer-events:none;content:''}
+.time-picker .star-time-head h3{margin:0;overflow-wrap:anywhere}
+.star-time-head .time-preview{margin:4px 0 0;color:inherit;font-size:1.875rem;letter-spacing:.05em}
+.time-picker--star .time-column strong{display:flex;align-items:center;gap:6px}
+.star-time-mark{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:6;stroke-linecap:round;stroke-linejoin:round}
+.star-time-mark--hour{color:#a94365}.star-time-mark--minute{color:#385d9d}
+.time-picker--star .time-wheel{height:150px;border-radius:9px}
+.time-picker--star .time-wheel [role=option]{padding:6px}
+.time-picker--star .time-column:first-child [aria-selected=true]{background:#fae9eb;color:#702943;box-shadow:inset 3px 0 #c24f76}
+.time-picker--star .time-column:last-child [aria-selected=true]{background:#e7effd;color:#263f79;box-shadow:inset 3px 0 #4469b5}
 </style>

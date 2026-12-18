@@ -76,6 +76,7 @@
 .scene-tanglu { width:150px; left:42px; bottom:20px; }
 .scene-chengling { width:200px; right:0; bottom:0; opacity:.18; }
 .scene-orbit { position:absolute; right:-70px; top:120px; width:280px; height:280px; border:1px solid #b7a2d14a; border-radius:50%; box-shadow:0 0 0 32px #b7a2d112,0 0 0 70px #b7a2d108; }
+.scene-duo-hearts { inset:clamp(78px,14vh,122px) clamp(12px,3vw,40px) auto auto; inline-size:clamp(74px,16vw,210px); block-size:auto; opacity:.13; }
 .app-shell>main,.app-shell>.theme-welcome,.app-shell>.learning-prompt { position:relative; }
 
 /* Starbound: coral Tanglu and indigo Chengling, stitched with gold. */
@@ -97,35 +98,40 @@ html[data-ui-theme=stars] .mode-choice[data-mode=plan]>.feature-icon { color:#a4
 html[data-ui-theme=stars] .mode-choice[data-mode=route]>.feature-icon { color:#61439b; background:#e9e0f7; }
 html[data-ui-theme=stars] .mode-choice[data-mode=todo]>.feature-icon { color:#7c591f; background:#f4ead6; }
 html[data-ui-theme=stars] .mobile-navigation { border-color:#d9c9e4; box-shadow:0 5px 24px #61439b1c; }
-html[data-ui-theme=stars] .desktop-navigation :is(a.is-current,.more-button.active) { background:linear-gradient(100deg,#f4dce6,#e7ddf3); border:1px solid #d7bddf; padding:9px 13px; }
+html[data-ui-theme=stars] .desktop-navigation :is(a.is-current,.more-button.active) { background:linear-gradient(100deg,#f4dce6,#e7ddf3); box-shadow:inset 0 0 0 1px #d7bddf; }
+html.android-client[data-ui-theme=stars] .desktop-navigation :is(a.is-current,.more-button.active) { border:1px solid #d7bddf; padding:9px 13px; box-shadow:none; }
 html[data-ui-theme=stars] :is(.empty,.sync-empty,.plans-empty) { background:linear-gradient(120deg,#fff5f7,#f5f0fc); }
 html[data-ui-theme=stars] .app-sheet { background:var(--paper); border-color:#cbbad7; }
 html[data-ui-theme=stars] .sheet-header { background:linear-gradient(110deg,#fae8ec,#eee5f8); }
 html[data-ui-theme=stars] .feature-icon { color:var(--blue); }
 html[data-ui-theme=stars] .btn { border-radius:14px 6px 14px 6px; }
 html[data-ui-theme=stars] .btn.primary { position:relative; background:#61439b; border:1px solid #b58c53; box-shadow:inset 0 0 0 3px #ffffff12; }
-html[data-ui-theme=stars] .desktop-navigation .feature-icon { padding:3px; width:26px; height:26px; border:1px solid #c7b6d6; border-radius:9px 4px; background:#fffcff; }
-html[data-ui-theme=stars] .desktop-navigation a.is-current .feature-icon { border-color:#a9874d; color:#8b3c63; background:#fff4df; }
+html[data-ui-theme=stars] .desktop-navigation .feature-icon { outline:1px solid #c7b6d6; outline-offset:2px; border-radius:4px 2px; background:#fffcff; }
+html[data-ui-theme=stars] .desktop-navigation a.is-current .feature-icon { outline-color:#a9874d; color:#8b3c63; background:#fff4df; }
+html.android-client[data-ui-theme=stars] .desktop-navigation .feature-icon { padding:3px; width:26px; height:26px; border:1px solid #c7b6d6; border-radius:9px 4px; outline:none; }
+html.android-client[data-ui-theme=stars] .desktop-navigation a.is-current .feature-icon { border-color:#a9874d; }
 html[data-ui-theme=stars] .settings-tabs [aria-selected=true]::after { height:3px; background:linear-gradient(90deg,#bc465b 45%,#b7833e 45% 55%,#61439b 55%); }
 html[data-ui-theme=stars] input:is([type=checkbox],[type=radio]) { accent-color:#8f456f; }
-html[data-ui-theme=stars][data-ui-ip=on] .btn.primary { padding-left:42px; }
-html[data-ui-theme=stars][data-ui-ip=on] .btn.primary::before { content:''; position:absolute; width:29px; height:22px; top:50%; left:8px; transform:translateY(-50%); background:url('./motifs/twin-clasp.svg') center/contain no-repeat; pointer-events:none; }
-html[data-ui-theme=stars][data-ui-ip=on] .mode-choice { padding-right:72px; }
-html[data-ui-theme=stars][data-ui-ip=on] .mode-choice::after { content:''; position:absolute; right:10px; bottom:10px; width:50px; height:58px; background:url('./characters/tanglu-ui-v1.webp') center top/54px auto no-repeat; pointer-events:none; }
-html[data-ui-theme=stars][data-ui-ip=on] .mode-choice[data-mode=route]::after { background-image:url('./characters/chengling-ui-v1.webp'); }
-html[data-ui-theme=stars][data-ui-ip=on] .mode-choice[data-mode=todo]::after { background:url('./motifs/twin-clasp.svg') center/48px auto no-repeat; }
-html[data-ui-theme=stars][data-ui-ip=on] .workspace-shell::before { background-image:url('./characters/tanglu-ui-v1.webp'),linear-gradient(175deg,#f9e3e6,#eee8f7 48%,#e2dcf1); background-repeat:no-repeat; background-position:center bottom,center; background-size:160px auto,cover; }
+html[data-ui-theme=stars][data-ui-ip=on] .btn.primary::before { content:''; display:inline-block; width:16px; height:16px; flex:0 0 16px; margin-inline-end:5px; vertical-align:middle; background:url('./motifs/twin-clasp.svg') center/contain no-repeat; pointer-events:none; }
+/* Preserve the existing Android-native presentation until its separate redesign. */
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .btn.primary { padding-left:42px; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .btn.primary::before { position:absolute; width:29px; height:22px; top:50%; left:8px; margin:0; transform:translateY(-50%); }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .mode-choice { padding-right:72px; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .mode-choice::after { content:''; position:absolute; right:10px; bottom:10px; width:50px; height:58px; background:url('./characters/tanglu-ui-v1.webp') center top/54px auto no-repeat; pointer-events:none; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .mode-choice[data-mode=route]::after { background-image:url('./characters/chengling-ui-v1.webp'); }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .mode-choice[data-mode=todo]::after { background:url('./motifs/twin-clasp.svg') center/48px auto no-repeat; }
+html:not(.desktop-client)[data-ui-theme=stars][data-ui-ip=on] .workspace-shell::before { background-image:url('./characters/tanglu-ui-v1.webp'),linear-gradient(175deg,#f9e3e6,#eee8f7 48%,#e2dcf1); background-repeat:no-repeat; background-position:center bottom,center; background-size:160px auto,cover; }
 html[data-ui-theme=stars][data-ui-ip=on] .scene-tanglu { display:none; }
-html[data-ui-theme=stars][data-ui-ip=on] .mode-intro { padding:0 76px 0 0; min-height:80px; background:url('./characters/chengling-ui-v1.webp') right top/65px auto no-repeat; }
-html[data-ui-theme=stars][data-ui-ip=on] .empty::before,html[data-ui-theme=stars][data-ui-ip=on] .sync-empty::before { content:''; display:block; width:70px; height:88px; margin:0 auto 12px; background:url('./characters/tanglu-ui-v1.webp') center top/68px auto no-repeat; }
-html[data-ui-theme=stars][data-ui-ip=on] .plans-empty>svg { display:none; }
-html[data-ui-theme=stars][data-ui-ip=on] .plans-empty::before { content:''; width:90px; height:112px; background:url('./characters/chengling-ui-v1.webp') center top/85px auto no-repeat; }
-html[data-ui-theme=stars][data-ui-ip=on] .page .page-head { padding-right:112px; min-height:120px; position:relative; }
-html[data-ui-theme=stars][data-ui-ip=on] .page .page-head::after { content:''; position:absolute; right:0; top:0; width:102px; height:114px; background:url('./characters/chengling-ui-v1.webp') right top/78px auto no-repeat,url('./characters/tanglu-ui-v1.webp') left 25px/59px auto no-repeat; pointer-events:none; }
-html[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions) { padding-right:0; padding-top:112px; }
-html[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions)::after { left:0; right:auto; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .mode-intro { padding:0 76px 0 0; min-height:80px; background:url('./characters/chengling-ui-v1.webp') right top/65px auto no-repeat; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .empty::before,html.android-client[data-ui-theme=stars][data-ui-ip=on] .sync-empty::before { content:''; display:block; width:70px; height:88px; margin:0 auto 12px; background:url('./characters/tanglu-ui-v1.webp') center top/68px auto no-repeat; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .plans-empty>svg { display:none; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .plans-empty::before { content:''; width:90px; height:112px; background:url('./characters/chengling-ui-v1.webp') center top/85px auto no-repeat; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head { padding-right:112px; min-height:120px; position:relative; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head::after { content:''; position:absolute; right:0; top:0; width:102px; height:114px; background:url('./characters/chengling-ui-v1.webp') right top/78px auto no-repeat,url('./characters/tanglu-ui-v1.webp') left 25px/59px auto no-repeat; pointer-events:none; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions) { padding-right:0; padding-top:112px; }
+html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions)::after { left:0; right:auto; }
 
-@media(min-width:1001px) { html[data-ui-theme=stars][data-ui-ip=on] .desktop-navigation { bottom:245px; } }
+@media(min-width:1001px) { html.android-client[data-ui-theme=stars][data-ui-ip=on] .desktop-navigation { bottom:245px; } }
 @media(min-width:701px) and (max-width:1000px) { .scene-tanglu { display:none; } .scene-chengling { width:140px; } }
 @media(max-width:700px) {
   .app-shell .page-trail { padding:8px 18px 0; }
@@ -147,11 +153,11 @@ html[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions)::af
   .scene-chengling { width:112px; bottom:88px; opacity:.12; }
   .app-shell .export-grid { grid-template-columns:minmax(0,1fr); }
   .app-shell .export-grid article { padding:20px; }
-  html[data-ui-theme=stars][data-ui-ip=on] .page .page-head { padding-right:0; padding-top:0; min-height:0; }
-  html[data-ui-theme=stars][data-ui-ip=on] .page .page-head>div:first-child { padding-right:68px; min-height:66px; }
-  html[data-ui-theme=stars][data-ui-ip=on] .page .page-head::after { left:auto; right:0; width:60px; height:66px; background-size:38px auto,29px auto; background-position:right top,left 14px; }
-  html[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions) { padding-top:0; }
-  html[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions)::after { left:auto; right:0; }
+  html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head { padding-right:0; padding-top:0; min-height:0; }
+  html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head>div:first-child { padding-right:68px; min-height:66px; }
+  html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head::after { left:auto; right:0; width:60px; height:66px; background-size:38px auto,29px auto; background-position:right top,left 14px; }
+  html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions) { padding-top:0; }
+  html.android-client[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions)::after { left:auto; right:0; }
 }
 @media(max-width:430px) {
   .app-shell .page :is(.form-grid,.review-select,.stats-controls,.review-controls,.records-filter) { grid-template-columns:minmax(0,1fr); }
@@ -163,5 +169,5 @@ html[data-ui-theme=stars][data-ui-ip=on] .page .page-head:has(.page-actions)::af
   .app-shell .button-row .btn { white-space:normal; }
   .app-shell .export-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
-@media(max-height:650px) and (min-width:1001px) { html[data-ui-theme=stars][data-ui-ip=on] .desktop-navigation { bottom:24px; } html[data-ui-theme=stars][data-ui-ip=on] .workspace-shell::before { background-size:0,cover; } }
+@media(max-height:650px) and (min-width:1001px) { html[data-ui-theme=stars][data-ui-ip=on] .desktop-navigation { bottom:24px; } html:not(.desktop-client)[data-ui-theme=stars][data-ui-ip=on] .workspace-shell::before { background-size:0,cover; } }
 @media(prefers-reduced-motion:reduce) { .character-scene,.app-shell * { animation:none!important; transition:none!important; scroll-behavior:auto!important; } }

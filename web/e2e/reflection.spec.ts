@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Page,type Locator} from '@playwright/test';
 const id='20000000-0000-4000-8000-000000000001',sessionId='30000000-0000-4000-8000-000000000001';
 const notes=()=>({wins:'',blockers:'',nextFocus:'',energy:'UNSPECIFIED',burden:'UNSPECIFIED',reviewed:false,openToIncrease:false,version:null as number|null,updatedAt:null as string|null});
 async function setup(page:Page,week=false){
@@ -139,6 +139,82 @@ test('single page: reflection preserves counts on empty and one-page filtered li
  expect(f.jobs).toBe(0);
 });
 
+async function expectPressedContrast(button:Locator,hovered=false){
+ await expect(button).toBeEnabled();
+ await expect(button).toHaveAttribute('aria-pressed','true');
+ await expect(button).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(button).toHaveCSS('background-color',hovered?'rgb(67, 39, 111)':'rgb(83, 52, 135)');
+ await expect(button).toHaveCSS('border-top-color',hovered?'rgb(67, 39, 111)':'rgb(83, 52, 135)');
+ const ratio=await button.evaluate(el=>{
+  const brightness=(value:string)=>value.match(/[\d.]+/g)!.slice(0,3).map(v=>Number(v)/255)
+   .map(c=>c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4)
+   .reduce((sum,c,i)=>sum+c*[0.2126,0.7152,0.0722][i],0);
+  const css=getComputedStyle(el),l=[brightness(css.color),brightness(css.backgroundColor)];
+  return (Math.max(...l)+0.05)/(Math.min(...l)+0.05);
+ });
+ expect(ratio).toBeGreaterThanOrEqual(4.5);
+}
+
+test('Starbound reflection header leaves the day and week controls clear and keeps local editing',async({page},info)=>{
+ const f=await setup(page);f.longItems=true;await setupDesktop(page,'stars');await page.goto('/#/reflection?kind=DAY&date=2026-10-20');
+ const title=page.getByRole('heading',{name:'跨工作区复盘',exact:true}),art=page.locator('.reflection-duo-hearts'),scope=page.getByRole('region',{name:'复盘范围'});
+ const tabs=scope.getByRole('group',{name:'日周切换'});
+ await expect(title).toBeVisible();await expect(art).toHaveAttribute('alt','');await expect(art).toHaveAttribute('aria-hidden','true');
+ await expect(title).toHaveCSS('color','rgb(81, 50, 128)');
+ await expect(page.locator('.pc-reflection-editor>h2')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(page.locator('.pc-reflection-facts article').first()).toHaveCSS('background-color','rgb(245, 237, 248)');
+ const day=tabs.getByRole('button',{name:'日复盘',exact:true});
+ await expectPressedContrast(day);await day.hover();await expectPressedContrast(day,true);await page.mouse.move(0,0);
+ await expect(page.locator('.reflection-metrics strong').first()).toHaveCSS('color','rgb(97, 67, 155)');
+ await expect.poll(()=>art.evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+ let wide=0;
+ for(const width of [1280,410]){
+  await page.setViewportSize({width,height:820});
+  const [h,i,s]=await Promise.all([title.boundingBox(),art.boundingBox(),scope.boundingBox()]);
+  expect(h!.x+h!.width).toBeLessThanOrEqual(i!.x);
+  expect(i!.y+i!.height).toBeLessThanOrEqual(s!.y);
+  if(width===1280)wide=i!.width;else expect(i!.width).toBeLessThan(wide);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath(`starbound-reflection-overview-${width}.png`)});
+ }
+ const week=tabs.getByRole('button',{name:'周复盘',exact:true});
+ await day.focus();await page.keyboard.press('Tab');
+ await expect(week).toBeFocused();await expect(week).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Enter');await expectPressedContrast(week);
+ await week.hover();await expectPressedContrast(week,true);await page.mouse.move(0,0);
+ await expect(scope).toContainText('本周范围');
+ await expect(day).toBeEnabled();await day.press('Enter');await expect(day).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('textbox',{name:'收获',exact:true}).fill('合成复盘草稿');
+ await page.getByRole('button',{name:'保存本机草稿',exact:true}).click();
+ await expect(page.getByRole('status').filter({hasText:'已存本机'})).toBeVisible();
+ const detail=page.locator('.pc-reflection-items');
+ await detail.locator('summary').press('Enter');
+ await detail.getByRole('button',{name:'下一页事项'}).press('Enter');
+ await expect(detail.locator('.reflection-item').last()).toContainText('合成明细 23');
+ await expect(detail.getByRole('combobox',{name:'事项类型'})).toBeVisible();
+ await expect(detail.getByRole('combobox',{name:'列表口径'})).toBeVisible();
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('starbound-reflection-details-410.png')});
+ expect(f.puts).toBe(0);
+ expect(f.jobs).toBe(0);
+});
+
+test('Starbound reflection decoration stays off simple Windows and ordinary stars Web',async({page,context})=>{
+ await setup(page);await setupDesktop(page);await page.goto('/#/reflection?date=2026-10-20');
+ await expect(page.getByRole('heading',{name:'跨工作区复盘',exact:true})).toBeVisible();
+ await expect(page.locator('.reflection-duo-hearts,.pc-reflection--star')).toHaveCount(0);
+ const simpleSelected=page.getByRole('button',{name:'日复盘',exact:true});
+ await expect(simpleSelected).toBeEnabled();
+ await expect(simpleSelected).toHaveCSS('background-color','rgb(237, 242, 252)');
+ const web=await context.newPage();await setup(web);
+ await web.addInitScript(user=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${user}`,JSON.stringify({version:1,chosen:true,theme:'stars'})),id);
+ await web.goto('/reflection?date=2026-10-20');
+ await expect(web.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(web.getByRole('heading',{name:'跨工作区复盘',exact:true})).toBeVisible();
+ await expect(web.locator('.reflection-duo-hearts,.pc-reflection--star')).toHaveCount(0);
+ await web.close();
+});
+
 test('PC reflection switches day and week, protects editing and folds item details',async({page},info)=>{
  const f=await setup(page);f.longItems=true;await setupDesktop(page);
  await page.goto('/#/');
@@ -228,7 +304,7 @@ test('PC reflection switches day and week, protects editing and folds item detai
 });
 
 test('PC weekly legacy URL, month boundaries and two private drafts share a single cloud record',async({page},info)=>{
- const f=await setup(page,true);await setupDesktop(page);
+ const f=await setup(page,true);await setupDesktop(page,'stars');
  f.weeklyDates=['2026-10-26','2026-10-19','2026-10-05','2026-09-28','2026-09-21','2026-09-14','2026-09-07','2026-08-31','2026-08-17','2026-01-26','2026-01-19','2025-12-29'];
  f.notes={...f.notes,energy:'HIGH',burden:'HEAVY',reviewed:true,openToIncrease:true,version:2};
  await page.goto('/#/weekly-review?date=2026-10-21');
@@ -259,7 +335,9 @@ test('PC weekly legacy URL, month boundaries and two private drafts share a sing
  },id);
  await page.reload();await expect(edit).toHaveValue('统一页草稿');
  const drafts=page.getByRole('group',{name:'周复盘本机草稿'});
- await drafts.getByRole('button',{name:'旧周复盘草稿'}).click();await expect(edit).toHaveValue('旧页草稿');
+ const olderDraft=drafts.getByRole('button',{name:'旧周复盘草稿'});
+ await olderDraft.click();await expect(edit).toHaveValue('旧页草稿');
+ await page.mouse.move(0,0);await expectPressedContrast(olderDraft);await olderDraft.hover();await expectPressedContrast(olderDraft,true);
  await expect(page.getByRole('radio',{name:'精力较充足'})).toBeChecked();await expect(page.getByRole('radio',{name:'负担偏重'})).toBeChecked();
  const save=page.getByRole('button',{name:'保存云端复盘'});await expect(save).toBeDisabled();expect(f.puts).toBe(0);
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'已比较，采用最新版本号'}).click();

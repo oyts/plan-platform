@@ -7,6 +7,8 @@ html[data-ui-theme="stars"] {
 }
 html[data-ui-theme="stars"] .app-shell { background:var(--canvas); }
 html[data-ui-theme="stars"] .page-head { position:relative; isolation:isolate; background:none; color:var(--ink); }
+/* An open header select must paint above adjacent controls without entering the modal top layer. */
+html.desktop-client[data-ui-theme="stars"] .page-head:has(.schedule-select > .select-trigger[aria-expanded="true"]) { z-index:2; }
 html[data-ui-theme="stars"] .page-head::before { display:none; }
 html[data-ui-theme="stars"][data-ui-ip="off"] .page-head::before { display:none; }
 html[data-ui-theme="simple"][data-ui-ip="on"] .page-head { background-image:none; }

@@ -1,5 +1,10 @@
 {
-  "version": "0.1.32",
+  "version": "0.1.33",
+  "release0133": {
+    "baseline": {"webApi":"0.1.32","windows":"0.1.32","android":"0.1.31/36","flyway":"V35"},
+    "candidate": {"webApi":"0.1.33","windows":"0.1.33","android":"0.1.33/37","flyway":"V35"},
+    "affected": ["Windows Starbound route matrix, short dropdowns, feedback and admin usage", "bundled release history and platform gates", "API version readback, V35 and Android invited-update compatibility", "original native signing identities"]
+  },
   "release0132": {
     "baseline": {"webApi":"0.1.31","windows":"0.1.31","android":"0.1.31/36","flyway":"V35"},
     "candidate": {"webApi":"0.1.32","windows":"0.1.32","android":"unchanged 0.1.31/36","flyway":"V35"},

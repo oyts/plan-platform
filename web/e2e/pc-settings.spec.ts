@@ -9,7 +9,7 @@ const legacyRows=[
   {importId:'fixture-legacy-snapshot',sourceVersion:'示例 · 原始快照',status:'SNAPSHOT',createdAt:date,completedAt:null,rolledBackAt:null},
 ];
 type Req={path:string;method:string;body:string|null};
-async function fixture(page:Page,{withRecords=false,restoreError=false,securityCase=false}={}){
+async function fixture(page:Page,{withRecords=false,restoreError=false,securityCase=false,android=false}={}){
   let resolveHistory=()=>{},historyFailed=false;
   const waiting=new Promise<void>(resolve=>{resolveHistory=resolve;});
   const writes:Req[]=[],reads:Req[]=[];
@@ -57,20 +57,88 @@ async function fixture(page:Page,{withRecords=false,restoreError=false,securityC
     }
   });
   await page.route('**/api/**',route=>route.abort());
-  await page.addInitScript(({server,owner})=>{
+  await page.addInitScript(({server,owner,android})=>{
     const key=`plan-platform:ui:v1:${encodeURIComponent(server)}:${owner.id}`;
     if(!localStorage.getItem(key))localStorage.setItem(key,JSON.stringify({version:1,theme:'simple',showIp:false,chosen:true}));
     const w=window as typeof window&{isTauri:boolean;__TAURI_INTERNALS__:unknown;syntheticSettingsApi:(r:Req)=>Promise<unknown>};
-    w.isTauri=true;w.__TAURI_INTERNALS__={invoke:async(command:string,args:{request:Req})=>command==='desktop_info'?{version:'0.1.30',serverUrl:server,updatesEnabled:false}:command==='desktop_request'?w.syntheticSettingsApi(args.request):command==='reminder_status'?{enabled:false}:null};
-  },{server,owner});
+    const reply=async(command:string,args:{request:Req})=>command==='desktop_info'?{version:'0.1.30',serverUrl:server,updatesEnabled:false}:command==='desktop_request'?w.syntheticSettingsApi(args.request):command==='reminder_status'?{enabled:false}:null;
+    if(android){Object.assign(w,{CapacitorCustomPlatform:{name:'android'},Capacitor:{PluginHeaders:[{name:'PlanNative',methods:[{name:'execute',rtype:'promise'}]}],nativePromise:async(_plugin:string,_method:string,payload:{command:string;args:{request:Req}})=>({value:await reply(payload.command,payload.args)})}});}
+    else {w.isTauri=true;w.__TAURI_INTERNALS__={invoke:reply};}
+  },{server,owner,android});
   const open=async()=>{await page.evaluate(()=>{location.hash='/settings';});await expect(page.getByRole('heading',{name:'设置',exact:true})).toBeVisible();};
   await page.goto('/#/');await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();await open();
   return {writes,reads,open,allowRestore:()=>{restoreError=false;},release:(failed=false)=>{historyFailed=failed;resolveHistory();}};
 }
 const tab=(page:Page,name:string)=>page.getByRole('tab',{name,exact:true});
+
+test('Starbound settings surfaces preserve three sections and settings boundaries',async({page},info)=>{
+ const f=await fixture(page,{withRecords:true});f.release();
+ await expect(page.locator('.pc-settings--star')).toHaveCount(0);
+ const simple=page.getByRole('radio',{name:/简约/}),stars=page.getByRole('radio',{name:/星下同路/});
+ await simple.focus();await page.keyboard.press('ArrowRight');
+ await expect(stars).toBeChecked();
+ const root=page.locator('.pc-settings--star');
+ await expect(root).toBeVisible();
+ const tabAppearance=tab(page,'外观偏好');
+ await expect(tabAppearance).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(tabAppearance).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await tabAppearance.hover();await expect(tabAppearance).toHaveCSS('background-color','rgb(67, 39, 111)');
+ await expect(tabAppearance).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(root.locator('.appearance-choice:has(input:checked)')).toHaveCSS('background-color','rgb(238, 227, 247)');
+ await expect(root.locator('[data-preview-theme=simple] .preview-current')).toHaveCSS('color','rgb(54, 89, 168)');
+ await expect(root.locator('[data-preview-theme=stars] .preview-orbit')).toBeVisible();
+ const pet=root.getByRole('switch',{name:'显示桌宠'});
+ await expect(pet).toBeDisabled();await expect(pet).not.toBeChecked();
+ await page.mouse.move(0,0);
+ await page.screenshot({path:info.outputPath('star-settings-appearance-wide.png')});
+ await tabAppearance.focus();await page.keyboard.press('ArrowRight');
+ const securityTab=tab(page,'账号与安全');
+ await expect(securityTab).toBeFocused();await expect(securityTab).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await expect(securityTab).toHaveCSS('color','rgb(255, 255, 255)');
+ const security=root.getByRole('tabpanel',{name:'账号与安全'}), password=security.locator('summary').filter({hasText:'修改密码'});
+ await expect(security.getByText('已验证',{exact:true})).toBeVisible();
+ await expect(security.getByRole('button',{name:'退出当前设备'})).toHaveCSS('color','rgb(173, 40, 75)');
+ await password.press('Enter');await expect(password).toBeFocused();
+ await expect(security.getByLabel('确认新密码')).toBeVisible();
+ await password.press('Enter');await expect(security.getByLabel('确认新密码')).toBeHidden();
+ await page.setViewportSize({width:410,height:810});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('star-settings-security-410.png')});
+ await securityTab.focus();await page.keyboard.press('End');
+ await expect(tab(page,'数据管理')).toBeFocused();
+ await expect(root.getByRole('link',{name:'备份与恢复',exact:true})).toHaveCSS('background-color','rgb(83, 52, 135)');
+ const legacy=root.locator('.pc-settings-legacy>summary');
+ await legacy.press('Enter');await expect(legacy).toBeFocused();
+ await expect(root.getByRole('region',{name:'迁移历史'}).getByText('已完成',{exact:true})).toBeVisible();
+ await expect(root.locator('.pc-migration-status[data-status=COMPLETED]')).toHaveCSS('color','rgb(37, 100, 81)');
+ await page.screenshot({path:info.outputPath('star-settings-data-410.png')});
+ expect(f.writes).toEqual([]);
+});
+
+test('Starbound settings surfaces do not activate in Android even after switching the theme',async({page})=>{
+ const f=await fixture(page,{android:true});f.release();
+ await page.getByRole('radio',{name:/星下同路/}).check();
+ await expect(page.locator('html')).toHaveClass(/android-client/);
+ await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.locator('.pc-settings--star')).toHaveCount(0);
+ expect(f.writes).toEqual([]);
+});
+
+test('legacy-layout appearance only chooses theme and remembers it on reopen',async({page})=>{
+  const f=await fixture(page,{android:true});f.release();
+  await expect(page.locator('html')).toHaveClass(/android-client/);
+  const themes=page.getByRole('group',{name:'界面主题'});
+  await expect(themes.getByRole('checkbox')).toHaveCount(0);
+  await themes.getByRole('radio',{name:/星下同路/}).check();
+  await expect(page.locator('html')).toHaveAttribute('data-ui-ip','on');
+  await page.goto('/#/');await page.reload();
+  await expect(page.getByRole('heading',{name:'今日控制台',exact:true})).toBeVisible();await f.open();
+  await expect(themes.getByRole('radio',{name:/星下同路/})).toBeChecked();
+  await expect(page.locator('.starbound-today-page')).toHaveCount(0);
+});
 test('PC settings appearance, keyboard tab sequence, profile and reload',async({page},info)=>{
   const f=await fixture(page);f.release();
-  const ip=page.getByRole('checkbox',{name:'显示双灵视觉元素'});await ip.check();
+  const retired=page.getByRole('checkbox',{name:/双灵|桌宠/});await expect(retired).toHaveCount(0);
   const simple=page.locator('.theme-preview[data-preview-theme="simple"]'),stars=page.locator('.theme-preview[data-preview-theme="stars"]');
   await expect(simple).toBeVisible();await expect(stars).toBeVisible();
   expect((await simple.boundingBox())!.height).toBeGreaterThanOrEqual(140);
@@ -81,7 +149,7 @@ test('PC settings appearance, keyboard tab sequence, profile and reload',async({
   await expect(simple.locator('.preview-task-grid .preview-progress')).toHaveCount(3);
   await expect(simple.locator('img')).toHaveCount(0);
   await expect(stars.locator('.preview-orbit')).toBeVisible();
-  await expect(stars.locator('.preview-star-card')).toHaveCount(2);
+  await expect(stars.locator('.preview-task-grid .preview-progress')).toHaveCount(3);
   await expect(stars.locator('img')).toHaveCount(2);
   await expect.poll(()=>stars.locator('img').evaluateAll(images=>images.every(el=>(el as HTMLImageElement).naturalWidth>0))).toBe(true);
   await page.screenshot({path:info.outputPath('settings-appearance.png')});
@@ -91,10 +159,11 @@ test('PC settings appearance, keyboard tab sequence, profile and reload',async({
   await page.screenshot({path:info.outputPath('settings-narrow-appearance.png'),fullPage:true});
   await page.setViewportSize({width:1280,height:840});
   await page.getByRole('radio',{name:/简约/}).focus();await page.keyboard.press('ArrowRight');
-  await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');await expect(ip).toBeChecked();
+  await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');await expect(page.locator('html')).toHaveAttribute('data-ui-ip','on');
   await page.getByRole('radio',{name:/简约/}).check();
   await expect(page.locator('html')).toHaveAttribute('data-ui-theme','simple');
-  await page.goto('/#/');await page.reload();await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();await f.open();await expect(ip).toBeChecked();
+  await page.goto('/#/');await page.reload();await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();await f.open();await expect(retired).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('data-ui-ip','off');
   await tab(page,'外观偏好').focus();
   await page.keyboard.press('ArrowRight');await expect(tab(page,'账号与安全')).toBeFocused();
   const security=page.getByRole('tabpanel',{name:'账号与安全'});
@@ -226,8 +295,9 @@ test('PC settings populated backup and legacy records stay independent and recyc
   await page.screenshot({path:info.outputPath('settings-populated.png'),fullPage:true});
   const recycling=page.getByRole('region',{name:'补迁旧版回收站'});
   const batch=recycling.getByRole('combobox',{name:/已完成批次/});
-  await expect(batch.locator('option')).toHaveCount(2);
-  await batch.selectOption(completed);await recycling.getByRole('button',{name:'只读预检'}).click();
+  await batch.press('Enter');
+  await expect(recycling.getByRole('option')).toHaveCount(2);
+  await recycling.getByRole('option',{name:/示例 · 已完成批次/}).click();await recycling.getByRole('button',{name:'只读预检'}).click();
   await expect(recycling.getByText('合成待补项目')).toBeVisible();
   await expect(recycling.getByRole('button',{name:'确认补迁回收站'})).toBeDisabled();
   await expect(recycling.getByText(/另保留 1 项/)).toBeVisible();

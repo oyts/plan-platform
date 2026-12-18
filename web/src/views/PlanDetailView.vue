@@ -15,7 +15,8 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import { cleanChecklist, displayPlanTime, validPlanDate, validPlanTime } from '@/pcPlanFields';
-import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
+import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import { defaultTagPalette, readTagPalette, saveTagPalette } from '@/tagPalette';
 import { useAuthStore } from '@/stores/auth';
 import { routeStatus } from '@/routeProgress';
@@ -25,7 +26,8 @@ import '@/components/pcPlan.css';
 
 const route = useRoute();
 const router = useRouter();
-const auth=useAuthStore();const desk=computed(hasSimpleWorkspaceLayout);
+const auth=useAuthStore();const desk=computed(usesWorkspaceLayout);
+const starSurfaces=computed(usesStarboundFields);
 const planId = String(route.params.id);
 const plan = ref<Plan | null>(null);
 const tags = ref<Tag[]>([]);
@@ -169,7 +171,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="page plan-detail-page" :class="{'pc-plan':desk}">
+  <div class="page plan-detail-page" :class="{'pc-plan':desk,'pc-plan--star':starSurfaces}">
     <template v-if="desk">
       <header class="page-head"><div><h1>{{ plan?.name ?? (loading ? '读取计划中…' : '计划暂不可用') }}</h1><p v-if="plan" class="plan-date-range"><time :datetime="plan.startDate">{{ plan.startDate }}</time><span>至</span><time :datetime="plan.endDate">{{ plan.endDate }}</time><span>· {{ tasks.length }} 项任务</span></p><p v-if="plan" class="helper-text">{{ restDaySummary(plan.restDays) }}</p><LocalBadge :state="plan?.localState"/></div></header>
       <nav v-if="plan" class="pc-plan-toolbar" aria-label="计划操作"><router-link v-if="!plan.localState" class="btn" :to="{ path: '/ai', query: { mode: 'PLAN', target: planId } }">使用 AI 调整此周期计划</router-link><button class="btn" type="button" :disabled="!!plan.localState || loading || savingPlan" @click="editPlan">编辑计划设置</button><router-link class="btn" :to="`/plans/${planId}/studio`">阶段与模板</router-link><button class="btn danger" type="button" :disabled="!!plan.localState" @click="removePlan">移入回收站</button></nav>
@@ -207,7 +209,7 @@ onMounted(() => {
         <article v-for="task in visibleTasks" :key="task.id" class="task-row compact" :class="{ 'task-row--editing': editingTask?.id === task.id }">
           <div class="date-mini"><strong>{{ task.date.slice(5) }}</strong><span>{{ task.startTime?.slice(0, 5) }}</span></div>
           <div class="task-copy"><PlanTagPill v-if="desk" :name="task.tagName??'未分类'" :color="task.tagColor"/><span v-else class="tag" :style="{ color: task.tagColor ?? '#002FA7', borderColor: task.tagColor ?? '#002FA7' }">{{ task.tagName ?? '未分类' }}</span><h3>{{ task.title }}</h3><p>{{ task.description || '暂无任务说明' }}</p></div>
-          <div class="task-state"><strong>{{ desk?routeStatus(task.progress.status):task.progress.status }}</strong><span>{{ task.plannedMinutes }} 分钟</span><LocalBadge :state="task.localState"/></div>
+          <div class="task-state" :data-progress="starSurfaces?task.progress.status:undefined"><strong>{{ desk?routeStatus(task.progress.status):task.progress.status }}</strong><span>{{ task.plannedMinutes }} 分钟</span><LocalBadge :state="task.localState"/></div>
           <div class="button-row"><button class="btn" :disabled="!!task.localState" @click="editTask(task)">编辑</button><button class="btn danger" :disabled="task.localOnly || !!task.localState" @click="removeTask(task)">删除</button></div>
         </article>
         <p v-if="!tasks.length && !loading && !loadError" class="empty">点击“添加任务”，安排第一项任务。</p>
@@ -215,7 +217,7 @@ onMounted(() => {
         <div v-if="filteredTasks.length" class="pagination-bar" aria-label="任务分页"><span><template v-if="taskPages>1">{{ taskPage + 1 }} / {{ taskPages }} 页 · </template>{{ filteredTasks.length }} 项</span><div v-if="taskPages>1" class="button-row"><button type="button" class="btn" :disabled="taskPage === 0" @click="taskPage--">上一页</button><button type="button" class="btn" :disabled="taskPage + 1 >= taskPages" @click="taskPage++">下一页</button></div></div>
       </section>
     </div>
-    <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" :open="taskEditorOpen" :title="editingTask ? '编辑任务' : '添加任务'" title-id="task-editor-title" :busy="savingTask" @close="closeTaskEditor">
+    <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" :open="taskEditorOpen" :title="editingTask ? '编辑任务' : '添加任务'" title-id="task-editor-title" :busy="savingTask" @close="closeTaskEditor">
       <form class="sheet-form" :class="{'pc-plan-fields':desk}" @submit.prevent="saveTask">
         <p v-if="editingTask" class="helper-text">任务状态与已记录用时会被保留。</p>
         <p v-if="error" class="error-text" role="alert">{{ error }}</p>
@@ -234,7 +236,7 @@ onMounted(() => {
         <div class="button-row sheet-actions"><button class="btn" type="button" :disabled="savingTask" @click="closeTaskEditor">取消编辑</button><button class="btn primary" :disabled="savingTask">{{ savingTask ? '保存中…' : editingTask ? '保存修改' : '保存任务' }}</button></div>
       </form>
     </AppSheet>
-    <AppSheet :fit-web-viewport="isSimpleWebWorkspace()" v-if="desk" :open="tagOpen" :title="editingTag?'编辑标签':'添加标签'" title-id="plan-tag-editor" :busy="tagBusy" exact-backdrop @close="closeTag">
+    <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" v-if="desk" :open="tagOpen" :title="editingTag?'编辑标签':'添加标签'" title-id="plan-tag-editor" :busy="tagBusy" exact-backdrop @close="closeTag">
       <form v-if="tagOpen" class="sheet-form pc-plan-fields" novalidate @submit.prevent="saveTag">
         <label>标签名称<input ref="tagNameInput" v-model="tagDraft.name" maxlength="60" aria-required="true" :aria-invalid="tagNameError" :aria-describedby="tagNameError?'plan-tag-error':undefined" :disabled="tagBusy" @input="()=>{if(tagNameError){tagError='';tagNameError=false;}}"/></label>
         <p v-if="tagError" id="plan-tag-error" class="pc-plan-field-error" role="alert">{{ tagError }}</p>

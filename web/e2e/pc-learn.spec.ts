@@ -37,6 +37,44 @@ async function enter(page:Page,path:string){
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
 const link=(page:Page,name:string)=>page.getByRole('link',{name,exact:true});
 
+test('Windows star teaching restores prior practice, keeps the selected step legible and writes no business data',async({page},info)=>{
+ const writes=await open(page,{theme:'stars'}),root=page.locator('.pc-learning-page--star');
+ await expect(root.locator('.pc-lesson-card')).toHaveCount(6);
+ const first=root.locator('.pc-lessons-core .pc-lesson-entry a').first();
+ await expect(first).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await page.screenshot({path:info.outputPath('learn-star-home-wide.png')});
+ const model=await import('../src/learningModel'),progress=model.freshProgress();
+ Object.assign(progress.todo,{step:1});Object.assign(progress.todo.practice,{task:'旧练习待办',note:'旧练习备注'});
+ await page.evaluate(({key,payload})=>new Promise<void>((resolve,reject)=>{
+  const req=indexedDB.open('plan-platform-learning',1);req.onerror=()=>reject(req.error);
+  req.onsuccess=()=>{const db=req.result,tx=db.transaction('progress','readwrite');tx.objectStore('progress').put(payload,key);tx.oncomplete=()=>{db.close();resolve();};tx.onerror=()=>reject(tx.error);};
+ }),{key:model.learningKey('https://learn.example.test','https://learn.example.test|10000000-0000-4000-8000-000000000001'),payload:JSON.stringify({version:1,progress})});
+ await page.goto('/#/help');await page.reload();await enter(page,'/learn');
+ await root.locator('a[href="#/learn/todo"]').press('Enter');
+ const note=root.getByRole('textbox',{name:'练习待办备注'});await expect(note).toHaveValue('旧练习备注');
+ const current=root.locator('.lesson-steps [aria-current=step]');
+ await expect(current).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(current).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await page.setViewportSize({width:410,height:720});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await button(page,'下一步').press('Enter');await expect(root.getByText('旧练习待办',{exact:true})).toBeVisible();
+ await button(page,'上一步').press('Enter');await expect(note).toHaveValue('旧练习备注');
+ await page.screenshot({path:info.outputPath('learn-star-practice-narrow.png')});
+ expect(writes).toEqual([]);
+});
+
+test('ordinary star Web teaching does not acquire Windows surfaces',async({page})=>{
+ const user={id:'web-learning-star',role:'USER',email:'learning@example.test',displayName:'网页教学合成用户'};
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname,replies:Record<string,unknown>={'/api/auth/config':{registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-learning-session',user},'/api/auth/me':user};
+  await route.fulfill({json:replies[path]??[]});
+ });
+ await page.goto('/learn');await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.getByRole('heading',{name:'使用教学'})).toBeVisible();
+ await expect(page.locator('.pc-learning-page--star')).toHaveCount(0);
+});
+
 test('PC places the three modes ahead of advanced lessons and their real links open practice',async({page},info)=>{
   await open(page);
   const core=page.getByRole('region',{name:'三种规划模式'}),advanced=page.getByRole('region',{name:'进阶练习'});

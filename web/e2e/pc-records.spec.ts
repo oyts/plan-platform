@@ -270,6 +270,57 @@ test('simple route records show distinct route and step pills and keep their act
  expect(f.mutations).toHaveLength(0);
 });
 
+test('Windows star records preserves tag colors, ledger export and guarded recycle actions',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars',mixedTrash:true});await f.open();
+ const root=page.locator('.pc-records--star'),table=ledger(page),panel=bin(page);
+ const ledgerTab=root.getByRole('button',{name:'计时流水',exact:true}),binTab=root.getByRole('button',{name:'回收站',exact:true});
+ await expect(root).toBeVisible();
+ await expect(ledgerTab).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(ledgerTab).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(table.getByRole('table').locator('thead')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(table.locator('.plan-tag-pill i').first()).toHaveCSS('background-color','rgb(75, 101, 149)');
+ await expect(table.locator('.pc-records-duration').first()).toContainText('01:00:05');
+ await binTab.hover();await expect(binTab).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await page.screenshot({path:info.outputPath('records-star-ledger.png')});
+ await table.getByRole('button',{name:'下一页'}).click();await expect(table).toContainText('第 2 / 4 页');
+ await table.getByRole('button',{name:'导出 CSV'}).click();await expect(table.getByRole('status')).toHaveText('已导出计时流水。');
+ expect(f.exports.at(-1)?.has('page')).toBe(false);
+ await page.keyboard.press('Tab');await binTab.focus();
+ await expect(binTab).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await page.keyboard.press('Enter');await expect(binTab).toHaveAttribute('aria-pressed','true');
+ const pills=panel.locator('.plan-tag-pill');
+ expect(new Set(await pills.locator('i').evaluateAll(nodes=>nodes.map(node=>getComputedStyle(node).backgroundColor))).size).toBe(6);
+ await pick(panel,'类型','里程碑');await expect(pills).toHaveText(['里程碑']);
+ const restore=panel.getByRole('button',{name:'恢复',exact:true}),purge=panel.getByRole('button',{name:'永久删除',exact:true});
+ await expect(restore).toHaveCSS('background-color','rgb(83, 52, 135)');
+ const danger=await purge.evaluate(el=>getComputedStyle(el).color);
+ expect(danger).not.toBe('rgb(81, 50, 128)');
+ await page.setViewportSize({width:410,height:720});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('records-star-trash-narrow.png')});
+ await purge.click();await expect(page.getByRole('dialog',{name:'永久删除项目？'})).toBeVisible();
+ await page.getByRole('dialog',{name:'永久删除项目？'}).getByRole('button',{name:'取消'}).click();
+ expect(f.mutations).toHaveLength(0);
+ await expect(purge).toBeFocused();
+ await page.evaluate(()=>{location.hash='/route-records';});
+ await expect(page.getByRole('heading',{name:'路线记录与恢复'})).toBeVisible();
+ await expect(root).toHaveCount(0);
+ await expect(page.getByText('合成路线步骤')).toBeVisible();
+});
+
+test('ordinary star Web records does not acquire Windows star card surfaces',async({page})=>{
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  const replies:Record<string,unknown>={'/api/auth/config':{registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-records-session',user},'/api/auth/me':user,'/api/plans':[],
+   '/api/time-entries':{content:[],page:0,size:6,totalPages:0,totalElements:0}};
+  await route.fulfill({json:replies[path]??[]});
+ });
+ await page.goto('/records');await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.locator('.pc-records')).toBeVisible();
+ await expect(page.locator('.pc-records--star')).toHaveCount(0);
+});
+
 test('recycle bin displays distinct category pills and a neutral fallback',async({page},info)=>{
  const f=await fixture(page,{mixedTrash:true});await f.open();await selectPane(page,'回收站');
  const panel=bin(page),rows=panel.getByRole('listitem'),pills=rows.locator('.plan-tag-pill');

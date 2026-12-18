@@ -6,10 +6,12 @@ import { synchronizeQueue } from '@/queueSync';
 import { requiresConnection } from '@/connectionState';
 import { useAuthStore } from '@/stores/auth';
 import ConflictComparison from '@/components/ConflictComparison.vue';
-import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
+import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 const auth = useAuthStore();
 
-const desk = computed(hasSimpleWorkspaceLayout);
+const desk = computed(usesWorkspaceLayout);
+const starSync = computed(()=>desk.value&&usesStarboundFields());
 const rows = ref<OfflineOperation[]>([]);
 const readState = ref<'loading' | 'ready' | 'failed'>('loading');
 const busy = ref(false);
@@ -119,7 +121,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="page sync-page" :class="{ 'pc-sync': desk }">
+  <div class="page sync-page" :class="{ 'pc-sync': desk, 'pc-sync--star': starSync }">
     <header v-if="desk" class="page-head pc-sync-head">
       <h1>同步中心</h1>
       <dl class="pc-sync-totals" aria-label="这台设备的同步情况">
@@ -161,7 +163,7 @@ onUnmounted(() => {
       </header>
 
       <div v-if="desk&&rowsVisible&&pageCount>1" class="button-row pc-sync-pager" role="group" aria-label="同步操作分页"><span>第 {{currentPage+1}} / {{pageCount}} 页</span><button class="btn" :disabled="busy||currentPage===0" @click="currentPage--">上一页</button><button class="btn" :disabled="busy||currentPage+1===pageCount" @click="currentPage++">下一页</button></div>
-      <article v-for="row in visibleRows" :key="row.id" class="sync-row" :class="`sync-row--${row.status.toLowerCase()}`">
+      <article v-for="row in visibleRows" :key="row.id" class="sync-row" :class="[`sync-row--${row.status.toLowerCase()}`,{'sync-row--comparing':starSync&&comparing?.id===row.id}]">
         <div class="sync-method"><strong>{{ row.method }}</strong><span>{{ row.attempts }} 次尝试</span></div>
         <div class="sync-copy">
           <div><span class="sync-status">{{ statusName(row.status) }}</span><time>{{ new Date(row.createdAt).toLocaleString('zh-CN') }}</time></div>
@@ -184,7 +186,7 @@ onUnmounted(() => {
       </div>
       <div v-else-if="!rows.length" class="sync-empty"><strong>队列为空</strong><p>{{ desk ? '这台设备没有待同步的改动。' : '当前设备没有待同步操作；独立保存的本机草稿仍需你主动提交，不代表已经上传。' }}</p></div>
     </section>
-    <ConflictComparison :operation="comparing" :compact="desk" :destination="comparing?destination(comparing):undefined" :discarding="busy" :fit-web-viewport="isSimpleWebWorkspace()" @close="comparing=null" @discard="discard" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
+    <ConflictComparison :operation="comparing" :compact="desk" :star-surface="starSync" :destination="comparing?destination(comparing):undefined" :discarding="busy" :fit-web-viewport="usesWebWorkspaceLayout()" @close="comparing=null" @discard="discard" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
   </div>
 </template>
 
@@ -219,4 +221,33 @@ onUnmounted(() => {
   .pc-sync-guide-list { grid-template-columns:1fr; }
   .pc-sync-guide-list li + li { border-left:0; border-top:1px solid var(--line); }
 }
+.pc-sync--star{
+  --sync-star-band:#f5edf8;--sync-star-border:#d6c6e4;--sync-star-ink:#513280;--sync-star-accent:#533487;
+}
+.pc-sync--star .pc-sync-head{
+  padding:14px 16px;border:1px solid var(--sync-star-border);border-inline-start:3px solid #bc465b;
+  border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--sync-star-band));
+}
+.pc-sync--star :is(.pc-sync-head h1,.pc-sync-guide-head h2,.sync-ledger>.section-title h2,.sync-method strong,.sync-empty strong){color:var(--sync-star-ink)}
+.pc-sync--star :is(.pc-sync-totals>div,.pc-sync-guide,.sync-ledger){border-color:var(--sync-star-border);background:var(--paper)}
+.pc-sync--star :is(.pc-sync-guide,.sync-ledger){border-radius:10px}
+.pc-sync--star .pc-sync-totals>div.has-conflicts{background:#fffaeb;border-color:#edca90}
+.pc-sync--star .pc-sync-totals>div:not(.has-conflicts) dd{color:var(--sync-star-ink)}
+.pc-sync--star :is(.pc-sync-guide-head,.sync-ledger>.section-title){
+  background:var(--sync-star-band);border-color:var(--sync-star-border);
+  border-start-start-radius:inherit;border-start-end-radius:inherit;
+}
+.pc-sync--star .sync-row{border-color:var(--sync-star-border)}
+.pc-sync--star .sync-row--comparing{background:#eee3f7}
+.pc-sync--star .sync-method{background:var(--sync-star-band);border-color:var(--sync-star-border)}
+.pc-sync--star .sync-row:is(.sync-row--conflict,.sync-row--failed) .sync-method{margin-inline-start:5px;padding-inline-start:17px}
+.pc-sync--star .sync-row--pending .sync-status{color:var(--sync-star-ink);border-color:var(--sync-star-border);background:var(--sync-star-band)}
+.pc-sync--star .sync-row--conflict .sync-status{color:#93370d;background:#fffaeb}
+.pc-sync--star .sync-row--failed .sync-status{color:var(--danger);background:#fff1f0}
+.pc-sync--star .sync-status{border-radius:5px}
+.pc-sync--star .btn:not(.primary,.danger):not(:disabled){color:var(--sync-star-ink);border-color:var(--sync-star-border)}
+.pc-sync--star .btn:not(.primary,.danger):hover:not(:disabled){background:var(--sync-star-band);border-color:var(--sync-star-ink)}
+.pc-sync--star .btn.primary:not(:disabled){background:var(--sync-star-accent);border-color:var(--sync-star-accent);color:#fff}
+.pc-sync--star .btn.primary:hover:not(:disabled){background:#43276f;border-color:#43276f}
+.pc-sync--star :is(.btn,summary):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
 </style>

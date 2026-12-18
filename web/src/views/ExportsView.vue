@@ -7,12 +7,13 @@ import PersonalDataPanel from '@/components/PersonalDataPanel.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import {validPlanDate} from '@/pcPlanFields';
-import {hasSimpleWorkspaceLayout,isSimpleWebWorkspace} from '@/simpleWorkspace';
+import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import {requiresConnection} from '@/connectionState';
 
 function iso(days = 0) { const value = new Date(); value.setDate(value.getDate() + days); return value.toLocaleDateString('sv-SE'); }
 const plans = ref<Plan[]>([]); const planId = ref(''); const from = ref(iso(-29)); const to = ref(iso()); const error = ref(''); const busy = ref('');
-const desk=computed(hasSimpleWorkspaceLayout),tab=ref<'exports'|'backup'>('exports'),loading=ref(false),planError=ref(''),notice=ref('');
+const desk=computed(usesWorkspaceLayout),tab=ref<'exports'|'backup'>('exports'),loading=ref(false),planError=ref(''),notice=ref('');
 function clearFeedback(){error.value='';notice.value='';}
 const validRange=computed(()=>validPlanDate(from.value)&&validPlanDate(to.value,from.value));
 const planOptions=computed(()=>[{value:'',label:'请选择计划'},...plans.value.map(plan=>({value:plan.id,label:plan.name}))]);
@@ -39,14 +40,14 @@ async function download(kind: 'tasks' | 'stats' | 'reflectionsCsv' | 'reflection
     const params = kind.startsWith('reflections') ? { from: from.value, to: to.value, format: kind === 'reflectionsMd' ? 'MARKDOWN' : 'CSV' } : { from: from.value, to: to.value };
     const response = await api.get(endpoint, { params, responseType: 'blob' });
     const saved=await downloadFile(response.data as Blob, kind === 'reflectionsMd' ? `plan-review-${params.from}-${params.to}.md` : `plan-${kind}-${params.from}-${params.to}.csv`);
-    if(desk.value)notice.value=saved?(isSimpleWebWorkspace()?'已请求浏览器下载导出文件。':'导出文件已交给系统保存。'):'已取消保存，未写入文件。';
+    if(desk.value)notice.value=saved?(usesWebWorkspaceLayout()?'已请求浏览器下载导出文件。':'导出文件已交给系统保存。'):'已取消保存，未写入文件。';
   } catch (exception) { error.value = await downloadErrorMessage(exception) ?? apiMessage(exception); } finally { busy.value = ''; }
 }
 onMounted(load);
 </script>
 
 <template>
-  <div class="page" :class="{'pc-data-center':desk}">
+  <div class="page" :class="{'pc-data-center':desk,'pc-data-center--star':usesStarboundFields()}">
     <header class="page-head"><div><h1>个人数据中心</h1><p v-if="!desk">把三种模式的数据带走，或从私有备份恢复为新副本。当前账号的原有内容不会被覆盖。</p></div></header>
     <nav v-if="desk" class="data-center-nav" aria-label="数据中心功能">
       <button type="button" class="btn" :aria-pressed="tab==='exports'" :disabled="!!busy" @click="tab='exports'">导出</button>
@@ -119,6 +120,34 @@ onMounted(load);
 .data-center-review-menu summary[aria-disabled=true]{opacity:.6;cursor:not-allowed}
 .data-center-review-menu summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .data-center-review-formats{position:absolute;z-index:12;top:calc(100% + 4px);inset-inline-start:0;display:grid;gap:4px;width:max-content;max-width:calc(100vw - 44px);padding:6px;background:var(--paper);border:1px solid var(--line-strong);border-radius:7px;box-shadow:0 6px 16px #14245119}
+.pc-data-center--star{
+  --data-star-band:#f5edf8;--data-star-border:#d6c6e4;--data-star-ink:#513280;--data-star-accent:#533487;
+}
+.pc-data-center--star .page-head{
+  margin-bottom:12px;padding:14px 16px;border:1px solid var(--data-star-border);
+  border-inline-start:3px solid #bc465b;border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--data-star-band));
+}
+.pc-data-center--star :is(h1,h2){color:var(--data-star-ink)}
+.pc-data-center--star .data-center-card,
+.pc-data-center--star :deep(.personal-data--compact :is(.data-layout>section,.data-restore-history)){
+  background:var(--paper);border-color:var(--data-star-border);border-radius:10px;
+}
+.pc-data-center--star .data-center-card[aria-labelledby=export-scope-heading]{background:var(--data-star-band)}
+.pc-data-center--star .data-center-review-formats{border-color:var(--data-star-border)}
+.pc-data-center--star :deep(.personal-data--compact :is(.data-restore-step,.data-preview,.data-history,.data-history article,.data-history details)){border-color:var(--data-star-border)}
+.pc-data-center--star :deep(.personal-data--compact .data-preview){background:var(--data-star-band);border-radius:8px}
+.pc-data-center--star :deep(.personal-data--compact :is(h2,h3,.data-counts dd,.data-disclosure summary,.data-restore-history summary)){color:var(--data-star-ink)}
+.pc-data-center--star :deep(.personal-data--compact .data-check input){accent-color:var(--data-star-accent)}
+.pc-data-center--star :deep(.btn:not(.primary,.danger,:disabled,[aria-disabled=true],[aria-pressed=true])){
+  color:var(--data-star-ink);border-color:var(--data-star-border);background:var(--paper);
+}
+.pc-data-center--star :deep(.btn:not(.primary,.danger,:disabled,[aria-disabled=true],[aria-pressed=true]):hover),
+.pc-data-center--star .data-center-review-menu[open] summary:not([aria-disabled=true]){background:var(--data-star-band);border-color:var(--data-star-ink)}
+.pc-data-center--star .data-center-nav .btn[aria-pressed=true],
+.pc-data-center--star :deep(.personal-data--compact .btn.primary:not(.danger,:disabled)){color:#fff;background:var(--data-star-accent);border-color:var(--data-star-accent)}
+.pc-data-center--star .data-center-nav .btn[aria-pressed=true]:hover:not(:disabled),
+.pc-data-center--star :deep(.personal-data--compact .btn.primary:not(.danger,:disabled):hover){background:#43276f;border-color:#43276f}
+.pc-data-center--star :deep(:is(.btn,summary,.data-check input):focus-visible){outline:2px solid #2557bd;outline-offset:2px}
 @media(max-width:1080px){.data-center-modes{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.data-center-modes>.data-center-card:first-child{grid-column:1/-1}}
 @media(max-width:740px){.data-center-scope,.data-center-modes{grid-template-columns:minmax(0,1fr)}}
 </style>

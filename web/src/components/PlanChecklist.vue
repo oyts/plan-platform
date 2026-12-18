@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue';
+import { computed, nextTick, ref, useId, watch } from 'vue';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 withDefaults(defineProps<{label?:string;disabled?:boolean}>(),{label:'验收标准'});
 const items=defineModel<string[]>({required:true});
 const id=useId();const rows=ref<number[]>([]);let sequence=0;
+const starLayout=computed(usesStarboundFields);
 watch(()=>items.value.length,count=>{if(count!==rows.value.length) rows.value=Array.from({length:count},()=>++sequence);},{immediate:true});
 function add(){rows.value.push(++sequence);items.value=[...items.value,''];void nextTick(()=>document.getElementById(`${id}-${rows.value.at(-1)}`)?.focus());}
 function update(index:number,value:string){items.value=items.value.map((entry,i)=>i===index?value:entry);}
 function remove(index:number){rows.value.splice(index,1);items.value=items.value.filter((_,i)=>i!==index);void nextTick(()=>document.getElementById(rows.value.length?`${id}-${rows.value[Math.min(index,rows.value.length-1)]}`:`${id}-add`)?.focus());}
 </script>
 <template>
-  <fieldset class="plan-checklist" :disabled="disabled">
+  <fieldset class="plan-checklist" :class="{ 'plan-checklist--star':starLayout }" :disabled="disabled">
     <legend class="checklist-legend">{{ label }}</legend>
     <div class="checklist-head">
       <strong aria-hidden="true">{{ label }}</strong>
@@ -38,4 +40,9 @@ function remove(index:number){rows.value.splice(index,1);items.value=items.value
 .checklist-copy textarea{width:100%;height:100%;resize:none;overflow:auto}
 .checklist-item .btn,.checklist-add{min-height:35px;padding:6px 9px;white-space:nowrap}.checklist-add{display:inline-flex;align-items:center;gap:5px}.checklist-add svg{width:14px;stroke:currentColor;stroke-width:1.5;fill:none}
 .plan-checklist .helper-text{margin:2px 0}
+.plan-checklist--star .checklist-item{grid-template-rows:44px auto;row-gap:0}
+.plan-checklist--star .checklist-item>span{grid-area:1/1;align-self:center;margin-top:0}
+.plan-checklist--star .checklist-copy{grid-area:1/2/span 2}
+fieldset.plan-checklist.plan-checklist--star .checklist-item .checklist-copy :is(span,textarea){min-height:44px;padding:10px 8px}
+.plan-checklist--star .checklist-item>.btn{grid-area:1/3;align-self:stretch}
 </style>

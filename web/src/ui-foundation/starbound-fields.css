@@ -1,0 +1,21 @@
+.starbound-field { position:relative; }
+.starbound-field:focus-within::before {
+  content:"";
+  position:absolute;
+  inset:-2px 0 auto auto;
+  width:min(24%,56px);
+  height:2px;
+  border-radius:2px;
+  background:linear-gradient(90deg,#d66d8f,#8051a5,#7095db);
+  pointer-events:none;
+}
+html[data-ui-theme=stars] .app-shell :is(label.starbound-field > input:not([type=checkbox]):not([type=radio]),.grow-field.starbound-field > .grow-body > textarea) {
+  border-color:#bcaacf;
+  border-radius:8px;
+  background:#fff;
+  color:#251d38;
+}
+html[data-ui-theme=stars] .app-shell label.starbound-field > input:not([type=checkbox]):not([type=radio]) { min-height:44px; padding:10px 11px; }
+html[data-ui-theme=stars] .app-shell :is(label.starbound-field > input,.grow-field.starbound-field > .grow-body > textarea):disabled { background:#f1eef3; }
+html[data-ui-theme=stars] .app-shell :is(label.starbound-field > input,.grow-field.starbound-field > .grow-body > textarea)[aria-invalid=true] { border-color:#a62c43; box-shadow:inset 0 0 0 1px #a62c43; }
+html[data-ui-theme=stars] .app-shell :is(label.starbound-field > input,.grow-field.starbound-field > .grow-body > textarea):focus-visible { outline:2px solid #2857b5; outline-offset:2px; }

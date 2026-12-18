@@ -16,6 +16,10 @@ describe('bundled plain release notes', () => {
         expect(visibleHistory('0.1.23').map(r => r.version)).toEqual(['0.1.23', '0.1.22', '0.1.21']);
     });
     it('does not present a Windows and web release as an Android build', () => {
+        const installed = {version:'0.1.33',versionCode:37,serverUrl:'',updatesEnabled:true};
+        expect(installedRelease('0.1.33',installed)).toMatchObject({date:'2026-12-19',androidCode:37,channel:'正式发布'});
+        expect(visibleHistory('0.1.33',installed)[0]?.version).toBe('0.1.33');
+        expect(installedRelease('0.1.33',{...installed,versionCode:36})).toBeNull();
         const android = {version:'0.1.31',versionCode:36,serverUrl:'',updatesEnabled:true};
         expect(installedRelease('0.1.32')).toMatchObject({date:'2026-12-11',androidCode:null,channel:'正式发布'});
         expect(installedRelease('0.1.32', {...android, version:'0.1.32'})).toBeNull();

@@ -11,7 +11,7 @@ import WorkspaceSwitcher from '@/components/WorkspaceSwitcher.vue';
 import LearningPrompt from '@/components/LearningPrompt.vue';
 import InAppReminder from '@/components/InAppReminder.vue';
 import PcWorkNotice from '@/components/PcWorkNotice.vue';
-import { isSimplePlanDesktop } from '@/pcPlanFields';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
 import ReflectionGuide from '@/components/ReflectionGuide.vue';
 import OperationsNotice from '@/components/OperationsNotice.vue';
 import DesktopNavigation from '@/components/DesktopNavigation.vue';
@@ -55,7 +55,7 @@ onMounted(() => { window.addEventListener('plan-platform:offline-queued', showQu
 onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', showQueueNotice); window.removeEventListener('plan-platform:session-invalidated', invalidated); window.removeEventListener('online', checkUpdates);document.removeEventListener('visibilitychange',checkUpdates);window.removeEventListener('focus',checkUpdates); window.clearTimeout(noticeTimer); window.clearInterval(updateTimer); });
 </script>
 <template>
-  <div class="app-shell" :class="{ 'workspace-shell': auth.user && !productPage && !adminPage, 'pc-simple-landmark': isSimplePlanDesktop() }">
+  <div class="app-shell" :class="{ 'workspace-shell': auth.user && !productPage && !adminPage, 'pc-simple-landmark': usesDesktopWorkspaceLayout() }">
     <a class="skip-content" href="#main-content" @click.prevent="focusMain">跳到主要内容</a>
     <CharacterScene v-if="auth.user && !productPage"/>
     <header v-if="auth.user && !productPage && !adminPage" class="site-header">
@@ -65,18 +65,18 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
       <div class="workspace-location">{{ workspace.mode === 'plan' ? '周期计划' : workspace.mode === 'route' ? '目标路线' : '今日待办' }}<span>我的工作台</span></div>
       <div class="account-tools"><PwaControl/><button class="account-button" :title="`${auth.user.displayName} · 退出`" type="button" @click="logout">{{ auth.user.displayName }} · 退出</button></div>
     </header>
-    <div v-if="queueNotice&&!isSimplePlanDesktop()" class="queue-toast" role="status"><strong>已加入离线队列</strong><span>{{ queueNotice }}</span><router-link to="/sync">查看队列</router-link></div>
+    <div v-if="queueNotice&&!usesDesktopWorkspaceLayout()" class="queue-toast" role="status"><strong>已加入离线队列</strong><span>{{ queueNotice }}</span><router-link to="/sync">查看队列</router-link></div>
     <ConnectionBar v-if="auth.user && !productPage" :key="auth.user.id" :busy="reconnecting" @reconnect="reconnect" />
     <ClientUpdateNotice v-if="!productPage" />
     <InstalledReleaseNotice v-if="auth.user&&!productPage&&!requiredClientUpdate()"/>
-    <PcWorkNotice v-if="queueNotice&&isSimplePlanDesktop()&&auth.user&&!productPage&&!requiredClientUpdate()" kind="queue" title="已存到这台设备" message="联网后可在同步中心继续。"><router-link class="btn" to="/sync">查看队列</router-link></PcWorkNotice>
+    <PcWorkNotice v-if="queueNotice&&usesDesktopWorkspaceLayout()&&auth.user&&!productPage&&!requiredClientUpdate()" kind="queue" title="已存到这台设备" message="联网后可在同步中心继续。"><router-link class="btn" to="/sync">查看队列</router-link></PcWorkNotice>
     <InAppReminder v-if="auth.user && !productPage && !adminPage" :key="`${auth.user.id}:${serverScope()}`"/>
     <ReflectionGuide v-if="auth.user && !productPage && !adminPage" :key="`reflection:${auth.user.id}:${serverScope()}`"/>
     <OperationsNotice v-if="auth.user?.role==='ADMIN'&&auth.operationsAvailable&&adminPage" :key="`${auth.user.id}:${serverScope()}`"/>
     <LearningPrompt v-if="auth.user && !productPage && !adminPage"/>
     <aside v-if="offerTheme" class="theme-welcome" aria-label="首次主题选择">
       <h2>选择适合你的界面</h2><p>不影响计划和数据，可随时在设置中修改。</p>
-      <ThemePreferences :theme="uiPreferences.theme" :show-ip="uiPreferences.showIp" @update:theme="changeUiPreference({ theme: $event })" @update:show-ip="changeUiPreference({ showIp: $event })"/>
+      <ThemePreferences :theme="uiPreferences.theme" @update:theme="changeUiPreference({ theme: $event })"/>
       <button type="button" class="btn" @click="changeUiPreference({})">稍后，使用简约</button>
     </aside>
     <main id="main-content" tabindex="-1" :inert="requiredClientUpdate() && !updateRouteAllowed(router.currentRoute.value.path)"><PageTrail v-if="auth.user && !adminPage"/><router-view :key="`${['/ai','/verify-email','/change-email'].includes(router.currentRoute.value.path) ? router.currentRoute.value.path : router.currentRoute.value.fullPath}:${pageRevision}`" /></main>

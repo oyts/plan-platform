@@ -40,6 +40,46 @@ async function fixture(page:Page,{updates=true,mandatory=false,theme='simple',ur
  return state;
 }
 
+test('Windows star client preserves update consent and keeps address probes separate',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars'}),root=page.locator('.pc-client-page--star');
+ const panel=updatePanel(page),server=connection(page),check=btn(page,'检查新版本');
+ await expect(root).toBeVisible();
+ await expect(check).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await check.hover();await expect(check).toHaveCSS('color','rgb(255, 255, 255)');
+ await expect(panel.getByRole('checkbox',{name:'自动下载更新（安装前仍需确认）'})).not.toBeChecked();
+ f.target=optional;await check.click();
+ await expect(panel.getByRole('heading',{name:'可更新至 0.1.31'})).toBeVisible();expect(f.downloads).toBe(0);
+ await panel.getByText('查看完整更新说明',{exact:true}).press('Enter');
+ await expect(panel.locator('details[open] .release-text')).toHaveText(optional.notes);
+ await page.screenshot({path:info.outputPath('client-star-update-wide.png')});
+ await btn(page,'测试连接').click();await expect(server.getByText(/当前地址：连接成功/)).toBeVisible();
+ const edit=btn(page,'更改地址');await edit.click();
+ const input=server.getByRole('textbox',{name:'服务器根地址'});
+ await expect(input).toBeFocused();
+ await input.fill('https://other.example.test');f.probeError='合成地址证书失败';
+ await btn(page,'测试新地址').click();await expect(server.getByRole('alert')).toContainText('新地址：合成地址证书失败');
+ await expect(server.getByText(/当前地址：连接成功/)).toBeVisible();
+ await page.setViewportSize({width:410,height:720});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await expect(server.locator('form')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await page.screenshot({path:info.outputPath('client-star-address-narrow.png')});
+ await btn(page,'取消更改').press('Enter');await expect(edit).toBeFocused();await expect(input).toBeHidden();
+ await edit.click();await expect(input).toHaveValue(original);
+ expect(f.probes).toEqual([original,'https://other.example.test']);expect(f.saved).toHaveLength(0);expect(f.installs).toBe(0);
+});
+
+test('Windows star mandatory update keeps history and the upgrade gate',async({page})=>{
+ const f=await fixture(page,{theme:'stars',mandatory:true}),panel=updatePanel(page);
+ await expect(panel.getByRole('heading',{name:'必须更新至 0.1.31'})).toBeVisible();
+ const summary=panel.getByText('查看本机版本说明与历史',{exact:true});
+ await summary.press('Enter');
+ await expect(summary).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(panel.getByRole('region',{name:'版本说明与历史'})).toBeVisible();
+ await expect(panel.getByRole('button',{name:'忽略此版本'})).toHaveCount(0);
+ await page.evaluate(()=>{location.hash='/plans';});await expect(page).toHaveURL(/#\/desktop$/);
+ expect(f.downloads).toBe(0);expect(f.installs).toBe(0);
+});
+
 test('PC client prioritizes version and gives a truthful offline-source and saved address state',async({page},info)=>{
  const address='https://'+'long-isolated-segment.'.repeat(5)+'example.test';
  const f=await fixture(page,{updates:false,url:address});

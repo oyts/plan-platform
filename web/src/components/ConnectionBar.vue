@@ -5,7 +5,7 @@ import { connectionState, requiresConnection } from '@/connectionState';
 import { currentQueueOwner } from '@/api/client';
 import { onQueueChange, queueCount } from '@/offlineQueue';
 import PcWorkNotice from '@/components/PcWorkNotice.vue';
-import { isSimplePlanDesktop } from '@/pcPlanFields';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
 const props=defineProps<{ busy: boolean }>();
 defineEmits<{ reconnect: [] }>();
 const queued = ref(0);
@@ -21,7 +21,7 @@ onMounted(() => { stop = onQueueChange(() => { void refresh(); }); void refresh(
 onUnmounted(() => stop?.());
 </script>
 <template>
-  <PcWorkNotice v-if="isSimplePlanDesktop() && (offline || queued || !connectionState.cacheAvailable)" :kind="offline?'offline':'connection'" :title="offline?'离线工作区':'已连接服务器'" :message="offline?'可查看已缓存的内容，待办勾选会保存在本机。计时等操作需联网。':queued?'本机改动需手动同步。':undefined">
+  <PcWorkNotice v-if="usesDesktopWorkspaceLayout() && (offline || queued || !connectionState.cacheAvailable)" :kind="offline?'offline':'connection'" :title="offline?'离线工作区':'已连接服务器'" :message="offline?'可查看已缓存的内容，待办勾选会保存在本机。计时等操作需联网。':queued?'本机改动需手动同步。':undefined">
     <template #detail>
       <small v-if="connectionState.cacheReadAt" class="connection-detail">最近读取的缓存保存于 {{ new Date(connectionState.cacheReadAt).toLocaleString('zh-CN') }} · 统计与进度为历史快照</small>
       <small v-if="!connectionState.cacheAvailable" class="connection-detail connection-cache-warning">本地缓存不可用。请检查存储空间，先别关闭尚未保存的编辑。</small>

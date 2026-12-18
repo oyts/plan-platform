@@ -28,9 +28,9 @@ function tasks(): Task[] {
 }
 
 type NativeRequest = { path: string; query: string|null; method: string; body: string|null };
-async function fixture(page: Page, { native = true, theme = 'simple', partialSupport = true } = {}) {
-  const records = tasks();
-  records[2].acceptance = [];
+async function fixture(page: Page, { native = true, theme = 'simple', partialSupport = true, legacyIp = 'off', size = 31 } = {}) {
+  const records = tasks().slice(0,size);
+  if(records[2])records[2].acceptance = [];
   let day = anchor;
   let hold: (() => void) | undefined;
   let holdNextStart = false;
@@ -78,8 +78,11 @@ async function fixture(page: Page, { native = true, theme = 'simple', partialSup
     const req=route.request(), url=new URL(req.url());
     await route.fulfill(await answer({path:url.pathname,query:url.search.slice(1)||null,body:req.postData(),method:req.method()}));
   });
-  await page.addInitScript(({ native, key, theme }) => {
-    localStorage.setItem(key,JSON.stringify({version:1,theme,showIp:false,chosen:true}));
+  await page.addInitScript(({ native, key, theme, legacyIp }) => {
+    if(legacyIp!=='none'&&!sessionStorage.getItem('today-theme-seeded')){
+      localStorage.setItem(key,JSON.stringify({version:1,theme,chosen:true,...(legacyIp==='missing'?{}:{showIp:legacyIp==='on'})}));
+      sessionStorage.setItem('today-theme-seeded','true');
+    }
     if (!native) return;
     const w=window as unknown as {isTauri:boolean; pcTodayReply:(request:NativeRequest)=>Promise<unknown>; __TAURI_INTERNALS__: unknown};
     w.isTauri=true;
@@ -89,14 +92,150 @@ async function fixture(page: Page, { native = true, theme = 'simple', partialSup
       if(command==='desktop_request')return w.pcTodayReply(args.request);
       return null;
     }};
-  },{native,key:`plan-platform:ui:v1:${encodeURIComponent(native ? server : 'web:/api')}:${user.id}`,theme});
+  },{native,key:`plan-platform:ui:v1:${encodeURIComponent(native ? server : 'web:/api')}:${user.id}`,theme,legacyIp});
   await page.goto(native ? '/#/' : '/');
   await expect(page.getByRole('heading',{name:'今日控制台'})).toBeVisible();
   await expect(page.getByRole('heading',{name:'今天的任务'})).toBeVisible();
   const later=page.getByRole('button',{name:'稍后再看'});
   if(await later.isVisible())await later.click();
-  return { writes, holdStart:()=>{holdNextStart=true;}, release:()=>hold?.(), failNext:(path:string)=>{fail=path;}, nextDay:()=>{day='2026-11-21';} };
+  return { records,writes, holdStart:()=>{holdNextStart=true;}, release:()=>hold?.(), failNext:(path:string)=>{fail=path;}, nextDay:()=>{day='2026-11-21';} };
 }
+
+async function selectTheme(page:Page,theme:'简约'|'星下同路'){
+  await page.evaluate(()=>{location.hash='/settings?tab=appearance';});
+  await page.getByRole('radio',{name:new RegExp(theme)}).check();
+  await expect(page.getByRole('checkbox',{name:/双灵|桌宠/})).toHaveCount(0);
+  await page.evaluate(()=>{location.hash='/';});
+  await expect(page.getByRole('heading',{name:'今日控制台',exact:true})).toBeVisible();
+}
+
+test('first theme choice offers themes only and persists the selected style',async({page})=>{
+  await fixture(page,{legacyIp:'none',size:1});
+  const welcome=page.getByRole('complementary',{name:'首次主题选择'});
+  await expect(welcome.getByRole('checkbox')).toHaveCount(0);
+  await expect(welcome.getByText('珊瑚与星紫，搭配双轨纹样')).toBeVisible();
+  await welcome.getByRole('radio',{name:/星下同路/}).click();await expect(welcome).toHaveCount(0);
+  await expect(page.locator('.star-journey').getByRole('button',{name:'开始计时'})).toBeVisible();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+  await expect(page.locator('.star-journey').getByRole('button',{name:'开始计时'})).toBeVisible();
+  const stored=await page.evaluate(()=>JSON.parse(localStorage.getItem(`plan-platform:ui:v1:${encodeURIComponent('http://127.0.0.1:43192')}:pc-today-isolated`)!));
+  expect(stored).toEqual({version:1,theme:'stars',chosen:true});
+});
+
+test('Windows Starbound: decorative hearts and readable hero actions in both window sizes',async({page},info)=>{
+  await fixture(page,{theme:'stars',legacyIp:'off',size:1});
+  const section=page.locator('.star-journey');
+  const main=section.getByRole('button',{name:'开始计时'}),finish=section.getByRole('button',{name:'完成任务'});
+  const rail=()=>page.locator('.workspace-shell').evaluate(el=>getComputedStyle(el,'::before').backgroundImage);
+  async function contrast(button:typeof main){
+    return button.evaluate(el=>{
+      const style=getComputedStyle(el);
+      const linear=(value:number)=>value/255<=.04045? value/255/12.92:((value/255+.055)/1.055)**2.4;
+      const luminance=(rgb:string)=>{const [r,g,b]=(rgb.match(/[\d.]+/g)??[]).map(Number).map(linear);return .2126*r+.7152*g+.0722*b;};
+      const a=luminance(style.color),b=luminance(style.backgroundColor);
+      return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    });
+  }
+  for(const width of [1280,410]){
+    await page.setViewportSize({width,height:860});
+    if(width>1000)expect(await rail()).toContain('linear-gradient');
+    expect(await rail()).not.toContain('url(');
+    await expect(page.locator('.scene-duo-hearts')).toBeVisible();
+    await expect(page.locator('.scene-orbit,.scene-tanglu,.scene-chengling,.star-companion,.star-talk')).toHaveCount(0);
+    for(const button of [main,finish]){expect(await contrast(button)).toBeGreaterThanOrEqual(4.5);await button.hover();expect(await contrast(button)).toBeGreaterThanOrEqual(4.5);}
+    await main.press('Tab');await expect(finish).toBeFocused();await expect(finish).toHaveCSS('outline-style','solid');
+  }
+  await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
+  await expect(main).toBeDisabled();await expect(finish).toBeDisabled();
+  expect(await contrast(main)).toBeGreaterThanOrEqual(4.5);expect(await contrast(finish)).toBeGreaterThanOrEqual(4.5);
+  await page.screenshot({path:info.outputPath('starbound-contrast-offline.png')});
+  await page.evaluate(()=>{location.hash='/plans';});
+  await expect(page.locator('.starbound-today-page')).toHaveCount(0);
+  expect(await rail()).not.toContain('url(');
+});
+
+test('Windows Starbound: timer, acceptance and confirmed completion survive without companion controls',async({page},info)=>{
+  const f=await fixture(page,{theme:'stars',legacyIp:'on',size:1});
+  const region=page.locator('.star-journey'),reply=page.getByRole('region',{name:'双灵互动'});
+  const clasp=region.getByRole('img',{name:'双轨汇合'});
+  await expect(reply).toHaveCount(0);await expect(clasp).toHaveCount(0);expect(f.writes).toEqual([]);
+  await region.getByRole('button',{name:'开始计时',exact:true}).click();
+  await expect(region.getByRole('timer')).toBeVisible();
+  await expect(page.locator('.today-state[data-task-status=RUNNING]')).toHaveCSS('background-color','rgb(238, 229, 248)');
+  await region.getByRole('button',{name:'暂停计时',exact:true}).click();
+  await expect(region.getByText('已暂停',{exact:true})).toBeVisible();
+  const complete=region.getByRole('button',{name:'完成任务',exact:true}),dialog=page.getByRole('dialog',{name:'完成任务'});
+  await complete.click();
+  await expect(dialog.getByText('留下一份简短笔记')).toBeVisible();
+  await dialog.getByRole('checkbox').first().check();
+  await expect(dialog.locator('.today-checklist-items label').first()).toHaveCSS('background-color','rgb(238, 229, 248)');
+  f.failNext('complete');await dialog.getByRole('button',{name:'保存为部分完成'}).click();
+  await expect(dialog.getByRole('alert')).toContainText('本次没有保存');
+  await expect(dialog.getByRole('checkbox').first()).toBeChecked();await expect(clasp).toHaveCount(0);
+  await dialog.getByRole('button',{name:'保存为部分完成'}).click();await expect(dialog).toBeHidden();
+  await expect(region.getByText('部分完成',{exact:true})).toBeVisible();await expect(clasp).toHaveCount(0);
+  await page.setViewportSize({width:410,height:740});await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:info.outputPath('starbound-today-partial.png'),fullPage:true});
+  await complete.click();for(const check of await dialog.getByRole('checkbox').all())await check.check();
+  await dialog.getByRole('button',{name:'确认完成',exact:true}).click();
+  await expect(clasp).toBeVisible();await expect(reply).toHaveCount(0);
+  await expect(page.getByRole('checkbox',{name:/双灵|桌宠/})).toHaveCount(0);
+  await selectTheme(page,'简约');
+  await expect(clasp).toHaveCount(0);await expect(region.locator('.star-trails')).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'今天的任务',exact:true})).toBeVisible();
+});
+
+test('Windows Starbound: no acceptance, skipped and empty days stay honest',async({page})=>{
+  const f=await fixture(page,{theme:'stars',legacyIp:'missing',size:3});
+  f.records[0].progress.status='SKIPPED';f.records[1].progress.status='DEFERRED';
+  await page.reload();
+  const region=page.locator('.star-journey');
+  await expect(region.getByRole('button',{name:/聊聊这项任务/})).toHaveCount(0);
+  await region.getByRole('button',{name:'完成任务'}).click();
+  await expect(page.getByRole('dialog',{name:'完成任务'}).getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('dialog',{name:'完成任务'}).getByRole('button',{name:'确认完成'}).click();
+  await expect(region.getByText('已跳过或顺延 2 项。')).toBeVisible();
+  await expect(region.getByRole('img',{name:'双轨汇合'})).toHaveCount(0);
+  f.records.splice(0);await page.reload();
+  await expect(region.getByRole('heading',{name:'今天还没有任务'})).toBeVisible();
+  await expect(region.getByRole('img',{name:'双轨汇合'})).toHaveCount(0);
+});
+
+test('Windows Starbound shell: reserved pet switch and decorative hearts stay scoped',async({page,context},info)=>{
+  await fixture(page,{theme:'stars',size:1});
+  const go=async(path:string)=>page.evaluate(path=>{location.hash=path;},path);
+  const art=page.locator('.scene-duo-hearts'),old=page.locator('.scene-orbit,.scene-tanglu,.scene-chengling');
+  for(const [path,heading] of [['/reflection','跨工作区复盘'],['/route-progress','路线进展'],['/settings','设置']]){
+    await go(path);await expect(page.getByRole('heading',{name:heading,exact:true})).toBeVisible();
+    await expect(old).toHaveCount(0);await expect(art).toBeVisible();
+    await expect(art.locator('..')).toHaveAttribute('aria-hidden','true');
+    await expect(art).toHaveCSS('pointer-events','none');
+    expect(await page.locator('.workspace-shell').evaluate(el=>getComputedStyle(el,'::before').backgroundImage)).not.toContain('tanglu');
+  }
+  const pet=page.getByRole('region',{name:'桌宠',exact:true}),toggle=pet.getByRole('switch',{name:'显示桌宠'});
+  const themes=page.getByRole('group',{name:'界面主题'});
+  for(const width of [1280,410]){
+    await page.setViewportSize({width,height:800});await expect(toggle).toBeDisabled();await expect(toggle).not.toBeChecked();
+    await expect(toggle).toHaveAccessibleDescription('桌宠功能尚未开放。');
+    await expect(page.locator('.preview-dual img')).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    const bounds=(await art.boundingBox())!;expect(bounds.x+bounds.width).toBeLessThanOrEqual(width);
+    await page.locator('.pc-appearance').screenshot({path:info.outputPath(`starbound-pet-settings-${width}.png`)});
+  }
+  await themes.getByRole('radio',{name:/简约/}).check();
+  await expect(page.locator('html')).toHaveAttribute('data-ui-theme','simple');await expect(art).toHaveCount(0);
+  await expect(toggle).toBeDisabled();await expect(toggle).not.toBeChecked();
+  expect(await page.evaluate(()=>Object.keys(localStorage).some(key=>/desktop.?pet/i.test(key)))).toBe(false);
+
+  const web=await context.newPage();await fixture(web,{native:false,theme:'stars',size:1});await web.goto('/settings');
+  await expect(web.getByRole('heading',{name:'设置',exact:true})).toBeVisible();
+  await expect(web.getByRole('switch',{name:'显示桌宠'})).toHaveCount(0);
+  await expect(web.locator('.scene-duo-hearts')).toHaveCount(0);
+  await expect(web.locator('.scene-orbit')).toHaveCount(1);
+  await expect(web.locator('.preview-dual img')).toHaveCount(2);
+  await web.close();
+});
 
 test('simple PC groups 31 rows, displays aligned ranges and a date-stable message',async({page},info)=>{
   const f=await fixture(page);
@@ -280,7 +419,7 @@ test('old server never receives an incomplete result as a legacy completion', as
   expect(f.writes[0].query).toBeNull();
 });
 
-test('offline stays read-only; star theme stays legacy and ordinary mobile uses the compact layout',async({page},info)=>{
+test('star layout: today stays read-only offline and shares the compact layout on Windows and web',async({page},info)=>{
   const f=await fixture(page);
   await page.evaluate(()=>window.dispatchEvent(new Event('offline')));
   const first=page.locator('.today-task').first();
@@ -290,12 +429,15 @@ test('offline stays read-only; star theme stays legacy and ordinary mobile uses 
   const stars=await page.context().newPage();
   await fixture(stars,{theme:'stars'});
   await expect(stars.locator('html')).toHaveAttribute('data-ui-theme','stars');
-  await expect(stars.locator('.today-focus-page')).toHaveCount(0);
-  await expect(stars.locator('.task-row')).toHaveCount(31);
+  await expect(stars.locator('.starbound-today-page')).toHaveCount(1);
+  await expect(stars.locator('.today-focus-page')).toHaveCount(1);
+  await expect(stars.locator('.today-task').first()).toBeVisible();
   await stars.close();
   const phone=await page.context().newPage();
   await phone.setViewportSize({width:390,height:740});
-  await fixture(phone,{native:false});
+  await fixture(phone,{native:false,theme:'stars'});
+  await expect(phone.locator('html')).toHaveAttribute('data-ui-ip','on');
+  await expect(phone.locator('.starbound-today-page')).toHaveCount(0);
   await expect(phone.locator('.today-focus-page')).toHaveCount(1);
   await expect(phone.locator('.today-task').first()).toBeVisible();
   expect(await phone.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);

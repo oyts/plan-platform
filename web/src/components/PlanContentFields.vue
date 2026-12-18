@@ -3,14 +3,16 @@ import { computed, useId } from 'vue';
 import PlanGrowText from './PlanGrowText.vue';
 import PlanChecklist from './PlanChecklist.vue';
 import ScheduleSelect from './ScheduleSelect.vue';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 const props=defineProps<{categories:readonly string[]}>();
 const draft=defineModel<{title:string;description:string;category:string;plannedMinutes:number;acceptance:string[];resourceUrl:string;required:boolean}>({required:true});
 const options=computed(()=>[...new Set(props.categories.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'zh-CN')));
 const id=useId();
+const starField=computed(usesStarboundFields);
 const categoryOptions=computed(()=>[{value:'',label:'选择已有分类'},...options.value.map(value=>({value,label:value}))]);
 </script>
 <template>
-  <label>任务标题<input v-model="draft.title" maxlength="180" required/></label>
+  <label :class="{ 'starbound-field':starField }">任务标题<input v-model="draft.title" maxlength="180" required/></label>
   <PlanGrowText v-model="draft.description" label="任务内容" :maxlength="2000"/>
   <slot/>
   <div class="form-grid">

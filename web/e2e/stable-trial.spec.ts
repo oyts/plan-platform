@@ -14,9 +14,15 @@ test('legacy or unavailable health hides unreleased template marketing but keeps
 });
 for(const mode of ['PLAN','ROUTE'] as const)test(`template ${mode} lesson confirms structure, creates an independent practice copy and persists`,async({page,request},info)=>{
  await login(page,request);const mutations:string[]=[];page.on('request',r=>{if(/\/api\/(structure-templates|plans|tasks|mainlines|todos|ai)(\/|\?|$)/.test(r.url())&&!['GET','HEAD'].includes(r.method()))mutations.push(r.url());});
- await page.goto('/learn/template');const next=page.getByRole('button',{name:'下一步',exact:true});await expect(next).toBeDisabled();await page.getByRole('combobox',{name:'练习结构来源',exact:true}).selectOption(mode);await page.getByLabel('练习模板名称',{exact:true}).fill('合成可复用方法');await next.click();
+ await page.goto('/learn/template');const next=page.getByRole('button',{name:'下一步',exact:true});await expect(next).toBeDisabled();await page.getByRole('combobox',{name:'练习结构来源',exact:true}).click();await page.getByRole('option',{name:mode==='PLAN'?'一周阅读周期':'吉他入门路线',exact:true}).click();await page.getByLabel('练习模板名称',{exact:true}).fill('合成可复用方法');await next.click();
  await expect(next).toBeDisabled();await page.getByLabel('我已核对练习结构和保存范围',{exact:true}).check();await page.getByRole('button',{name:'保存为练习模板',exact:true}).click();await next.click();
- await page.getByLabel('练习副本名称',{exact:true}).fill('合成新副本');if(mode==='PLAN'){await page.getByLabel('练习新周期开始',{exact:true}).fill('2026-11-02');await page.getByLabel('练习新周期结束',{exact:true}).fill('2026-11-07');await expect(page.getByRole('button',{name:'建立练习副本',exact:true})).toBeDisabled();await expect(page.locator('.template-learning')).toContainText('完整七天');await page.getByLabel('练习新周期结束',{exact:true}).fill('2026-11-08');await page.getByLabel('星期日',{exact:true}).check();}
+ await page.getByLabel('练习副本名称',{exact:true}).fill('合成新副本');if(mode==='PLAN'){
+  const month=await page.evaluate(()=>new Date().toLocaleDateString('sv-SE').slice(0,7));
+  const pick=async(label:string,day:string)=>{await page.getByRole('button',{name:new RegExp(label)}).click();await page.getByRole('dialog').locator(`[data-day="${month}-${day}"]`).click();};
+  await pick('练习新周期开始','02');await pick('练习新周期结束','07');
+  await expect(page.getByRole('button',{name:'建立练习副本',exact:true})).toBeDisabled();await expect(page.locator('.template-learning')).toContainText('完整七天');
+  await pick('练习新周期结束','08');await page.getByLabel('星期日',{exact:true}).check();
+ }else await expect(page.getByRole('button',{name:/练习新周期开始|练习新周期结束/})).toHaveCount(0);
  await page.getByRole('button',{name:'保存练习',exact:true}).click();await expect(page.getByText('练习已保存在当前设备。',{exact:true})).toBeVisible();await page.reload();await expect(page.getByLabel('练习副本名称',{exact:true})).toHaveValue('合成新副本');
  await page.getByLabel('确认建立练习副本，不修改来源',{exact:true}).check();await page.getByRole('button',{name:'建立练习副本',exact:true}).click();await next.click();await expect(page.getByRole('button',{name:'完成教学',exact:true})).toBeDisabled();await page.getByRole('button',{name:'修改来源标题（练习）',exact:true}).click();await page.getByRole('button',{name:'完成副本第一项（练习）',exact:true}).click();
  if(info.project.name==='mobile-web')await page.setViewportSize({width:320,height:740});await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath('template-lesson.png'),fullPage:true});

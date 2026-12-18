@@ -5,11 +5,12 @@ import {api,apiMessage} from '@/api/client';
 import {capabilityGuide,healthSummary} from '@/helpModel';
 import {getDesktopInfo,isNativeClient,isAndroid} from '@/desktop';
 import {useAuthStore} from '@/stores/auth';
-import {hasSimpleWorkspaceLayout} from '@/simpleWorkspace';
+import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesStarboundFields} from '@/ui-foundation/starboundFields';
 import {version} from '../../package.json';
 import ReleaseHistory from '@/components/ReleaseHistory.vue';
 const auth=useAuthStore(),health=ref<ReturnType<typeof healthSummary>|null>(null),error=ref(''),busy=ref(false),checked=ref(''),installed=ref(''),alive=ref(true);
-const desk=computed(hasSimpleWorkspaceLayout),route=useRoute(),reading=ref(false),deviceError=ref('');
+const desk=computed(usesWorkspaceLayout),route=useRoute(),reading=ref(false),deviceError=ref('');
 let historyFrame=0;
 function focusHistory(){
   cancelAnimationFrame(historyFrame);
@@ -38,7 +39,7 @@ onMounted(()=>{void readDevice();focusHistory();});
 async function check(){if(busy.value)return;busy.value=true;error.value='';health.value=null;checked.value='';try{const value=healthSummary((await api.get('/health',{timeout:5000})).data);if(alive.value){health.value=value;checked.value=new Date().toLocaleString('zh-CN');}}catch(e){if(alive.value)error.value=apiMessage(e);}finally{if(alive.value)busy.value=false;}}
 </script>
 <template>
-  <div class="page help-page" :class="{'pc-help-page':desk}">
+  <div class="page help-page" :class="{'pc-help-page':desk,'pc-help-page--star':usesStarboundFields()}">
     <template v-if="desk">
       <header class="page-head">
         <h1>帮助与版本</h1>
@@ -127,6 +128,34 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
 .pc-help-page .help-answers details{padding:10px 0}
 .pc-help-page .help-questions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px;align-items:start}
 .pc-help-page .help-answers .button-row{margin-top:10px}
+.pc-help-page--star{
+  --help-star-band:#f5edf8;--help-star-border:#d6c6e4;--help-star-ink:#513280;--help-star-accent:#533487;
+}
+.pc-help-page--star .page-head{
+  padding:14px 16px;border:1px solid var(--help-star-border);border-inline-start:3px solid #bc465b;
+  border-radius:10px;background:linear-gradient(115deg,#faf0f4,var(--help-star-band));
+}
+.pc-help-page--star :is(h1,h2,h3,.help-capabilities span,.help-guide-link,summary){color:var(--help-star-ink)}
+.pc-help-page--star :is(.help-card,.section),
+.pc-help-page--star :deep(.compact-release-history){background:var(--paper);border:1px solid var(--help-star-border);border-radius:10px}
+.pc-help-page--star :is(.help-start-grid,.help-device-facts){background:var(--help-star-band);border:1px solid var(--help-star-border);border-radius:8px}
+.pc-help-page--star :is(.help-start-grid>div,.help-device-facts>div,.help-capabilities,.help-capabilities article,.help-answers details){border-color:var(--help-star-border)}
+.pc-help-page--star :deep(.compact-release-history :is(h2,summary)){color:var(--help-star-ink)}
+.pc-help-page--star :deep(.compact-release-history :is(details,.release-expand)){border-color:var(--help-star-border)}
+.pc-help-page--star :deep(.compact-release-history .release-current){background:#e9dcf4;color:var(--help-star-ink)}
+.pc-help-page--star :is(.help-questions summary,.section>summary){border-radius:6px}
+.pc-help-page--star details:is([open],:hover)>summary,
+.pc-help-page--star :deep(.compact-release-history details:is([open],:hover)>summary){background:var(--help-star-band)}
+.pc-help-page--star :deep(.compact-release-history summary){padding:4px 6px;border-radius:6px}
+.pc-help-page--star .help-guide-link,
+.pc-help-page--star :deep(.btn:not(.primary,.danger,:disabled,[aria-expanded=true])){background:var(--paper);color:var(--help-star-ink);border-color:var(--help-star-border)}
+.pc-help-page--star .help-guide-link:hover,
+.pc-help-page--star :deep(.btn:not(.primary,.danger,:disabled,[aria-expanded=true]):hover){background:var(--help-star-band);border-color:var(--help-star-ink)}
+.pc-help-page--star .btn.primary:not(:disabled),
+.pc-help-page--star :deep(.release-expand .btn[aria-expanded=true]){background:var(--help-star-accent);color:#fff;border-color:var(--help-star-accent)}
+.pc-help-page--star .btn.primary:hover:not(:disabled),
+.pc-help-page--star :deep(.release-expand .btn[aria-expanded=true]:hover){background:#43276f;border-color:#43276f}
+.pc-help-page--star :deep(:is(a,button,summary):focus-visible){outline:2px solid #2557bd;outline-offset:3px}
 @media(max-width:760px){
   .help-start-grid,.help-device-facts,.pc-help-page .help-questions{grid-template-columns:minmax(0,1fr)}
   .help-start-grid>div+div,.help-device-facts>div+div{border-inline-start:0;border-top:1px solid var(--line)}

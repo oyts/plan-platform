@@ -69,6 +69,54 @@ async function fixture(page:Page,{enabled=true,existing=false,mode='PLAN',theme=
 async function onPath(page:Page,path:string){await page.evaluate(to=>{location.hash=to;},path);await expect(page).toHaveURL(url=>url.hash==='#'+path);}
 async function ai(page:Page,existing=false){await onPath(page,existing?`/ai?session=${sid}`:'/ai');await expect(page.getByRole('heading',{name:'AI 规划助手',exact:true})).toBeVisible();}
 
+test('Starbound AI surfaces distinguish the three panels without changing long drafts and collaboration',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars',existing:true,mode:'ROUTE'});await ai(page,true);
+ const root=page.locator('.ai-desktop--star');
+ const chat=tab(page,'对话'), draft=tab(page,'草稿预览'), transfer=tab(page,'导入与协作');
+ await expect(root.getByText('历史要求 18',{exact:true})).toBeVisible();
+ for(const label of ['.ai-chat>.section-title>strong','.ai-user-message>strong','.ai-assistant-message>strong'])
+  await expect(root.locator(label).first()).toHaveCSS('color','rgb(81, 50, 128)');
+ await expect(root.locator('.ai-user-message').first()).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(root.locator('.ai-assistant-message').first()).not.toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(root.locator('.ai-turns')).toHaveCSS('max-height','none');
+ await expect(chat).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(root.getByRole('region',{name:'本日 AI 额度'})).toContainText(/剩余\s*18/);
+ await page.screenshot({path:info.outputPath('star-ai-chat-wide.png')});
+ await chat.press('ArrowRight');
+ await expect(draft).toBeFocused();await expect(draft).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await expect(draft).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await expect(root.locator('.ai-draft-item>header').first()).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(root.locator('.ai-draft-item .danger').first()).toHaveCSS('color','rgb(173, 40, 75)');
+ await root.getByRole('button',{name:'下一组',exact:true}).click();
+ await expect(root.getByRole('textbox',{name:'任务标题',exact:true}).first()).toHaveValue('合成事项 11');
+ await root.locator('.ai-draft-item').first().scrollIntoViewIfNeeded();
+ await page.screenshot({path:info.outputPath('star-ai-draft-wide.png')});
+ await draft.press('End');await expect(transfer).toBeFocused();
+ await expect(root.locator('.ai-transfer-step')).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await expect(root.locator('.ai-collab-step').first()).toHaveCSS('background-color','rgb(245, 237, 248)');
+ const pane=root.getByRole('tabpanel',{name:'导入与协作'});
+ const selected=page.waitForEvent('filechooser');await pane.getByRole('button',{name:'选择草稿 JSON 文件'}).press('Enter');
+ await (await selected).setFiles(file('隔离路线草稿.json',sample('ROUTE')));
+ await expect(pane.getByText('隔离路线草稿.json',{exact:true})).toBeVisible();
+ await page.setViewportSize({width:410,height:780});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth)).toBe(410);
+ await pane.locator('.ai-transfer-step').scrollIntoViewIfNeeded();
+ await page.screenshot({path:info.outputPath('star-ai-transfer-410.png')});
+ expect(f.calls.filter(x=>x.path.startsWith('/api/ai/'))).toHaveLength(0);
+});
+
+test('Starbound AI surfaces stay off Windows simple and ordinary star Web',async({page,browser})=>{
+ await fixture(page);await ai(page);
+ await expect(page.getByRole('tablist',{name:'AI 工作区'})).toBeVisible();
+ await expect(page.locator('.ai-desktop--star')).toHaveCount(0);
+ const web=await browser.newPage({baseURL:new URL(page.url()).origin});
+ try{
+  await fixture(web,{theme:'stars',native:false});
+  await web.goto('/ai');await expect(web.getByRole('heading',{name:'AI 规划助手',exact:true})).toBeVisible();
+  await expect(web.locator('.ai-desktop--star')).toHaveCount(0);
+ }finally{await web.close();}
+});
+
 for(const width of [1280,410])test(`action spacing: desktop draft conflict actions at ${width}px`,async({page},info)=>{
  await page.setViewportSize({width,height:850});const f=await fixture(page,{existing:true});await ai(page,true);
  const shelf=page.getByRole('region',{name:'规划草稿箱'}),save=shelf.getByRole('button',{name:'保存到云端草稿箱'});
@@ -225,6 +273,10 @@ test('long chat and draft share document scroll; tab switching retains edits and
 test('collaboration file cancellation, reselection, read-only preview and new-chat navigation preserve the intended steps',async({page},info)=>{
  const f=await fixture(page,{existing:true,mode:'ROUTE'});await ai(page,true);await expect(page.getByText('历史要求 18',{exact:true})).toBeVisible();await tab(page,'导入与协作').click();
  const panel=page.getByRole('region',{name:'外部AI协作'});
+ const format=page.locator('details.ai-external-format');
+ await format.locator('summary').click();
+ const formatGap=()=>format.evaluate(el=>el.querySelector('button')!.getBoundingClientRect().top-el.querySelector('textarea')!.getBoundingClientRect().bottom);
+ expect(await formatGap()).toBeGreaterThanOrEqual(8);
  await panel.getByLabel('外部修改要求',{exact:true}).fill('只改第一条事项说明。');await expect(panel.getByRole('button',{name:/准备协作材料/})).toBeDisabled();await panel.getByRole('checkbox',{name:/我已核对所选草稿/}).check();
  await panel.getByRole('button',{name:/准备协作材料/}).click();await expect(panel.getByText('已准备所选协作材料；尚未发给任何外部服务。')).toBeVisible();
  const source=panel.getByRole('textbox',{name:'外部返回协作JSON'}),input=panel.locator('input[type=file]');
@@ -236,6 +288,12 @@ test('collaboration file cancellation, reselection, read-only preview and new-ch
  await tab(page,'对话').click();await tab(page,'导入与协作').click();await expect(panel.getByText('returned-synthetic.json',{exact:true})).toBeVisible();
  const before=f.current()?.version;await panel.getByRole('button',{name:'只读预检协作材料'}).click();await expect(panel.getByRole('region',{name:'协作差异预览'})).toContainText('合成返回的新说明');
  const apply=panel.getByRole('button',{name:'确认保存返回草稿'});await expect(apply).toBeDisabled();expect(f.current()?.version).toBe(before);
+ for(const width of [1280,410]){
+   await page.setViewportSize({width,height:820});
+   expect(await formatGap()).toBeGreaterThanOrEqual(8);
+   const gap=await apply.evaluate(el=>el.getBoundingClientRect().top-el.previousElementSibling!.getBoundingClientRect().bottom);
+   expect(gap).toBeGreaterThanOrEqual(8);
+ }
  await panel.getByRole('checkbox',{name:/我已核对差异/}).check();await apply.click();await expect(panel.getByRole('status').filter({hasText:'已保存到对话草稿'})).toBeVisible();
  expect(f.current()?.applied).toBeNull();expect(f.calls.filter(x=>x.path.endsWith('/jobs')||x.path.endsWith('/apply'))).toHaveLength(0);
  await panel.getByRole('button',{name:'选择协作JSON文件'}).scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('ai-collaboration-file.png')});

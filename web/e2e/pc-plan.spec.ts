@@ -1,13 +1,14 @@
 import {expect,test,type Locator,type Page} from '@playwright/test';
 import type {Milestone,Plan,RecurrenceBatch,Tag,Task,TaskTemplate} from '../src/types';
 import {keepSheetOpenAcrossPointerMoves} from './sheet-backdrop-check';
+import {rect,sameCenter} from './starbound-control-geometry';
 
 test.use({serviceWorkers:'block'});
 
 const start='2026-11-21', end='2026-12-10', server='http://127.0.0.1:43192';
 const user={id:'pc-plan-fixture',email:'pc-plans@example.test',displayName:'周期计划合成验收',role:'USER',emailVerified:true};
 type Request={path:string;query:string|null;method:string;body:string|null};
-async function setup(page:Page,{native=true,theme='simple',many=false,batchCount=1}={}){
+async function setup(page:Page,{native=true,theme='simple',many=false,batchCount=1,supportsRestDays=true,planSurfaces=false}={}){
  const plan:Plan={id:'alpha',name:'厨房实验室：一周备菜',description:'合成计划说明',startDate:start,endDate:end,archived:false,version:2,taskCount:1,completedCount:0,restDays:[7]};
  const secondPlan:Plan={...plan,id:'beta',name:'第二个合成计划',restDays:[2,4]};
  const tags:Tag[]=[{id:'total',name:'通用',color:'#7851AD',overall:true,version:1},{id:'prep',name:'料理准备',color:'#217A55',overall:false,version:2}];
@@ -23,6 +24,7 @@ async function setup(page:Page,{native=true,theme='simple',many=false,batchCount
   for(let i=3;i<=8;i++)milestones.push({...milestones[1],id:`mile-${i}`,name:`补充里程碑 ${i}`});
  }
  let hasPlan=true,failReadPath='';
+ if(planSurfaces){tasks.push({...tasks[0],id:'task-completed',title:'已经收尾的验收',progress:{...tasks[0].progress,status:'COMPLETED'}});plan.taskCount=2;plan.completedCount=1;}
  const gates=new Map<string,Promise<void>>();
  const writes:{method:string;path:string;body:any}[]=[],reads:{path:string;query:URLSearchParams}[]=[];
  const preview={checksum:'synthetic-checksum',tasks:2,stages:0,tags:1,milestones:0,changes:[],protectedItems:[],warnings:[]};
@@ -36,9 +38,9 @@ async function setup(page:Page,{native=true,theme='simple',many=false,batchCount
    reads.push({path:p,query:new URLSearchParams(req.query??'')});
    const gate=gates.get(p);if(gate)await gate;
    if(p===failReadPath){failReadPath='';return reply({message:'合成读取暂时失败。'},422);}
-   if(p==='/api/auth/config')return reply({registrationEnabled:false,invitationEnabled:true,planRestDaysEnabled:true,todoEnabled:true,apiVersion:1});
+   if(p==='/api/auth/config')return reply({registrationEnabled:false,invitationEnabled:true,planRestDaysEnabled:supportsRestDays,todoEnabled:true,apiVersion:1});
    if(p==='/api/auth/me')return reply(user);
-   if(p==='/api/plans')return reply(hasPlan?[plan,secondPlan]:[]);
+   if(p==='/api/plans')return reply(hasPlan?[plan,secondPlan].map(value=>supportsRestDays?value:{...value,restDays:undefined}):[]);
    if(p==='/api/plans/alpha/tags')return reply(tags);
    if(p==='/api/plans/alpha/tasks')return reply(tasks);
    if(p==='/api/templates')return reply(templates);
@@ -98,6 +100,41 @@ async function setup(page:Page,{native=true,theme='simple',many=false,batchCount
 async function navigate(page:Page,path:string,native=true){if(native)await page.evaluate(path=>{location.hash=path;},path);else await page.goto(path);}
 async function choose(trigger:Locator,option:string){await trigger.click();await trigger.page().getByRole('listbox').getByRole('option',{name:option,exact:true}).click();}
 async function date(trigger:Locator,label:string,value:string){await trigger.click();const dialog=trigger.page().getByRole('dialog',{name:`选择${label}`});await dialog.locator(`[data-day="${value}"]`).click();}
+
+test('Starbound plan surfaces preserve list navigation, business colors and task filters',async({page},info)=>{
+ await setup(page,{theme:'stars',planSurfaces:true});await navigate(page,'/plans');
+ const list=page.locator('.plans-page.pc-plan--star'),card=list.getByRole('link',{name:/厨房实验室/});
+ await expect(card.locator('.plan-progress')).toHaveText('1/2');
+ await expect(card.locator('.plan-progress b')).toHaveAttribute('style',/50%/);
+ await expect(card.locator('.plan-progress b')).toHaveCSS('background-image',/linear-gradient/);
+ await card.hover();await expect(card).toHaveCSS('background-color','rgb(238, 229, 248)');
+ await page.screenshot({path:info.outputPath('star-plan-list-wide.png')});
+ await card.press('Enter');
+ const detail=page.locator('.plan-detail-page.pc-plan--star');
+ await expect(detail.getByRole('heading',{name:/厨房实验室/})).toBeVisible();
+ const label=detail.getByRole('region',{name:'计划标签'}).locator('.plan-tag-pill').filter({hasText:'料理准备'});
+ await expect(label.locator('i')).toHaveCSS('background-color','rgb(33, 122, 85)');
+ const partial=detail.locator('.task-row').filter({hasText:'练习备菜'}),done=detail.locator('.task-row').filter({hasText:'已经收尾的验收'});
+ await expect(partial.locator('.task-state strong')).toHaveCSS('color','rgb(118, 81, 23)');
+ await expect(done.locator('.task-state strong')).toHaveCSS('color','rgb(37, 100, 81)');
+ await page.setViewportSize({width:410,height:800});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ const filter=detail.getByRole('combobox',{name:'任务状态'});
+ await filter.press('Enter');
+ const opts=detail.getByRole('listbox',{name:'任务状态'});
+ await expect(opts.getByRole('option',{name:'全部任务'})).toHaveAttribute('aria-selected','true');
+ await filter.press('End');await filter.press('Enter');
+ await expect(filter).toHaveText('已完成');await expect(done).toBeVisible();await expect(partial).toHaveCount(0);
+ await page.screenshot({path:info.outputPath('star-plan-detail-narrow.png')});
+});
+
+for(const [native,theme] of [[true,'simple'],[false,'stars']] as const) test(`Starbound plan surfaces stay off ${native?'Windows simple':'ordinary star Web'}`,async({page})=>{
+ await setup(page,{native,theme,planSurfaces:true});await navigate(page,'/plans',native);
+ const card=page.getByRole('link',{name:/厨房实验室/});
+ await expect(card.locator('.plan-progress')).toHaveText('1/2');
+ await expect(card.locator('.plan-progress b')).toHaveCSS('background-image','none');
+ await card.click();await expect(page.getByRole('heading',{name:/厨房实验室/})).toBeVisible();
+ await expect(page.locator('.pc-plan--star,.task-state[data-progress]')).toHaveCount(0);
+});
 
 test('PC plan list, toolbar and label editor stay aligned and save the five-color palette only on success',async({page},info)=>{
  const f=await setup(page);await navigate(page,'/plans');
@@ -169,6 +206,8 @@ test('PC plan settings and task forms reuse dates, checklist, categorization and
  await choose(sheet.getByRole('combobox',{name:'已有分类'}),'料理实验');await expect(sheet.getByLabel('分类',{exact:true})).toHaveValue('料理实验');
  await sheet.getByRole('textbox',{name:'开始时间',exact:true}).fill('09:17');await sheet.getByRole('button',{name:'选择结束时间',exact:true}).click();
  const time=page.getByRole('dialog',{name:'结束时间',exact:true});
+ await expect(time.locator('.star-time-head,.star-time-mark')).toHaveCount(0);
+ await expect(time.getByRole('listbox',{name:'小时'})).toHaveCSS('height','142px');
  await time.getByRole('listbox',{name:'小时'}).getByRole('option',{name:'10',exact:true}).click();await time.getByRole('listbox',{name:'分钟'}).getByRole('option',{name:'37',exact:true}).click();
  await expect(time.getByText('10:37',{exact:true})).toBeVisible();await page.screenshot({path:info.outputPath('pc-plan-time-picker.png')});await time.getByRole('button',{name:'应用时间'}).click();
  await choose(sheet.getByRole('combobox',{name:'标签',exact:true}),'料理准备');await date(sheet.getByRole('button',{name:/^日期/}),'日期','2026-11-25');
@@ -191,6 +230,140 @@ test('PC plan settings and task forms reuse dates, checklist, categorization and
  await expect(startPicker.getByText('08:18:25',{exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17:25');await expect(edit).toBeVisible();await expect(trigger).toBeFocused();
  await trigger.click();await startPicker.getByRole('button',{name:'07:00',exact:true}).click();await startPicker.getByRole('button',{name:'应用时间'}).click();await expect(input).toHaveValue('07:00:25');await page.keyboard.press('Escape');
  await newRow.getByRole('button',{name:'删除'}).click();const remove=page.getByRole('dialog',{name:'将任务移入回收站'});await expect(remove).toContainText('新验收任务');await remove.getByRole('button',{name:'移入回收站'}).click();await expect(newRow).toHaveCount(0);
+});
+
+test('Starbound Windows plan time keeps the two wheels, seconds and focus',async({page},info)=>{
+ const f=await setup(page,{theme:'stars'});await page.setViewportSize({width:410,height:680});await navigate(page,'/plans/alpha');
+ await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();
+ const editor=page.getByRole('dialog',{name:'编辑任务'}),input=editor.getByRole('textbox',{name:'开始时间',exact:true}),trigger=editor.getByRole('button',{name:'选择开始时间',exact:true});
+ await trigger.press('Enter');
+ const dialog=page.getByRole('dialog',{name:'开始时间',exact:true}),hours=dialog.getByRole('listbox',{name:'小时'}),minutes=dialog.getByRole('listbox',{name:'分钟'});
+ await expect(dialog.locator('.star-time-head')).toHaveCSS('background-image',/linear-gradient/);
+ await expect(dialog.locator('.star-time-mark[aria-hidden=true]')).toHaveCount(2);
+ await expect(hours).toBeFocused();await expect(hours.getByRole('option',{selected:true})).toHaveCSS('background-color','rgb(250, 233, 235)');
+ await expect(minutes.getByRole('option',{selected:true})).toHaveCSS('background-color','rgb(231, 239, 253)');
+ await page.keyboard.press('ArrowUp');await page.keyboard.press('Tab');await page.keyboard.press('ArrowDown');
+ await expect(dialog.locator('[aria-live=polite]')).toHaveText('08:18:25');
+ await dialog.screenshot({path:info.outputPath('starbound-time-narrow.png')});
+ await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17:25');await expect(trigger).toBeFocused();
+ await trigger.click();await dialog.getByRole('button',{name:'07:00'}).click();await dialog.getByRole('button',{name:'应用时间'}).click();
+ await expect(input).toHaveValue('07:00:25');await expect(trigger).toBeFocused();expect(f.writes).toHaveLength(0);
+});
+
+for(const native of [true,false]) test(`Starbound plan date preserves required ISO selection on ${native?'Windows':'Web'}`,async({page},info)=>{
+ await page.clock.setFixedTime(new Date(start+'T12:00:00'));
+ const f=await setup(page,{theme:'stars',native});
+ await page.setViewportSize({width:410,height:700});
+ await navigate(page,'/plans/alpha',native);
+ await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();
+ const editor=page.getByRole('dialog',{name:'编辑任务'}),opener=editor.getByRole('button',{name:/^日期/});
+ await opener.press('ArrowDown');
+ const dialog=page.getByRole('dialog',{name:'选择日期'}),day=(iso:string)=>dialog.locator(`[data-day="${iso}"]`);
+ await expect(dialog.getByText(`可选范围：${start} 至 ${end}。`)).toBeVisible();
+ await expect(dialog.getByRole('button',{name:'清除选择'})).toHaveCount(0);
+ await expect(dialog.locator('.star-date-mark')).toHaveCount(native?1:0);
+ await expect(dialog.locator('header')).toHaveCSS('background-image',native?/linear-gradient/:'none');
+ await expect(day(start)).toBeFocused();
+ await expect(day(start)).toHaveAttribute('aria-current','date');
+ await expect(day(start).locator('..')).toHaveAttribute('aria-selected','true');
+ await expect(day('2026-11-20')).toBeDisabled();
+ if(native){
+  await expect(dialog.getByRole('heading',{name:'选择日期'})).toBeVisible();
+  await expect(day(start)).toHaveCSS('background-color','rgb(99, 64, 154)');
+  await expect(day(start)).toHaveCSS('border-top-color','rgb(175, 70, 81)');
+  await expect(day(start)).toHaveCSS('outline-color','rgb(37, 87, 189)');
+  expect(await day(start).evaluate(el=>getComputedStyle(el,'::after').backgroundColor)).toBe('rgb(255, 255, 255)');
+  await dialog.screenshot({path:info.outputPath('starbound-plan-date-410.png')});
+ }
+ await page.keyboard.press('PageDown');await expect(day(end)).toBeFocused();
+ await expect(dialog.getByRole('button',{name:'下个月'})).toBeDisabled();
+ await expect(day('2026-12-11')).toBeDisabled();
+ await page.keyboard.press('Escape');await expect(opener).toBeFocused();await expect(opener).toHaveText(start);
+ await opener.press('ArrowDown');await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter');
+ await expect(opener).toHaveText('2026-11-22');await expect(dialog).not.toBeVisible();
+ expect(f.writes).toHaveLength(0);
+ await editor.getByRole('button',{name:'保存修改'}).click();
+ await expect(editor).not.toBeVisible();expect(f.writes.at(-1)?.body).toMatchObject({date:'2026-11-22'});
+});
+
+for(const [native,theme] of [[true,'stars'],[true,'simple'],[false,'stars']] as const) test(`Starbound select plan filter ${native?'Windows':'Web'} ${theme}`,async({page})=>{
+ await setup(page,{native,theme});await navigate(page,'/plans/alpha',native);
+ const select=page.getByRole('combobox',{name:'任务状态'}),list=page.getByRole('listbox',{name:'任务状态'}),star=native&&theme==='stars';
+ await select.press('ArrowDown');
+ const selected=list.getByRole('option',{name:'全部任务'}),last=list.getByRole('option',{name:'已完成'});
+ await expect(selected).toHaveAttribute('aria-selected','true');await expect(select).toBeFocused();
+ await expect(select.locator('svg')).toHaveCSS('width',star?'18px':'16px');
+ expect(await list.evaluate(el=>getComputedStyle(el,'::before').backgroundImage)).toMatch(star?/linear-gradient/:/^none$/);
+ await select.press('End');
+ await expect(select).toHaveAttribute('aria-activedescendant',(await last.getAttribute('id'))!);
+ await expect(last).toHaveAttribute('aria-selected','false');
+ if(star)await expect(last).toHaveCSS('background-color','rgb(238, 230, 250)');
+ await select.press('Escape');await expect(list).toBeHidden();
+ await expect(select).toHaveText('全部任务');await expect(select).toBeFocused();
+ await select.press('End');await select.press('Enter');
+ await expect(select).toHaveText('已完成');await expect(page.getByText(/没有匹配的任务/)).toBeVisible();
+});
+
+for(const theme of ['stars','simple']) test(`Starbound fields plan task ${theme}`,async({page},info)=>{
+ const f=await setup(page,{theme});await page.setViewportSize({width:410,height:700});await navigate(page,'/plans/alpha');
+ await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();
+ const editor=page.getByRole('dialog',{name:'编辑任务'}),title=editor.getByRole('textbox',{name:'任务标题'}),note=editor.getByRole('textbox',{name:'任务内容'});
+ await expect(title).toHaveValue('练习备菜');await expect(note).toHaveValue('复用已有步骤');
+ await expect(title).toHaveAttribute('maxlength','180');await expect(title).toHaveAttribute('required','');
+ await expect(note).toHaveAttribute('maxlength','2000');await expect(note).toHaveCSS('resize','none');
+ const hasTrack=await title.evaluate(el=>el.parentElement!.classList.contains('starbound-field'));expect(hasTrack).toBe(theme==='stars');
+ if(theme==='stars'){await expect(title).toHaveCSS('border-top-color','rgb(188, 170, 207)');await expect(note).toHaveCSS('background-color','rgb(255, 255, 255)');}
+ await note.fill('短说明');const small=(await note.boundingBox())!.height;
+ await note.press('End');await note.press('Enter');await page.keyboard.insertText('次行验收');
+ await expect(note).toHaveValue('短说明\n次行验收');
+ if(theme==='stars')await expect(note).toHaveCSS('outline-color','rgb(40, 87, 181)');
+ await note.fill('复查细节\n'.repeat(65));expect((await note.boundingBox())!.height).toBeGreaterThan(small);
+ expect(await note.evaluate(el=>el.clientHeight<=230&&el.scrollHeight>el.clientHeight)).toBe(true);
+ await note.fill('保留键入结果');expect((await note.boundingBox())!.height).toBe(small);
+ if(theme==='stars')await note.screenshot({path:info.outputPath('starbound-plan-note-410.png')});
+ await editor.getByRole('button',{name:'保存修改'}).click();await expect(editor).not.toBeVisible();
+ expect(f.writes.at(-1)?.body).toMatchObject({title:'练习备菜',description:'保留键入结果'});
+});
+
+test('Starbound alignment keeps task checklist actions next to the first line',async({page},info)=>{
+ await setup(page,{theme:'stars'});await navigate(page,'/plans/alpha');
+ const search=await rect(page.getByRole('searchbox',{name:'搜索任务'}));
+ const status=await rect(page.getByRole('combobox',{name:'任务状态'}));
+ expect(Math.abs(search.y+search.height-status.y-status.height)).toBeLessThanOrEqual(1);
+ await page.getByRole('button',{name:'添加任务'}).click();
+ const editor=page.getByRole('dialog',{name:'添加任务'});
+ const field=editor.getByRole('textbox',{name:'验收项 1',exact:true}),remove=editor.getByRole('button',{name:'移除验收项 1',exact:true});
+ for(const width of [1280,410]){
+  await page.setViewportSize({width,height:820});await field.fill('阅读并写下要点');await sameCenter(field,remove);
+  const short=await rect(field),shortAction=await rect(remove);
+  expect(Math.abs(short.y-shortAction.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(short.y+short.height-shortAction.y-shortAction.height)).toBeLessThanOrEqual(1);
+  await editor.locator('.plan-checklist').screenshot({path:info.outputPath(`starbound-checklist-short-${width}.png`)});
+  await field.fill('第二段可以完整显示\n'.repeat(8));
+  const long=await rect(field),longAction=await rect(remove);
+  expect(long.height).toBeGreaterThan(short.height);expect(Math.abs((longAction.y-long.y)-(shortAction.y-short.y))).toBeLessThanOrEqual(1);
+  expect(Math.abs(longAction.height-shortAction.height)).toBeLessThanOrEqual(1);
+ }
+ await editor.locator('.plan-checklist').screenshot({path:info.outputPath('starbound-checklist-410.png')});
+ await editor.getByRole('button',{name:'添加验收项'}).click();
+ await expect(editor.getByRole('textbox',{name:'验收项 2'})).toBeFocused();
+ await field.press('Tab');await expect(remove).toBeFocused();
+ await remove.press('Enter');await expect(editor.getByRole('textbox',{name:'验收项 1'})).toBeFocused();
+});
+
+test('Starbound alignment reaches milestones and preserves the other task checklist branches',async({page,browser})=>{
+ await setup(page,{theme:'stars'});await navigate(page,'/plans/alpha/studio');
+ await page.getByRole('button',{name:'新增里程碑'}).click();
+ const editor=page.getByRole('dialog',{name:'新增里程碑'});await editor.getByRole('button',{name:'添加验收项'}).click();
+ await sameCenter(editor.getByRole('textbox',{name:'验收项 1'}),editor.getByRole('button',{name:'移除验收项 1'}));
+ for(const [native,theme] of [[true,'simple'],[false,'stars']] as const){
+  const other=await browser.newPage();
+  try{
+   await setup(other,{native,theme});await navigate(other,'/plans/alpha',native);
+   await other.getByRole('button',{name:'添加任务'}).click();
+   await expect(other.getByRole('dialog',{name:'添加任务'}).locator('.plan-checklist--star')).toHaveCount(0);
+  }finally{await other.close();}
+ }
 });
 
 test('PC studio edits milestones and paginated templates in place, then creates and stops repeats',async({page},info)=>{
@@ -292,6 +465,130 @@ test('new PC plan groups the total label and aligns weekdays; only successful cr
  await navigate(page,'/plans');await page.getByRole('button',{name:'新建计划',exact:true}).click();await expect(saved.getByRole('button',{name:'使用 #5294C6'})).toBeVisible();
 });
 
+for(const [native,theme] of [[true,'stars'],[true,'simple'],[false,'stars']] as const) test(`Starbound rest days new plan ${native?'Windows':'Web'} ${theme}`,async({page},info)=>{
+ await page.clock.setFixedTime(new Date('2026-11-23T12:00:00'));
+ const f=await setup(page,{native,theme});await navigate(page,'/plans',native);
+ const create=page.getByRole('button',{name:'新建计划',exact:true});await create.click();
+ const sheet=page.getByRole('dialog',{name:'新建计划'}),week=sheet.getByRole('group',{name:'每周休息日'});
+ const boxes=week.getByRole('checkbox'),day=(name:string)=>week.getByRole('checkbox',{name:`星期${name}`,exact:true});
+ const stars=native&&theme==='stars';
+ await expect(boxes).toHaveCount(7);
+ await expect(week.locator('label>span')).toHaveText(['周一','周二','周三','周四','周五','周六','周日']);
+ await expect(week.locator('input:checked')).toHaveCount(0);
+ expect(await week.evaluate(e=>e.classList.contains('rest-days--star'))).toBe(stars);
+ const ornament=await week.locator('legend').evaluate(e=>getComputedStyle(e,'::before').maskImage);
+ expect(ornament).toMatch(stars?/^url\(/:/^none$/);
+ await day('二').press('Space');await expect(day('二')).toBeChecked();
+ if(stars){
+  const badge=day('二').locator('..');
+  await expect(badge).toHaveCSS('background-color','rgb(238, 230, 250)');
+  await expect(badge).toHaveCSS('outline-color','rgb(37, 87, 189)');
+  await expect(badge).toHaveCSS('outline-offset','1px');
+  await week.screenshot({path:info.outputPath('starbound-rest-days-wide.png')});
+  await page.setViewportSize({width:370,height:750});
+  const geometry=await week.locator('.weekdays').evaluate(grid=>{
+   const children=Array.from(grid.children,x=>x.getBoundingClientRect()),bounds=grid.getBoundingClientRect();
+   return {columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,inside:children.every(x=>x.left>=bounds.left-1&&x.right<=bounds.right+1)};
+  });
+  expect(geometry).toEqual({columns:4,inside:true});
+  await week.screenshot({path:info.outputPath('starbound-rest-days-narrow.png')});
+ }
+ await day('日').check();await day('二').press('Space');await expect(day('二')).not.toBeChecked();
+ await sheet.getByRole('button',{name:'关闭面板'}).click();await expect(sheet).toBeHidden();expect(f.writes).toHaveLength(0);
+ await create.click();
+ await day('二').check();await day('日').check();
+ await sheet.getByRole('textbox',{name:'计划名称'}).fill('每周安排合成验收');
+ await sheet.getByRole('button',{name:'保存计划'}).click();await expect(sheet).toBeHidden();
+ expect(f.writes.at(-1)).toMatchObject({path:'/api/plans',body:{restDays:[7,2]}});
+});
+
+test('Starbound rest days stay disabled when the server lacks support',async({page})=>{
+ const f=await setup(page,{theme:'stars',supportsRestDays:false});await navigate(page,'/plans');
+ await page.getByRole('button',{name:'新建计划',exact:true}).click();
+ const week=page.getByRole('group',{name:'每周休息日'});
+ await expect(week).toHaveClass(/rest-days--star/);
+ await expect(week.getByRole('checkbox',{name:'星期一'})).toBeDisabled();
+ await week.locator('label').first().click({force:true});await expect(week.locator('input:checked')).toHaveCount(0);
+ expect(f.writes).toHaveLength(0);
+});
+
+test('Starbound rest days are shared by the Windows plan lesson',async({page})=>{
+ await page.clock.setFixedTime(new Date('2026-11-23T12:00:00'));
+ const f=await setup(page,{theme:'stars'});await navigate(page,'/learn/plan');
+ await page.getByLabel('练习计划名称',{exact:true}).fill('七天阅读练习');
+ await date(page.getByRole('button',{name:/练习开始日期/}),'练习开始日期','2026-11-23');
+ await date(page.getByRole('button',{name:/练习结束日期/}),'练习结束日期','2026-11-29');
+ const next=page.getByRole('button',{name:'下一步',exact:true});await next.click();
+ const week=page.getByRole('group',{name:'每周休息日'}),sunday=week.getByRole('checkbox',{name:'星期日'});
+ await expect(week).toHaveClass(/rest-days--star/);await expect(next).toBeDisabled();
+ await sunday.press('Space');await expect(sunday).toBeChecked();await expect(next).toBeEnabled();
+ await page.getByRole('button',{name:'保存练习'}).click();
+ await expect(page.getByText('练习已保存在当前设备。')).toBeVisible();
+ await expect(sunday).toBeChecked();expect(f.writes.filter(req=>/^\/api\/plans/.test(req.path))).toEqual([]);
+});
+
+test('Starbound tag colors retain white and dark swatches, validation and success-only memory',async({page},info)=>{
+ const f=await setup(page,{theme:'stars'});await navigate(page,'/plans');
+ const newPlan=page.getByRole('button',{name:'新建计划',exact:true});await newPlan.click();
+ const sheet=page.getByRole('dialog',{name:'新建计划'}),colors=sheet.getByRole('group',{name:'标签颜色',exact:true});
+ const basics=colors.getByRole('group',{name:'基础颜色'}),common=colors.getByRole('group',{name:'五个常用颜色'});
+ const dark=basics.getByRole('button',{name:'使用 #282F3B'}),hex=colors.getByLabel('HEX',{exact:true});
+ const pill=sheet.getByRole('group',{name:'总标签预览'}).locator('.plan-tag-pill');
+ const marker=(button:Locator)=>button.evaluate(el=>{const mark=getComputedStyle(el,'::after'),plate=getComputedStyle(el,'::before');return {mask:mark.maskImage,ink:mark.backgroundColor,plate:plate.backgroundColor};});
+ await expect(colors).toHaveClass(/tag-colors--star/);
+ await basics.getByRole('button',{name:'使用 #565E6E'}).press('Tab');
+ await expect(dark).toBeFocused();await expect(dark).toHaveAttribute('aria-pressed','false');
+ await expect(dark).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ expect((await marker(dark)).mask).toBe('none');
+ await dark.press('Enter');await expect(dark).toHaveAttribute('aria-pressed','true');
+ await expect(dark).toHaveCSS('background-color','rgb(40, 47, 59)');
+ expect(await marker(dark)).toMatchObject({mask:expect.stringMatching(/^url\(/),ink:'rgb(55, 36, 78)',plate:'rgb(255, 255, 255)'});
+ await expect(pill.locator('i')).toHaveCSS('background-color','rgb(40, 47, 59)');
+ await expect(pill).not.toHaveAttribute('tabindex',/.+/);
+ await sheet.getByLabel('计划名称').fill('颜色验收计划');
+ const save=sheet.getByRole('button',{name:'保存计划'});
+ await hex.fill('#00XY00');await expect(hex).toHaveAttribute('aria-invalid','true');await expect(save).toBeDisabled();
+ await expect(pill.locator('i')).toHaveCSS('background-color','rgb(40, 47, 59)');
+ await dark.press('Space');await expect(hex).toHaveValue('#282F3B');
+ const red=colors.getByLabel('R',{exact:true});
+ await red.fill('256');await expect(red).toHaveAttribute('aria-invalid','true');await expect(save).toBeDisabled();
+ await red.fill('40');await expect(save).toBeEnabled();
+ await colors.locator('input[type=color]').fill('#FFFFFF');await expect(hex).toHaveValue('#FFFFFF');
+ await expect(pill.locator('i')).toHaveCSS('background-color','rgb(255, 255, 255)');
+ const white=common.getByRole('button',{name:'使用 #FFFFFF'});
+ await expect(white).toHaveCount(0);
+ f.failNext('/api/plans');await save.click();await expect(sheet.getByRole('alert')).toHaveText('合成验收：服务器暂未保存。');
+ await expect(white).toHaveCount(0);await expect(hex).toHaveValue('#FFFFFF');
+ await save.click();await expect(sheet).toBeHidden();expect(f.writes.at(-1)).toMatchObject({path:'/api/plans',body:{overallTagColor:'#FFFFFF'}});
+ await navigate(page,'/plans');await newPlan.click();await page.setViewportSize({width:410,height:780});
+ await white.press('Space');await expect(white).toHaveAttribute('aria-pressed','true');
+ await expect(white).toHaveCSS('background-color','rgb(255, 255, 255)');
+ expect(await marker(white)).toMatchObject({mask:expect.stringMatching(/^url\(/),ink:'rgb(55, 36, 78)',plate:'rgb(255, 255, 255)'});
+ expect(await colors.evaluate(el=>Array.from(el.querySelectorAll('.tag-slots button')).every(button=>button.getBoundingClientRect().right<=el.getBoundingClientRect().right))).toBe(true);
+ await colors.screenshot({path:info.outputPath('starbound-tag-colors-410.png')});
+});
+
+for(const [native,theme] of [[true,'simple'],[false,'stars']] as const) test(`Starbound tag colors preserve ${native?'Windows simple':'star Web'}`,async({page})=>{
+ await setup(page,{native,theme});await navigate(page,'/plans',native);
+ await page.getByRole('button',{name:'新建计划',exact:true}).click();
+ const sheet=page.getByRole('dialog',{name:'新建计划'}),colors=sheet.getByRole('group',{name:'标签颜色',exact:true});
+ const swatch=colors.getByRole('group',{name:'基础颜色'}).getByRole('button',{name:'使用 #002FA7'});
+ await expect(swatch).toHaveAttribute('aria-pressed','true');await expect(colors).not.toHaveClass(/tag-colors--star/);
+ expect(await swatch.evaluate(el=>getComputedStyle(el,'::after').maskImage)).toBe('none');
+ await expect(sheet.locator('.plan-tag-pill')).not.toHaveClass(/plan-tag-pill--star/);
+});
+
+test('Starbound tag colors also preserve the saved business accent on existing plan labels',async({page})=>{
+ const f=await setup(page,{theme:'stars'});await navigate(page,'/plans/alpha');
+ const tags=page.getByRole('region',{name:'计划标签'}),pill=tags.locator('.plan-tag-pill').filter({hasText:'料理准备'});
+ await expect(pill).toHaveClass(/plan-tag-pill--star/);await expect(pill.locator('i')).toHaveCSS('background-color','rgb(33, 122, 85)');
+ await tags.getByRole('button',{name:'编辑标签 料理准备'}).click();
+ const editor=page.getByRole('dialog',{name:'编辑标签'});
+ await editor.getByLabel('HEX',{exact:true}).fill('#123456');await editor.getByRole('button',{name:'保存标签'}).click();
+ await expect(editor).toBeHidden();expect(f.writes.at(-1)).toMatchObject({path:'/api/tags/prep',body:{color:'#123456'}});
+ await expect(pill.locator('i')).toHaveCSS('background-color','rgb(18, 52, 86)');
+});
+
 test('PC organize preserves copy and batch previews, dates and route and todo filter payloads',async({page},info)=>{
  await page.clock.setFixedTime(new Date('2026-11-21T12:00:00'));
  const f=await setup(page);await navigate(page,'/organize');
@@ -351,6 +648,43 @@ test('batch summary is independent of template and instance height and expands o
  expect(Math.abs(tb.x-ib.x)).toBeLessThanOrEqual(1);expect(ib.y).toBeGreaterThanOrEqual(tb.y+tb.height-1);expect(bb.y).toBeGreaterThan(ib.y+ib.height);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
  expect(f.writes).toHaveLength(0);
+});
+
+test('Starbound studio keeps milestone modes, template selection and the real instance request',async({page},info)=>{
+ const f=await setup(page,{theme:'stars'});await navigate(page,'/plans/alpha/studio');
+ const studio=page.locator('.studio-page.pc-studio--star'),milestones=studio.getByRole('region',{name:'阶段里程碑'}),work=studio.getByRole('region',{name:'模板与实例'});
+ const view=milestones.getByRole('button',{name:'卡片',exact:true});await view.press('Enter');
+ await expect(view).toHaveAttribute('aria-pressed','true');await expect(view).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await expect(milestones.locator('.milestone-card').first()).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await milestones.getByRole('button',{name:'紧凑列表'}).click();
+ const expand=milestones.getByRole('button',{name:'展开 第一次备菜'});await expand.click();
+ await expect(milestones.getByRole('textbox',{name:'复盘备注'})).toBeVisible();
+ await milestones.getByRole('button',{name:'收起 第一次备菜'}).click();
+ const template=work.getByRole('button',{name:'选用模板 料理 · 模板 06'}),preview=work.getByRole('region',{name:'所选模板内容'});
+ await template.click();await expect(template).toHaveAttribute('aria-pressed','true');
+ await expect(work.locator('.pc-template-selected')).toHaveCSS('background-color','rgb(238, 229, 248)');
+ await expect(preview).toContainText('复用任务 6');await preview.getByRole('button',{name:'查看完整内容'}).click();await expect(preview.getByText('明确验收三')).toBeVisible();
+ await page.screenshot({path:info.outputPath('star-studio-wide.png')});
+ const select=work.getByRole('combobox',{name:'选择模板'});await choose(select,'请选择模板');
+ const create=work.getByRole('button',{name:'创建任务',exact:true});await expect(create).toBeDisabled();await expect(preview).toContainText('从左侧选用模板');
+ await page.setViewportSize({width:410,height:820});
+ await choose(select,'料理 · 模板 06');await expect(create).toBeEnabled();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ const [a,b]=await Promise.all([work.getByRole('region',{name:'任务模板'}).boundingBox(),work.getByRole('region',{name:'创建任务实例'}).boundingBox()]);
+ expect(b!.y).toBeGreaterThanOrEqual(a!.y+a!.height-1);
+ await work.getByRole('textbox',{name:'开始时间',exact:true}).fill('09:17');
+ await create.click();await expect.poll(()=>f.writes.at(-1)?.body).toMatchObject({planId:'alpha',date:start,startTime:'09:17'});
+ expect(f.writes.at(-1)?.path).toBe('/api/templates/template-6/instantiate');
+ await work.getByRole('region',{name:'创建任务实例'}).screenshot({path:info.outputPath('star-studio-instance-410.png')});
+});
+
+test('Starbound studio stays off Windows simple and ordinary star Web',async({page,context})=>{
+ await setup(page);await navigate(page,'/plans/alpha/studio');
+ await expect(page.getByRole('region',{name:'创建任务实例'})).toBeVisible();
+ await expect(page.locator('.pc-studio--star')).toHaveCount(0);
+ const web=await context.newPage();await setup(web,{native:false,theme:'stars'});await navigate(web,'/plans/alpha/studio',false);
+ await expect(web.getByRole('region',{name:'创建任务实例'})).toBeVisible();
+ await expect(web.locator('.pc-studio--star')).toHaveCount(0);await web.close();
 });
 
 test('template and instance share one workspace; selected summary uses real details and does not alter batches',async({page},info)=>{

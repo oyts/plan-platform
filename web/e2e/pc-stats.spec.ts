@@ -134,3 +134,46 @@ test('PC stats renders an empty daily result without a fake current page',async(
  await expect(ledger.getByRole('button',{name:'下一页'})).toHaveCount(0);
  await expect(ledger.getByRole('combobox',{name:'每页天数'})).toBeVisible();
 });
+
+test('Windows star stats preserves series values, tag ink, keyboard pagination and narrow layout',async({page},info)=>{
+ const f=await fixture(page,{theme:'stars'});
+ await page.evaluate(()=>{location.hash='/stats';});
+ const root=page.locator('.pc-stats--star'),summary=root.getByRole('region',{name:'投入与完成'});
+ const ledger=root.getByRole('region',{name:'逐日明细'});
+ await expect(summary).toContainText('63%');
+ await expect(summary).toContainText('已完成 5 / 8 项');
+ const actual=summary.locator('.pc-stats-bar:not(.pc-stats-planned) i'),planned=summary.locator('.pc-stats-planned i');
+ await expect(actual).toHaveAttribute('style','width: 75%;');
+ await expect(planned).toHaveAttribute('style','width: 100%;');
+ await expect(actual).toHaveCSS('background-color','rgb(101, 64, 150)');
+ await expect(planned).toHaveCSS('background-color','rgb(153, 83, 99)');
+ const tags=root.getByRole('region',{name:'标签投入'});
+ await expect(tags.locator('.plan-tag-pill i').first()).toHaveCSS('background-color','rgb(42, 109, 145)');
+ await expect(tags.getByText('实际 0 分',{exact:true})).toBeVisible();
+ await expect(ledger.locator('tbody tr').first()).toContainText('跳过 0');
+ const button=ledger.getByRole('button',{name:'下一页'});
+ await button.hover();await expect(button).toHaveCSS('background-color','rgb(245, 237, 248)');
+ await page.keyboard.press('Tab');
+ await button.focus();await expect(button).toBeFocused();await expect(button).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await expect(button).toHaveCSS('outline-width','2px');
+ await page.screenshot({path:info.outputPath('star-stats-wide.png')});
+ await page.keyboard.press('Enter');await expect(ledger).toContainText('第 2 / 4 页');
+ const request=f.reads.filter(r=>r.path.endsWith('/daily')).at(-1);
+ expect(new URLSearchParams(request?.query??'').get('page')).toBe('1');
+ await page.setViewportSize({width:410,height:720});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await expect(ledger.getByRole('button',{name:'上一页'})).toBeVisible();
+ await page.screenshot({path:info.outputPath('star-stats-narrow.png')});
+});
+
+test('ordinary star Web stats does not acquire Windows star card surfaces',async({page})=>{
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),user.id);
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname;
+  const replies:Record<string,unknown>={'/api/auth/config':{registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-stats-session',user},'/api/auth/me':user,'/api/plans':[]};
+  await route.fulfill({json:replies[path]??[]});
+ });
+ await page.goto('/stats');await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.getByRole('heading',{name:'统计',exact:true})).toBeVisible();
+ await expect(page.locator('.pc-stats--star')).toHaveCount(0);
+});

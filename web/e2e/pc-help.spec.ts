@@ -1,4 +1,6 @@
 import {expect,test,type Page} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+const packageVersion=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version as string;
 
 async function open(page:Page,{path='/help',theme='simple',signedIn=true,installed='0.1.30'}:{path?:string;theme?:string;signedIn?:boolean;installed?:string}={}){
  const user={id:'01000000-0000-4000-8000-000000000001',role:'USER',email:'help@example.test',displayName:'帮助合成验收'};
@@ -32,11 +34,36 @@ async function open(page:Page,{path='/help',theme='simple',signedIn=true,install
  return state;
 }
 
+test('Windows star help keeps guide links, history focus and early pages usable',async({page},info)=>{
+ await open(page,{theme:'stars'});
+ const root=page.locator('.pc-help-page--star'),history=root.getByRole('region',{name:'版本说明与历史'});
+ await expect(root).toBeVisible();
+ await expect(root.getByRole('link',{name:'反馈与诊断'})).toHaveAttribute('href','#/feedback');
+ await expect(root.getByRole('link',{name:'开始 3—5 分钟演示'})).toHaveAttribute('href','#/help/demo');
+ const guide=root.getByText('功能指南',{exact:true});await guide.press('Enter');
+ await expect(guide).toHaveCSS('background-color','rgb(245, 237, 248)');
+ const guideLink=root.locator('.help-guide-link').first();await guideLink.hover();
+ await expect(guideLink).toHaveCSS('text-decoration-line','none');
+ await page.screenshot({path:info.outputPath('help-star-guide-wide.png')});
+ await root.getByRole('link',{name:'查看版本说明与历史',exact:true}).click();
+ await expect(history).toBeFocused();await expect(history.getByRole('heading')).toBeInViewport();
+ await expect(history.locator('summary')).toHaveCount(3);
+ await history.getByRole('button',{name:'查看更多版本'}).press('Enter');
+ const collapse=history.getByRole('button',{name:'收起更早版本'});await expect(collapse).toHaveCSS('color','rgb(255, 255, 255)');
+ await page.setViewportSize({width:410,height:730});
+ const pager=history.getByRole('group',{name:'更早版本分页'});
+ await pager.getByRole('button',{name:'下一页'}).press('Enter');
+ await expect(pager.getByRole('status')).toHaveText('第 2 / 2 页');
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('help-star-history-narrow.png')});
+});
+
 test('PC Help separates its three versions and checks the server only on request',async({page},info)=>{
  const state=await open(page);
  await expect(page.getByRole('heading',{name:'帮助与版本',exact:true})).toBeVisible();
  const facts=page.getByRole('region',{name:'设备与服务器'});
- await expect(facts.getByText('0.1.30',{exact:true})).toHaveCount(2);
+ await expect(facts.locator('div').filter({has:page.getByText('本机安装 · Windows',{exact:true})}).locator('strong')).toHaveText('0.1.30');
+ await expect(facts.locator('div').filter({has:page.getByText('页面资源',{exact:true})}).locator('strong')).toHaveText(packageVersion);
  await expect(facts.getByText('尚未检查')).toBeVisible();expect(state.healthReads).toBe(0);
  const check=facts.getByRole('button',{name:'检查服务器版本'});
  await check.click();await expect(facts.getByText('0.1.26',{exact:true})).toBeVisible();

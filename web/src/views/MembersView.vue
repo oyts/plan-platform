@@ -9,11 +9,12 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import OperationsView from '@/views/OperationsView.vue';
 import {invitationState,invitationWait} from '@/adminCenter';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { usesStarboundFields } from '@/ui-foundation/starboundFields';
 
 const rows = ref<Invitation[]>([]); const error = ref(''); const message = ref(''); const busy = ref(false); const oneTimeLink = ref(''); const draft = reactive({ email: '', expiresInHours: 168 });
 const creating = ref(false); const loading = ref(true);
-const desk=computed(isSimplePlanDesktop),panel=ref<'INVITES'|'MEMBERS'|'AUDIT'>('INVITES'),visited=ref(false);
+const desk=computed(usesDesktopWorkspaceLayout),panel=ref<'INVITES'|'MEMBERS'|'AUDIT'>('INVITES'),visited=ref(false);
 const listError=ref(''),filter=ref(''),page=ref(0),revokeTarget=ref<Invitation|null>(null),revokeError=ref(''),linkView=ref(false),renewing=ref(false);
 const PAGE_SIZE=6, sectionTabs=[{key:'INVITES',label:'邀请记录'},{key:'MEMBERS',label:'成员状态'},{key:'AUDIT',label:'操作记录'}] as const;
 const colors={'有效':'#047857','已接受':'#002FA7','已过期':'#98610A','已撤销':'#64748B'} as const;
@@ -42,7 +43,7 @@ onMounted(readList);
 onMounted(()=>{timer=setInterval(()=>now.value=Date.now(),1000);});onUnmounted(()=>clearInterval(timer));
 </script>
 <template>
-  <div class="page members-page" :class="{'pc-members':desk}">
+  <div class="page members-page" :class="{'pc-members':desk,'pc-members--star':usesStarboundFields()}">
     <template v-if="desk">
       <header class="members-heading"><div><h1>成员与邀请</h1><p>管理注册链接、成员登录状态和变更记录。</p></div><button class="btn primary" type="button" :disabled="busy" @click="createInvite">{{uncertain?'核对上次邀请':'创建邀请'}}</button></header>
       <nav class="members-tabs" aria-label="成员与邀请功能"><button v-for="item in sectionTabs" :key="item.key" class="btn" type="button" :aria-pressed="panel===item.key" @click="showPanel(item.key)">{{item.label}}</button></nav>
@@ -104,4 +105,30 @@ onMounted(()=>{timer=setInterval(()=>now.value=Date.now(),1000);});onUnmounted((
 @media(max-width:900px),(max-height:500px) and (pointer:coarse){
   .members-page .page-head{grid-template-columns:minmax(0,1fr);gap:16px}.members-page .page-head>.btn{justify-self:stretch}.invitation-ledger{margin-top:18px}.invitation-ledger .section-title{padding:16px;align-items:center;gap:12px}.invitation-ledger h2{font-size:1rem}.invitation-ledger .section-title>span{font-size:1.5rem;font-variant-numeric:tabular-nums}.invitation-table{display:none}.invitation-cards{display:grid}.invitation-card{min-width:0;padding:16px;border-bottom:1px solid var(--line)}.invitation-card:last-child{border-bottom:0}.invitation-card>header{display:flex;justify-content:space-between;align-items:center;gap:12px}.invitation-card .btn{min-height:44px}.invitation-status{color:var(--muted);font-size:.75rem;font-weight:700}.invitation-status.active{color:var(--blue)}.invitation-card h3{margin:12px 0;font-size:.95rem;line-height:1.5;overflow-wrap:anywhere}.invitation-card dl{display:grid;gap:8px;margin:0;font-size:.75rem}.invitation-card dl>div{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px}.invitation-card dt{color:var(--muted)}.invitation-card dd{margin:0;overflow-wrap:anywhere;line-height:1.5;font-variant-numeric:tabular-nums}.members-link-reminder{padding:14px}.members-link-reminder .btn{width:100%;min-height:44px}
 }
+.pc-members--star{
+ --members-star-band:#f5edf8;--members-star-border:#d6c6e4;--members-star-ink:#513280;--members-star-accent:#533487;
+}
+.pc-members--star .members-heading{
+ border:1px solid var(--members-star-border);border-inline-start:3px solid #bc465b;
+ background:linear-gradient(115deg,#faf0f4,var(--members-star-band));
+}
+.pc-members--star :is(h1,h2){color:var(--members-star-ink)}
+.pc-members--star :is(.pc-invitation-ledger,.compact-link,.pc-invite-rows li){border-color:var(--members-star-border)}
+.pc-members--star :is(.pc-invite-columns,.invite-filter-page){background:var(--members-star-band);border-color:var(--members-star-border)}
+.pc-members--star .invite-filter-page{padding:6px 8px;border:1px solid var(--members-star-border);border-radius:8px;min-width:0}
+.pc-members--star :deep(.pc-governance :is(.governance-heading,.governance-columns,.governance-rows li)){border-color:var(--members-star-border)}
+.pc-members--star :deep(.pc-governance){border-color:var(--members-star-border)}
+.pc-members--star :deep(.pc-governance :is(.governance-columns,.governance-tools)){background:var(--members-star-band)}
+.pc-members--star :deep(.pc-governance .governance-tools){border-radius:8px;padding:5px 7px}
+.pc-members--star :deep(.pc-governance h2){color:var(--members-star-ink)}
+.pc-members--star :deep(.app-sheet .sheet-header){background:var(--members-star-band);border-color:var(--members-star-border)}
+.pc-members--star :deep(.app-sheet .sheet-header h2){color:var(--members-star-ink)}
+.pc-members--star :deep(:is(.invitation-editor,.governance-filters) input:not([aria-invalid=true])){border-color:var(--members-star-border)}
+.pc-members--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true])){background:var(--paper);color:var(--members-star-ink);border-color:var(--members-star-border)}
+.pc-members--star :deep(.btn:not(.primary,.danger,:disabled,[aria-pressed=true]):hover){background:var(--members-star-band);border-color:var(--members-star-ink)}
+.pc-members--star .members-tabs .btn[aria-pressed=true],
+.pc-members--star :deep(.btn.primary:not(.danger,:disabled)){background:var(--members-star-accent);border-color:var(--members-star-accent);color:#fff}
+.pc-members--star .members-tabs .btn[aria-pressed=true]:hover,
+.pc-members--star :deep(.btn.primary:not(.danger,:disabled):hover){background:#43276f;border-color:#43276f}
+.pc-members--star :deep(:is(button,a,input):focus-visible){outline:2px solid #2557bd;outline-offset:2px}
 </style>

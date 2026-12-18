@@ -4,7 +4,7 @@ import {version} from '../../package.json';
 import {isNativeClient} from '@/desktop';
 import {clientUpdates} from '@/clientUpdates';
 import {installedRelease} from '@/releaseNotes';
-import {isSimplePlanDesktop} from '@/pcPlanFields';
+import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
 import PcWorkNotice from '@/components/PcWorkNotice.vue';
 const visible=ref(false),native=isNativeClient();
 const installed=computed(()=>native?clientUpdates.info?.version??'':version);
@@ -16,7 +16,7 @@ onMounted(()=>{
 });
 </script>
 <template>
- <PcWorkNotice v-if="visible&&release&&isSimplePlanDesktop()" kind="release" :title="`本版更新亮点 ${installed}`" :message="release.date">
+ <PcWorkNotice v-if="visible&&release&&usesDesktopWorkspaceLayout()" kind="release" :title="`本版更新亮点 ${installed}`" :message="release.date">
   <router-link class="btn primary" to="/help#release-history">查看版本说明</router-link><button class="btn notice-quiet" type="button" @click="visible=false">知道了</button>
  </PcWorkNotice>
 <aside v-else-if="visible&&release" class="installed-release" aria-label="本版更新亮点" role="status"><header><strong>本版更新亮点 {{installed}}</strong><span>{{release.date}}</span></header><ul><li v-for="item in release.highlights" :key="item">{{item}}</li></ul><p>{{native?'说明对应本机安装版本，不代表服务器版本或新包安装结果。':'说明对应当前网页界面；仍在等待刷新的网页壳不会被当作已升级。'}}</p><div class="button-row"><router-link class="btn" to="/help#release-history">回看版本说明</router-link><button class="btn" type="button" @click="visible=false">知道了</button></div></aside></template>

@@ -50,6 +50,42 @@ async function date(page:Page,day:string){
  await page.locator(`.schedule-calendar [data-day="${day}"]`).click();
  await expect(picker).toBeFocused();
 }
+test('Windows star offline keeps selected days, cache read-back and sync link usable',async({page},info)=>{
+ const f=await setup(page,'stars'),root=page.locator('.pc-offline--star');
+ const week=root.getByRole('list',{name:'本周七天'}),load=btn(page,'预加载这 7 天');
+ await expect(root.getByText('已连接',{exact:true})).toBeVisible();
+ await date(page,'2026-11-20');
+ const friday=week.getByRole('button',{name:'周五 2026-11-20'});
+ await expect(friday).toHaveCSS('background-color','rgb(83, 52, 135)');
+ await friday.hover();await expect(friday).toHaveCSS('color','rgb(255, 255, 255)');
+ await friday.focus();await page.keyboard.press('ArrowRight');
+ const saturday=week.getByRole('button',{name:'周六 2026-11-21'});
+ await expect(saturday).toBeFocused();await expect(saturday).toHaveCSS('outline-color','rgb(37, 87, 189)');
+ await expect(saturday).toHaveAttribute('aria-pressed','true');
+ await page.screenshot({path:info.outputPath('offline-star-wide.png')});
+ await load.click();await expect(root.getByRole('status').filter({hasText:'已核对 2026-11-16 至 2026-11-22'})).toBeVisible();
+ await expect(root.getByRole('region',{name:'缓存明细'}).getByText('2026-11-16 至 2026-11-22 · 第 2 页')).toBeVisible();
+ expect(f.writes).toBe(0);
+ await page.setViewportSize({width:410,height:720});
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await expect(saturday).toHaveCSS('color','rgb(255, 255, 255)');
+ await saturday.scrollIntoViewIfNeeded();await page.screenshot({path:info.outputPath('offline-star-narrow.png')});
+ const sync=root.getByRole('link',{name:'同步中心'});
+ await expect(sync).toHaveAttribute('href','#/sync');await sync.click();await expect(page).toHaveURL(/#\/sync$/);
+});
+
+test('ordinary star Web offline does not acquire Windows surfaces',async({page})=>{
+ await page.addInitScript(id=>localStorage.setItem(`plan-platform:ui:v1:web%3A%2Fapi:${id}`,JSON.stringify({version:1,theme:'stars',chosen:true})),id);
+ await page.route('**/api/**',async route=>{
+  const path=new URL(route.request().url()).pathname,user={id,role:'USER',email:'offline@example.test',displayName:'网页离线合成用户'};
+  const replies:Record<string,unknown>={'/api/auth/config':{registrationEnabled:false},'/api/auth/refresh':{accessToken:'synthetic-offline-test',user},'/api/auth/me':user,'/api/plans':plans};
+  await route.fulfill({json:replies[path]??[]});
+ });
+ await page.goto('/offline');await expect(page.locator('html')).toHaveAttribute('data-ui-theme','stars');
+ await expect(page.getByRole('heading',{name:'离线范围与预加载'})).toBeVisible();
+ await expect(page.locator('.pc-offline--star')).toHaveCount(0);
+});
+
 test('PC previews one ISO week, reads multiple pages, verifies cache and keeps the schedule link exact',async({page},info)=>{
  const f=await setup(page);let release!:()=>void;f.holdSecond=new Promise<void>(resolve=>{release=resolve;});
  await page.getByRole('combobox',{name:'预加载计划'}).click();await page.getByRole('option',{name:'合成周期乙'}).click();
