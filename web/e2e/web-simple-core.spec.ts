@@ -112,9 +112,19 @@ test('short mobile viewport leaves the focused editor and its scroll-to-save act
   await save.click();await expect(form).toBeHidden();await expect(page.getByRole('heading',{name:'小屏输入验收'})).toBeVisible();
 });
 
-test('ordinary star web keeps its original todo and date controls',async({page})=>{
-  await fixture(page,'stars');await page.goto('/todos');
-  await expect(page.locator('.todos-page.pc-todos')).toHaveCount(0);
-  await expect(inbox(page)).toHaveValue('DAY');
-  await expect(page.locator('.todo-controls input[type=date]')).toBeVisible();
+test('ordinary star web keeps the shared todo and date workflow',async({page})=>{
+  const f=await fixture(page,'stars');await page.goto('/todos');
+  await expect(page.locator('.pc-todos--star, .schedule-select--star')).toHaveCount(0);
+  await expect(inbox(page)).toContainText('全部日期（含未安排）');
+  const datedTodo=page.getByRole('heading',{name:f.old.title,exact:true});
+  await expect(datedTodo).toBeVisible();
+  await inbox(page).click();
+  await page.getByRole('option',{name:'指定日期',exact:true}).click();
+  await expect(datedTodo).toBeHidden();
+  await page.getByRole('button',{name:/查看日期/}).click();
+  const calendar=page.getByRole('dialog');
+  await expect(calendar).toBeVisible();
+  await expect(calendar).not.toHaveClass(/schedule-calendar--star/);
+  await calendar.locator(`[data-day="${shortDate}"]`).click();
+  await expect(datedTodo).toBeVisible();
 });

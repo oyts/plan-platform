@@ -26,13 +26,14 @@ jobs:
         env:
           TEST_SCOPE: ${{ github.event.inputs.scope || 'affected' }}
         run: |
-          if ($env:TEST_SCOPE -eq 'full') { ./scripts/desktop.ps1 -Action test }
+          $desktopScript = Join-Path $env:GITHUB_WORKSPACE 'scripts/desktop.ps1'
+          if ($env:TEST_SCOPE -eq 'full') { & $desktopScript -Action test }
           else {
             . ./scripts/release-test-scope.ps1
             $plan = Get-ReleaseTestScope
             Invoke-ReleaseFrontendTests 'affected'
             foreach ($filter in @($plan.windowsRustTests)) {
-              ./scripts/desktop.ps1 -Action test -NativeTestFilter $filter
+              & $desktopScript -Action test -NativeTestFilter $filter
               if ($LASTEXITCODE -ne 0) { throw 'Selected desktop bridge checks failed.' }
             }
           }
