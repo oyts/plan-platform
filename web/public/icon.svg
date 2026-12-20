@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#002FA7"/>
-  <path fill="#fff" d="M96 108h320v296H96zM128 140v232h256V140z"/>
-  <path fill="#fff" d="M160 188h192v32H160zm0 72h192v32H160zm0 72h112v32H160z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>计划舱标志：航天蓝与冰蓝配色</title>
+  <rect width="128" height="128" rx="28" fill="#12376D"/>
+  <path d="M77 30H52L31 51v31l16 16h33l17-17V65" fill="none" stroke="#F5FBF9" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="m44 64 15 13 34-35" fill="none" stroke="#7EDAFF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

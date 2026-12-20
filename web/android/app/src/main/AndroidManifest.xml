@@ -12,9 +12,9 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false"
-        android:icon="@drawable/plan_icon"
+        android:icon="@mipmap/plan_launcher"
         android:label="${planAppLabel}"
-        android:roundIcon="@drawable/plan_icon"
+        android:roundIcon="@mipmap/plan_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
 

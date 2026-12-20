@@ -3,6 +3,8 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import PwaControl from '@/components/PwaControl.vue';
+import BrandMark from '@/components/BrandMark.vue';
+import workspaceDuoTrails from '@/ui-foundation/motifs/workspace-duo-trails.svg';
 import ConnectionBar from '@/components/ConnectionBar.vue';
 import ClientUpdateNotice from '@/components/ClientUpdateNotice.vue';
 import InstalledReleaseNotice from '@/components/InstalledReleaseNotice.vue';
@@ -28,6 +30,7 @@ import { isNativeClient } from '@/desktop';
 const auth = useAuthStore(); const router = useRouter();
 const productPage = computed(() => router.currentRoute.value.meta.landing || (router.currentRoute.value.path === '/' && !auth.user));
 const adminPage = computed(()=>router.currentRoute.value.meta.admin===true);
+const showWorkspaceDuoTrails = computed(()=>uiPreferences.theme==='stars'&&(!router.currentRoute.value.meta.public||['/','/desktop','/help','/help/demo'].includes(router.currentRoute.value.path)));
 watch(() => [auth.user?.id, serverScope()] as const, ([id, scope]) => bindUiPreference(scope, id ?? null), { immediate: true });
 const offerTheme = computed(() => auth.ready && auth.user && !uiPreferences.chosen && !requiredClientUpdate() && !productPage.value && !adminPage.value && (!router.currentRoute.value.meta.public || router.currentRoute.value.path === '/') && !['/desktop','/sync','/exports','/settings','/login'].includes(router.currentRoute.value.path));
 watch(() => auth.user?.id, id => { if (id) bindWorkspaceContext(); else { resetWorkspaceContext(); resetLearning(); } }, { immediate: true });
@@ -59,10 +62,10 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
     <a class="skip-content" href="#main-content" @click.prevent="focusMain">跳到主要内容</a>
     <CharacterScene v-if="auth.user && !productPage"/>
     <header v-if="auth.user && !productPage && !adminPage" class="site-header">
-      <router-link class="brand" :to="workspaceHome(workspace.mode)"><strong>计划舱</strong><span>{{ workspace.mode === 'plan' ? '按时间安排任务' : workspace.mode === 'route' ? '按路径推进目标' : '随手记，逐项完成' }}</span></router-link>
+      <router-link class="brand" :to="workspaceHome(workspace.mode)"><strong><BrandMark/>计划舱</strong><span>{{ workspace.mode === 'plan' ? '按时间安排任务' : workspace.mode === 'route' ? '按路径推进目标' : '随手记，逐项完成' }}</span></router-link>
       <WorkspaceSwitcher/>
       <DesktopNavigation/>
-      <div class="workspace-location">{{ workspace.mode === 'plan' ? '周期计划' : workspace.mode === 'route' ? '目标路线' : '今日待办' }}<span>我的工作台</span></div>
+      <div class="workspace-location">{{ workspace.mode === 'plan' ? '周期计划' : workspace.mode === 'route' ? '目标路线' : '今日待办' }}<span>我的工作台</span><img v-if="showWorkspaceDuoTrails" class="workspace-duo-trails" :src="workspaceDuoTrails" alt="" aria-hidden="true" width="144" height="38"/></div>
       <div class="account-tools"><PwaControl/><button class="account-button" :title="`${auth.user.displayName} · 退出`" type="button" @click="logout">{{ auth.user.displayName }} · 退出</button></div>
     </header>
     <div v-if="queueNotice&&!usesDesktopWorkspaceLayout()" class="queue-toast" role="status"><strong>已加入离线队列</strong><span>{{ queueNotice }}</span><router-link to="/sync">查看队列</router-link></div>
@@ -89,4 +92,5 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
 </style>
 <style scoped>
 .pc-simple-landmark > #main-content[tabindex="-1"]:focus-visible{outline:none}
+.workspace-duo-trails{display:block;width:clamp(96px,11vw,144px);height:auto;flex:none;pointer-events:none}
 </style>

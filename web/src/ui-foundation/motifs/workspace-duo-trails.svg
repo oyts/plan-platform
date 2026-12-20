@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 96" role="img" aria-label="星下同路 · 星下双轨">
+  <title>星下同路 · 星下双轨</title>
+  <defs><linearGradient id="duo-trail-red" x2="1" y2="0"><stop stop-color="#ca5e58" stop-opacity=".12"/><stop offset=".29" stop-color="#cb6258"/><stop offset=".76" stop-color="#ef9473"/><stop offset="1" stop-color="#d27b64" stop-opacity=".4"/></linearGradient><linearGradient id="duo-trail-blue" x2="1" y2="0"><stop stop-color="#8070c8" stop-opacity=".2"/><stop offset=".29" stop-color="#9c8cdc"/><stop offset=".72" stop-color="#756cd4"/><stop offset="1" stop-color="#5c54b1" stop-opacity=".45"/></linearGradient></defs>
+  <path d="M8 70c48-3 75-38 131-38 39 0 64 16 99 16 38 0 74-15 114-34" fill="none" stroke="url(#duo-trail-red)" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M8 81c55-3 83-36 131-37 38-1 60 16 99 16 40 0 80-17 114-35" fill="none" stroke="url(#duo-trail-blue)" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M17 61c48-9 68-34 109-36m118 43c36-1 73-13 100-29" fill="none" stroke="#a98468" stroke-width="1.2" stroke-dasharray="1 6" stroke-linecap="round" opacity=".8"/>
+  <path d="M116 22c5-9 12-9 16-13-1 8-7 12-16 13Z" fill="#e58c73"/><path d="M259 39c9-8 15-8 23-17-1 9-9 16-23 17Z" fill="#9696e4"/>
+  <path d="m191 28 2.7 6.3L200 37l-6.3 2.7L191 46l-2.7-6.3L182 37l6.3-2.7Zm115 31 2.2 5.8L314 67l-5.8 2.2L306 75l-2.2-5.8L298 67l5.8-2.2Z" fill="#bc915d"/>
+  <circle cx="69" cy="29" r="2.5" fill="#c57e71"/><circle cx="105" cy="68" r="2.3" fill="#9284d3"/><circle cx="226" cy="16" r="2" fill="#a38ac1"/><circle cx="321" cy="14" r="2.1" fill="#bf895a"/>
+</svg>
