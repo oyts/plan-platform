@@ -2,7 +2,7 @@
 
 欢迎通过 Issue 报告问题或通过 Pull Request 提交改进。先说明复现步骤、预期行为、实际行为和客户端类型；不要附上真实用户数据、密码、Cookie、令牌或签名私钥。
 
-开发环境需要 Java 21、Maven 3.9+、Node.js 22+。安装前端依赖使用 `npm ci`；运行方式见 README。
+开发环境需要 Java 21、Maven 3.9+ 和 Node.js 22。依赖安装、本地运行和三端构建见[开发与部署指南](docs/getting-started.md)。
 
 提交前运行后端 `mvn test`、前端 `npm test` 与 `npm run build`。涉及页面和离线行为时，构建后端测试 JAR 后运行 `npm run test:e2e`；测试使用独立内存库，不读取生产库。原生层或更新签名改动还需要对应 EXE/APK 验收。
 

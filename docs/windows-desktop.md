@@ -1,5 +1,7 @@
 # Windows EXE 客户端
 
+正式 Windows 0.1.33 可从[产品官网](https://plan.zijun701.cn/welcome)获取，已安装的用户可从客户端检查可选更新。当前发布范围见 [0.1.33 发布说明](release-0133.md)，本地开发见[开发与部署指南](getting-started.md)。以下包含早期原生构建及更新测试的历史说明。
+
 本阶段将 Vue 界面作为本地资源打包为 Tauri 2 Windows x64 客户端，而不是打开线上网页。服务端仍然是同一套 Spring Boot API。窗口中文名为“计划舱”，安装包名称为 `Plan Cabin`。
 
 ## 能力与边界
@@ -14,7 +16,7 @@
 - 外部备案/帮助链接在系统浏览器打开；主窗口拒绝导航到远程网页。
 - 0.1.1 已加入启动检查、普通更新延后、最低支持版本限制和默认关闭的自动下载。安装始终需要确认。本次签名测试包绑定现有域名的更新源，但清单尚未上线，暂不能从公网下载。见 [客户端更新与本地验收](client-updates.md)。
 
-Android APK 已在后续阶段增加，见 [Android 客户端说明](android-client.md)。macOS/Linux 安装包和微信小程序仍未交付。正式 HTTPS `https://plan.zijun701.cn` 已启用 Spring Boot 0.1.4，可用于新版云端账号登录；公开注册仍关闭，普通成员通过邀请注册。
+Android 同样连接正式 HTTPS 服务，见 [Android 客户端说明](android-client.md)。普通成员通过邀请注册。
 
 ## 正式云端连接
 

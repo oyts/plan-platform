@@ -1,8 +1,10 @@
 # 部署清单
 
+当前正式版本见 [0.1.33 发布说明](release-0133.md)。首次本地运行可按[开发与部署指南](getting-started.md)启动。已有生产实例应按[版本发布流程](release-process.md)升级。
+
 ## 上线前
 
-生产独立部署流程及本次验收见 [0.1.4 云端发布交接](cloud-release-014.md)。下列普通 Compose 命令仅用于本地体验或独立测试环境，不能直接替换现有旧版 43127 服务。
+早期生产部署和验收过程见 [0.1.4 云端发布交接](cloud-release-014.md)。下列普通 Compose 命令适用于本地体验和独立测试环境。
 
 1. 复制 `.env.example` 为 `.env`，填写新的 `DB_PASSWORD`、`MYSQL_ROOT_PASSWORD` 与至少 32 位随机 `JWT_SECRET`；这些值绝不提交 Git。
 2. 设置 `CORS_ALLOWED_ORIGINS=https://你的域名`、`APP_PUBLIC_URL=https://你的域名` 和 `REFRESH_COOKIE_SECURE=true`。

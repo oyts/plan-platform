@@ -1,5 +1,27 @@
 # 版本记录
 
+## 当前开发分支
+
+- 航天蓝切角舱门 Logo 已同步到客户端和 Web/PWA 源码。星下同路的双轨作为独立页首纹样。
+
+## 0.1.33 — 2026-12-19
+
+- Windows 星下同路主题更新工作区与管理面板，统一控件、选中态和窄窗交互。
+- Web、Windows、服务器 API 及受邀 Android 同步至 0.1.33，Android 构建号为 37。继续使用 Flyway V35 和 API 协议 1。
+- [发布说明](docs/release-0133.md) · [GitHub Release](https://github.com/oyts/plan-platform/releases/tag/v0.1.33)
+
+## 0.1.32 — 2026-12-11
+
+- Windows 与网页简约主题更新跨工作区复盘、单页分页和草稿恢复提示。
+- [发布说明](docs/release-0132.md)
+
+## 0.1.31
+
+- 无日期待办、全部未完成、完成记录及重新打开进入正式版本。Web 简约主题补齐桌面与手机浏览器适配。
+- [发布说明](docs/release-0131.md)
+
+完整版本档案见 [GitHub Releases](https://github.com/oyts/plan-platform/releases)。
+
 ## 0.1.5 — 2026-10-13
 
 - 注册页增加确认密码；不一致时阻止请求，确认值不传入后端。
