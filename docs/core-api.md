@@ -1,6 +1,6 @@
 # 核心接口与失败语义
 
-基础路径为 `/api`。普通业务需要Bearer Access Token，管理员端点还需要ADMIN；公开健康、部分账号入口和专用设备授权的提醒轮询另按各自规则。公开ID不授予权限，子记录也必须验证归属。本页于2026年10月25日对照0.1.23源码核对，实际发布状态见[本版记录](release-0123.md)。[当前源码契约](openapi-current.json)覆盖202个显式MVC操作、声明DTO及已审查的动态正常响应，由`ApiContractTest`检测漂移。私有备份预检／恢复包含格式1—4。Spring正则路径转为合法OpenAPI参数，原规则留在`x-spring-route`。旧迁移三个请求有明确的宽容接收约定及六版本标准字段指南；共同错误按实际来源分类，`default`响应和基础设施错误不作逐状态穷尽保证。不是替代所有业务校验的验证器。较早的[部分OpenAPI](openapi.yaml)仅保留历史参考。
+基础路径为 `/api`。普通业务使用 Bearer Access Token，管理端点要求 `ADMIN`，公开健康接口、部分账号入口和专用设备提醒各有独立规则。服务端校验记录及子记录的归属。0.1.33 使用 API 协议 1，[当前 OpenAPI](openapi-current.json)索引 208 个 MVC 操作及其声明类型，由 `ApiContractTest` 检查漂移。业务规则、权限和旧 JSON 宽容读取仍由实现控制，私有备份兼容格式 1–4。早期 [OpenAPI YAML](openapi.yaml)是部分接口的历史参考。
 
 ## 长规划与外部协作（0.1.22）
 
@@ -58,7 +58,9 @@
 | GET `/organize/routes` | `page,size,search,state`，服务端路线摘要分页 | 同上 |
 | GET `/mainlines/{id}/steps/page` | `page,size,search,status,deleted`，分页不代替完整依赖校验 | `mainline/MainlineController.java` |
 | PUT `/mainlines/{id}/paused` | `{paused,version}`，有正在计时步骤时拒绝暂停路线 | 同上 |
-| GET `/todos/page` | `from,to,page,size` 等实际筛选，数据库分页 | `todo/TodoController.java` |
+| GET `/todos` | `scope=INBOX` 读取各日期和未安排日期的记录，或传 `from,to` 读取日期范围 | `todo/TodoController.java` |
+| GET `/todos/page` | 用 `from,to` 查询日期范围，支持 `deleted,status,search,page,size` | 同上 |
+| POST `/todos`、PUT `/todos/{id}` | 允许 `dueDate` 为 `null`。编辑携带记录版本处理冲突 | 同上 |
 | GET `/sync/record?path=...` | 仅精确路径白名单，只返回本人最新 version 与可编辑 fields，no-store | `sync/SyncRecordController.java` |
 | GET `/admin/operations/status`、`/alerts`、`/policy-audit` | 证据摘要／站内事件／规则审计，不返回备份正文 | `operations/OperationsController.java` |
 | POST `/admin/operations/evaluate`，PUT `/policy` | 核对固定分类告警／保存数字预览规则，没有删除接口 | 同上 |

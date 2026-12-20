@@ -1,6 +1,6 @@
-# Plan Cabin UI重构规划（待用户确认）
+# UI 重构早期规划（2026 年 11 月历史快照）
 
-任务：`UI-PLAN-001`。日期：2026年11月9日。负责人：controller，thread ID `01a1c040-5bc7-7382-ad11-adf722289512`。状态：`awaiting_user_review`。
+任务：`UI-PLAN-001`。该文档保留当时的设计评审稿。实际交付见 [0.1.33 发布说明](../release-0133.md)。
 
 建议在0.1.26功能基线上，先统一三模式导航、高频操作和页面状态，再完成主题、组件与三端布局；IP作为可独立关闭的展示层接入。本文只有规划交付，尚未批准设计定稿、源码实现、素材采用、设备安装或发布。
 
@@ -8,8 +8,7 @@
 
 - 协作搭建提交为`2fb85f1`；总控已核对[搭建校验](../collaboration/bootstrap-validation.json)、登记及五模块回执，接受`COORD-BOOTSTRAP-001`。总控独占本规划文件；本轮只有一次临时只读冻结核验，无长期窗口或模块实现派发。
 - 产品基线为0.1.26／Android31／Flyway V34，依据[发布记录](../release-0126.md)、[UI交接](../ui-rebuild-handoff.md)、[结构化约定](../ui-rebuild-contract.json)及[路由库存](../ui-route-inventory.json)。历史验收不代表本轮重测或当前线上健康；路由库存不证明运行时权限。
-- 项目大阶段以父目录[PROJECT_PHASES.txt](../../../PROJECT_PHASES.txt)为准：第一阶段为最初IP打造，开发制作已完成，整包最终采用待审；第二阶段具体目标尚未指定。本方案不自封“项目第二阶段”，也不把旧软件六阶段重新编号为项目阶段。下文A—D仅为UI方案内部执行批次。
-- IP依据[v2.13导读](../ip-design/ip-final-reading-guide-v2.13.txt)、[现行采用索引](../ip-design/ip-final-adoption-index-v2.13.json)和[交付范围](../ip-design/project-phase-one-delivery-v2.13.txt)。棠露／澄翎／星下同路已定；`projectPhaseOneDevelopmentComplete=true`、`finalUserReviewPending=true`、`allNewMaterialUserApproved=false`。待审不代表欠一轮IP开发，不阻断导航与组件规划。
+- 下文 A–D 是当时拟定的 UI 实施批次。星下同路的实际采用范围以发布记录为准。
 - 冻结约定的`outOfScope`记载交接时未实施新视觉的范围；当前任务允许规划未来重构，仍未授权执行整站重绘或生图。
 
 | 类型 | 本方案处理方式 |

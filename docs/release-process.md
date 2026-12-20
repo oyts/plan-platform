@@ -7,6 +7,7 @@
 1. 同步 Web package/lock、Tauri/Cargo、Android、后端 pom/application 的版本；Android 构建号必须递增。运行 `node scripts/verify-release.mjs`。
 2. 日常小版本只测试新增业务和修改直接影响的旧功能，不运行无关业务回归；大版本更新才进行全面测试。每版先更新 `scripts/release-test-scope.json` 的版本、影响说明和测试文件。构建、签名/哈希、版本一致、升级数据保留和云端健康是发布门槛，不等于重跑所有业务。测试 API 使用独立数据库，真实云端测试只用受邀合成账号，不写管理员真实计划。
 3. 使用 `scripts/prepare-formal-clients.ps1` 构建候选包，核对原 Windows 公钥、Android 包名与证书。签名私钥和口令不进入 Git、聊天、日志或发布目录。
+4. Windows 包装或品牌资源有改动时，分别查看 NSIS 安装器及解包后的应用 EXE，核对 PE 版本和两处图标。应用品牌 SVG、应用 EXE 图标和安装器图标各自验收。
 
 ## 随包版本历史
 
