@@ -7,13 +7,14 @@ import PersonalDataPanel from '@/components/PersonalDataPanel.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import {validPlanDate} from '@/pcPlanFields';
-import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import {requiresConnection} from '@/connectionState';
 
 function iso(days = 0) { const value = new Date(); value.setDate(value.getDate() + days); return value.toLocaleDateString('sv-SE'); }
 const plans = ref<Plan[]>([]); const planId = ref(''); const from = ref(iso(-29)); const to = ref(iso()); const error = ref(''); const busy = ref('');
-const desk=computed(usesWorkspaceLayout),tab=ref<'exports'|'backup'>('exports'),loading=ref(false),planError=ref(''),notice=ref('');
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/exports')),tab=ref<'exports'|'backup'>('exports'),loading=ref(false),planError=ref(''),notice=ref('');
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/exports') || usesWebPilotLayout('/exports'));
 function clearFeedback(){error.value='';notice.value='';}
 const validRange=computed(()=>validPlanDate(from.value)&&validPlanDate(to.value,from.value));
 const planOptions=computed(()=>[{value:'',label:'请选择计划'},...plans.value.map(plan=>({value:plan.id,label:plan.name}))]);
@@ -47,7 +48,7 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="page" :class="{'pc-data-center':desk,'pc-data-center--star':usesStarboundFields()}">
+  <div class="page" :class="{'pc-data-center':desk,'pc-data-center--star':starSurfaces}">
     <header class="page-head"><div><h1>个人数据中心</h1><p v-if="!desk">把三种模式的数据带走，或从私有备份恢复为新副本。当前账号的原有内容不会被覆盖。</p></div></header>
     <nav v-if="desk" class="data-center-nav" aria-label="数据中心功能">
       <button type="button" class="btn" :aria-pressed="tab==='exports'" :disabled="!!busy" @click="tab='exports'">导出</button>

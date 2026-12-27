@@ -73,7 +73,7 @@ final class ReminderScheduler {
         if(Build.VERSION.SDK_INT>=26){NotificationChannel channel=new NotificationChannel(CHANNEL,"事项提醒",NotificationManager.IMPORTANCE_DEFAULT);channel.setDescription("本人开启的周期任务与待办提醒");channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);manager.createNotificationChannel(channel);}
         int id=key.hashCode();Intent open=new Intent(c,MainActivity.class).setData(UriForReminder.key(key)).putExtra("planReminderPath",path).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent intent=PendingIntent.getActivity(c,id,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        NotificationCompat.Builder notification=new NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.plan_icon).setContentTitle(title).setContentText(body).setStyle(new NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(intent).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setTimeoutAfter(300000);
+        NotificationCompat.Builder notification=new NotificationCompat.Builder(c,CHANNEL).setSmallIcon(R.drawable.plan_notification_icon).setContentTitle(title).setContentText(body).setStyle(new NotificationCompat.BigTextStyle().bigText(body)).setContentIntent(intent).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setTimeoutAfter(300000);
         NotificationManagerCompat.from(c).notify(key,1701,notification.build());
     }
     private static final class UriForReminder{static android.net.Uri key(String key){return android.net.Uri.parse("plan-reminder://notice/"+key);}}

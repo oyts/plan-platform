@@ -6,19 +6,22 @@ import { bindLearning, dismissLesson, learning, resetLearning } from '@/learning
 import { lessons, lessonForPath } from '@/learningModel';
 import { requiredClientUpdate } from '@/clientUpdates';
 import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { uiPreferences } from '@/uiPreferences';
 import PcWorkNotice from './PcWorkNotice.vue';
 const route = useRoute(); const auth = useAuthStore();
+const props=defineProps<{ workspaceNotice?: boolean }>();
 watch(() => auth.user?.id, id => { if (id) void bindLearning(); else resetLearning(); }, { immediate: true });
 const lesson = computed(() => lessons.find(item => item.id === lessonForPath(route.path)));
 const visible = computed(() => auth.user && learning.ready && lesson.value && !requiredClientUpdate() && !learning.progress[lesson.value.id].dismissed && !learning.progress[lesson.value.id].completed);
-const compactPrompt=computed(()=>(lesson.value?.id==='route'||route.path==='/todos')&&usesDesktopWorkspaceLayout());
+const workNotice=computed(()=>props.workspaceNotice||usesDesktopWorkspaceLayout());
+const compactPrompt=computed(()=>(lesson.value?.id==='route'||route.path==='/todos')&&workNotice.value);
 const todoPrompt=computed(()=>route.path==='/todos');
-const starNotice=computed(usesStarboundFields);
+const starNotice=computed(()=>workNotice.value&&uiPreferences.theme==='stars');
 const lightTodoPrompt=computed(()=>todoPrompt.value&&!starNotice.value);
 </script>
 <template>
-  <PcWorkNotice v-if="visible && lesson && usesDesktopWorkspaceLayout()" kind="learning" :class="{'learning-prompt-route-compact':compactPrompt}" :compact="todoPrompt" :title="`第一次使用${lesson.title}？`" :message="lightTodoPrompt?undefined:`${lesson.steps.length} 步练习，使用示例数据。`">
+  <slot v-if="$slots.default" :lesson="visible ? lesson : undefined" :dismiss="dismissLesson" />
+  <PcWorkNotice v-else-if="visible && lesson && workNotice" kind="learning" :class="{'learning-prompt-route-compact':compactPrompt}" :compact="todoPrompt" :title="`第一次使用${lesson.title}？`" :message="lightTodoPrompt?undefined:`${lesson.steps.length} 步练习，使用示例数据。`">
     <template v-if="starNotice||!compactPrompt" #detail><small class="learning-reopen">随时从“使用教学”重新打开。</small></template>
     <router-link class="btn" :class="lightTodoPrompt?'notice-light':'primary'" :to="`/learn/${lesson.id}`">开始教学</router-link><button type="button" class="btn notice-quiet" @click="dismissLesson(lesson.id)">稍后再看</button>
   </PcWorkNotice>

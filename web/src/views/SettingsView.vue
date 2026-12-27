@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api, apiMessage } from '@/api/client';
 import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
@@ -10,8 +10,8 @@ import EmailChangePanel from '@/components/EmailChangePanel.vue';
 import PcSettingsAppearance from '@/components/PcSettingsAppearance.vue';
 import PcBackupOverview from '@/components/PcBackupOverview.vue';
 import AiJsonFile from '@/components/AiJsonFile.vue';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import ThemePreferences from '@/ui-foundation/ThemePreferences.vue';
 import { changeUiPreference, uiPreferences, uiPreferenceStatus } from '@/uiPreferences';
 
@@ -19,6 +19,8 @@ interface MigrationPreview { checksum:string; sourceVersion:string; ready:boolea
 interface MigrationHistory { importId:string; sourceVersion:string; checksum:string; status:string; createdAt:string; completedAt:string|null; rolledBackAt:string|null }
 
 const settingsTabs = [{id:'appearance',label:'外观偏好'},{id:'security',label:'账号与安全'},{id:'data',label:'数据管理'}];
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/settings'));
+const starSurfaces=provideStarboundFields(() => usesWebPilotLayout('/settings') || usesAndroidPilotLayout('/settings'));
 const activeTab = ref('appearance');
 function moveSettingTab(event: KeyboardEvent) {
   const index = settingsTabs.findIndex(tab => tab.id === activeTab.value);
@@ -74,12 +76,12 @@ async function rollback(item:MigrationHistory){if(!confirm('将删除这一批�
 async function choosePc(file:File){if(readingFile.value||busy.value)return;readingFile.value=true;try{await previewFile(file,migrationError);}finally{readingFile.value=false;}}
 onMounted(()=>{
  const work=[loadSessions(),loadProfile()];
- if(usesWorkspaceLayout())void Promise.allSettled(work);
+ if(desk.value)void Promise.allSettled(work);
  else Promise.all([loadHistory(),...work]).catch(reason=>{error.value=apiMessage(reason);});
 });
 </script>
 <template>
-<div v-if="usesWorkspaceLayout()" class="page pc-settings" :class="{'pc-settings--star':usesStarboundFields()}">
+<div v-if="desk" class="page pc-settings" :class="{'pc-settings--star':starSurfaces}">
   <header class="page-head"><div><h1>设置</h1><p>调整外观，管理账号与数据。</p></div></header>
   <div class="pc-settings-tabs" role="tablist" aria-label="设置分类" @keydown="movePcTab">
     <button v-for="tab in pcSettingsTabs" :id="'pc-settings-tab-'+tab.id" :key="tab.id" type="button" role="tab" :aria-selected="pcTab===tab.id" :aria-controls="'pc-settings-panel-'+tab.id" :tabindex="pcTab===tab.id?0:-1" @click="pcTab=tab.id">{{tab.label}}</button>
@@ -87,7 +89,7 @@ onMounted(()=>{
   <p v-if="message" class="success-text" role="status">{{message}}</p>
   <p v-if="error" class="error-text" role="alert">{{error}}</p>
   <div id="pc-settings-panel-appearance" v-show="pcTab==='appearance'" role="tabpanel" aria-labelledby="pc-settings-tab-appearance">
-    <PcSettingsAppearance show-preview/>
+    <PcSettingsAppearance show-preview workspace-art/>
   </div>
   <div id="pc-settings-panel-security" v-show="pcTab==='security'" role="tabpanel" aria-labelledby="pc-settings-tab-security">
     <div class="pc-security-stack">

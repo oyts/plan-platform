@@ -14,7 +14,7 @@ async function submit() { if (!auth.ready || busy.value) return; busy.value = tr
   <div class="auth-page">
     <section class="auth-mark"><strong>01</strong><h1>把计划变成可积累的行动记录。</h1><p>周期计划、目标路线与今日待办，共用同一账户。</p></section>
     <form class="auth-card" @submit.prevent="submit">
-      <h2>登录计划平台</h2>
+      <h2>登录计划舱</h2>
       <p v-if="$route.query.passwordReset==='success'" class="success-text" role="status">密码已重置，请使用新密码重新登录。</p>
       <p v-if="$route.query.emailChanged==='1'" class="success-text" role="status">登录邮箱已变更，请使用新邮箱和原密码重新登录。其他设备也需要重新登录。</p>
       <p v-if="auth.connectionError" class="error-text" role="alert">{{ auth.connectionError }}</p>

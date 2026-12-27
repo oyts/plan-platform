@@ -3,11 +3,11 @@ import { computed, onMounted, ref } from 'vue';
 import { api, apiMessage } from '@/api/client';
 import { compactRouteDuration, nextRouteItem, routeDuration, routeStatus } from '@/routeProgress';
 import type { Mainline } from '@/types';
-import { usesWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 const lines = ref<Mainline[]>([]); const error = ref(''); const loading = ref(true);
-const desk=computed(usesWorkspaceLayout), readingCache=ref(false), page=ref(1), pageSize=4;
-const starContinue=computed(usesStarboundFields);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/routes')), readingCache=ref(false), page=ref(1), pageSize=4;
+const starContinue=provideStarboundFields(() => usesAndroidPilotLayout('/routes') || usesWebPilotLayout('/routes'));
 const choices=computed(()=>lines.value.map(line=>{
   const next=nextRouteItem(line);
   const state=line.paused?'路线已暂停':!line.total?'尚未拆分步骤':line.completed===line.total?'路线已完成':next?

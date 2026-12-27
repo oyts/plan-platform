@@ -5,12 +5,13 @@ import {api,apiMessage} from '@/api/client';
 import {capabilityGuide,healthSummary} from '@/helpModel';
 import {getDesktopInfo,isNativeClient,isAndroid} from '@/desktop';
 import {useAuthStore} from '@/stores/auth';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import {version} from '../../package.json';
 import ReleaseHistory from '@/components/ReleaseHistory.vue';
 const auth=useAuthStore(),health=ref<ReturnType<typeof healthSummary>|null>(null),error=ref(''),busy=ref(false),checked=ref(''),installed=ref(''),alive=ref(true);
-const desk=computed(usesWorkspaceLayout),route=useRoute(),reading=ref(false),deviceError=ref('');
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/help')),route=useRoute(),reading=ref(false),deviceError=ref('');
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/help') || usesWebPilotLayout('/help'));
 let historyFrame=0;
 function focusHistory(){
   cancelAnimationFrame(historyFrame);
@@ -39,7 +40,7 @@ onMounted(()=>{void readDevice();focusHistory();});
 async function check(){if(busy.value)return;busy.value=true;error.value='';health.value=null;checked.value='';try{const value=healthSummary((await api.get('/health',{timeout:5000})).data);if(alive.value){health.value=value;checked.value=new Date().toLocaleString('zh-CN');}}catch(e){if(alive.value)error.value=apiMessage(e);}finally{if(alive.value)busy.value=false;}}
 </script>
 <template>
-  <div class="page help-page" :class="{'pc-help-page':desk,'pc-help-page--star':usesStarboundFields()}">
+  <div class="page help-page" :class="{'pc-help-page':desk,'pc-help-page--star':starSurfaces}">
     <template v-if="desk">
       <header class="page-head">
         <h1>帮助与版本</h1>
@@ -56,7 +57,7 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
       <section class="help-card" aria-labelledby="pc-help-version">
         <h2 id="pc-help-version">设备与服务器</h2>
         <dl class="help-device-facts">
-          <div v-if="isNativeClient()"><dt>本机安装 · Windows</dt><dd><strong>{{installed|| (reading?'正在读取…':'暂未读取')}}</strong>
+          <div v-if="isNativeClient()"><dt>本机安装 · {{isAndroid()?'Android':'Windows'}}</dt><dd><strong>{{installed|| (reading?'正在读取…':'暂未读取')}}</strong>
             <p v-if="deviceError" class="helper-text" role="alert">{{deviceError}}</p>
             <button v-if="deviceError" class="btn" type="button" @click="readDevice">重新读取安装版本</button>
           </dd></div>

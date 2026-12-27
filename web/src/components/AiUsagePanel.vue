@@ -12,7 +12,7 @@ import {shiftDate} from '@/todos';
 import {validScheduleDate} from '@/scheduleWindow';
 import {usesWorkspaceLayout} from '@/workspaceLayout';
 const props=defineProps<{compact?:boolean}>();
-const useCalendar=usesWorkspaceLayout;
+const useCalendar=()=>props.compact===true||usesWorkspaceLayout();
 const dates=usageDates(),from=ref(dates.from),to=ref(dates.to),report=ref<UsageReport|null>(null),busy=ref(false),error=ref('');
 const earliest=shiftDate(dates.to,-89);
 const endMax=computed(()=>[shiftDate(from.value,30),dates.to].sort()[0]);

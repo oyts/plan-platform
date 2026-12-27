@@ -12,14 +12,15 @@ import TemplateStructurePreview from '@/components/TemplateStructurePreview.vue'
 import {localDate} from '@/todos';
 import {supportsPersonalTemplates} from '@/helpModel';
 import {validPlanDate} from '@/pcPlanFields';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 const supported=ref<boolean|null>(null);
-const desk=computed(usesWorkspaceLayout);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/templates'));
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/templates') || usesWebPilotLayout('/templates'));
 const route=useRoute(),owner=currentQueueOwner()??'',scope=serverScope();let active=true,stopQueue:(()=>void)|undefined;
 const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const filters=reactive({search:'',kind:'ALL',category:'',favorite:false}),page=ref(0),list=ref<PageResponse<PersonalTemplate>|null>(null),selected=ref<PersonalTemplate|null>(null);
@@ -163,7 +164,7 @@ onMounted(()=>void run(async()=>{try{const saved=await readPrivateDraft<Record<s
 onUnmounted(()=>{active=false;stopQueue?.();window.removeEventListener('beforeunload',beforeUnload);});
 </script>
 <template>
-<div class="page template-page" :class="{'pc-template':desk,'pc-template--star':desk&&usesStarboundFields()}">
+<div class="page template-page" :class="{'pc-template':desk,'pc-template--star':desk&&starSurfaces}">
 <header class="page-head">
 <div>
 <h1>{{desk?'个人模板库':'个人整套模板库'}}</h1>

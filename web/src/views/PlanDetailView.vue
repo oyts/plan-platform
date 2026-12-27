@@ -15,8 +15,8 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import { cleanChecklist, displayPlanTime, validPlanDate, validPlanTime } from '@/pcPlanFields';
-import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import { defaultTagPalette, readTagPalette, saveTagPalette } from '@/tagPalette';
 import { useAuthStore } from '@/stores/auth';
 import { routeStatus } from '@/routeProgress';
@@ -26,8 +26,8 @@ import '@/components/pcPlan.css';
 
 const route = useRoute();
 const router = useRouter();
-const auth=useAuthStore();const desk=computed(usesWorkspaceLayout);
-const starSurfaces=computed(usesStarboundFields);
+const auth=useAuthStore();const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout(route.path));
+const starSurfaces=provideStarboundFields(() => usesWebPilotLayout(route.path) || usesAndroidPilotLayout(route.path));
 const planId = String(route.params.id);
 const plan = ref<Plan | null>(null);
 const tags = ref<Tag[]>([]);
@@ -217,7 +217,7 @@ onMounted(() => {
         <div v-if="filteredTasks.length" class="pagination-bar" aria-label="任务分页"><span><template v-if="taskPages>1">{{ taskPage + 1 }} / {{ taskPages }} 页 · </template>{{ filteredTasks.length }} 项</span><div v-if="taskPages>1" class="button-row"><button type="button" class="btn" :disabled="taskPage === 0" @click="taskPage--">上一页</button><button type="button" class="btn" :disabled="taskPage + 1 >= taskPages" @click="taskPage++">下一页</button></div></div>
       </section>
     </div>
-    <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" :open="taskEditorOpen" :title="editingTask ? '编辑任务' : '添加任务'" title-id="task-editor-title" :busy="savingTask" @close="closeTaskEditor">
+    <AppSheet :fit-web-viewport="usesWebWorkspaceLayout() || usesAndroidPilotLayout(route.path)" :open="taskEditorOpen" :title="editingTask ? '编辑任务' : '添加任务'" title-id="task-editor-title" :busy="savingTask" @close="closeTaskEditor">
       <form class="sheet-form" :class="{'pc-plan-fields':desk}" @submit.prevent="saveTask">
         <p v-if="editingTask" class="helper-text">任务状态与已记录用时会被保留。</p>
         <p v-if="error" class="error-text" role="alert">{{ error }}</p>
@@ -236,7 +236,7 @@ onMounted(() => {
         <div class="button-row sheet-actions"><button class="btn" type="button" :disabled="savingTask" @click="closeTaskEditor">取消编辑</button><button class="btn primary" :disabled="savingTask">{{ savingTask ? '保存中…' : editingTask ? '保存修改' : '保存任务' }}</button></div>
       </form>
     </AppSheet>
-    <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" v-if="desk" :open="tagOpen" :title="editingTag?'编辑标签':'添加标签'" title-id="plan-tag-editor" :busy="tagBusy" exact-backdrop @close="closeTag">
+    <AppSheet :fit-web-viewport="usesWebWorkspaceLayout() || usesAndroidPilotLayout(route.path)" v-if="desk" :open="tagOpen" :title="editingTag?'编辑标签':'添加标签'" title-id="plan-tag-editor" :busy="tagBusy" exact-backdrop @close="closeTag">
       <form v-if="tagOpen" class="sheet-form pc-plan-fields" novalidate @submit.prevent="saveTag">
         <label>标签名称<input ref="tagNameInput" v-model="tagDraft.name" maxlength="60" aria-required="true" :aria-invalid="tagNameError" :aria-describedby="tagNameError?'plan-tag-error':undefined" :disabled="tagBusy" @input="()=>{if(tagNameError){tagError='';tagNameError=false;}}"/></label>
         <p v-if="tagError" id="plan-tag-error" class="pc-plan-field-error" role="alert">{{ tagError }}</p>

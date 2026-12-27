@@ -5,12 +5,13 @@ import { forgetScope } from '@/offlineCache';
 import { serverScope } from '@/api/client';
 import { getDesktopInfo, isNativeClient as isDesktop, isAndroid, probeDesktopServer, saveDesktopServer, type DesktopInfo } from '@/desktop';
 import ClientUpdatePanel from '@/components/ClientUpdatePanel.vue';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesDesktopWorkspaceLayout, usesWebPilotLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 const auth = useAuthStore();
 const info = ref<DesktopInfo | null>(null);
 const serverUrl = ref('');
-const action=ref<'probe'|'saved-probe'|'save'|''>(''),busy=computed(()=>action.value!==''),desk=computed(usesDesktopWorkspaceLayout);
+const action=ref<'probe'|'saved-probe'|'save'|''>(''),busy=computed(()=>action.value!==''),desk=computed(() => usesDesktopWorkspaceLayout() || usesAndroidPilotLayout('/desktop'));
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/desktop') || usesWebPilotLayout('/desktop'));
 const reading=ref(false),readError=ref('');
 const message = ref('');
 const error = ref('');
@@ -65,7 +66,7 @@ watch(serverUrl,()=>{if(desk.value&&!busy.value){error.value='';message.value=''
 onMounted(loadAddress);
 </script>
 <template>
-  <div class="page desktop-page" :class="{'pc-client-page':desk,'pc-client-page--star':usesStarboundFields()}">
+  <div class="page desktop-page" :class="{'pc-client-page':desk,'pc-client-page--star':starSurfaces}">
     <header class="page-head"><div><h1>{{ isAndroid() ? '手机客户端' : '桌面客户端' }}</h1><p v-if="!desk">连接自己的计划舱服务器，管理安装版本。</p></div><router-link class="btn" :to="auth.user ? '/settings' : '/login'">{{ auth.user ? '返回设置' : '返回登录' }}</router-link></header>
     <p v-if="!isDesktop()" class="error-text">此页面仅在已安装的客户端中使用。</p>
     <template v-else-if="desk">
@@ -97,8 +98,8 @@ onMounted(loadAddress);
           <p v-if="message" class="success-text" role="status">新地址：{{message}}</p>
         </form>
         <details class="pc-server-details"><summary>连接、会话和本机缓存说明</summary>
-          <p>保存前会检查新版账号接口。地址不含 /api 或登录页面路径；本机开发可用 http://127.0.0.1:8080。</p>
-          <p>登录会话保存在 Windows 凭据管理器。页面缓存按服务器和账号隔离，最近联网验证后的 24 小时内可离线重开。退出会清除会话与页面缓存；待同步操作按服务器与账号分别保留。</p>
+          <p>保存前会检查新版账号接口。地址不含 /api 或登录页面路径。{{isAndroid()?(info?.debug?'回归包可通过 USB 端口转发连接测试服务。':'正式包仅支持 HTTPS。'):'本机开发可用 http://127.0.0.1:8080。'}}</p>
+          <p>{{isAndroid()?'登录会话由 Android Keystore 加密保护。':'登录会话保存在 Windows 凭据管理器。'}}页面缓存按服务器和账号隔离，最近联网验证后的 24 小时内可离线重开。退出会清除会话与页面缓存，待同步操作按服务器与账号分别保留。</p>
         </details>
       </section>
     </template>

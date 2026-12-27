@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 const p=defineProps<{open:boolean;title:string;message:string;action:string;busy?:boolean;error?:string}>();
 const emit=defineEmits<{close:[];confirm:[]}>();
+const starLayout=useStarboundFields();
 const dialog=ref<HTMLDialogElement>(),cancelButton=ref<HTMLButtonElement>();const id=useId();let opener:HTMLElement|null=null;
 function askClose(){if(!p.busy)emit('close');}
 watch([()=>p.open,dialog],async ([open,el])=>{if(open&&el&&!el.open){opener=document.activeElement instanceof HTMLElement?document.activeElement:null;el.showModal();await nextTick();if(el.open)cancelButton.value?.focus();}else if(!open&&el?.open){el.close();opener?.focus({preventScroll:true});opener=null;}},{flush:'post',immediate:true});
 onBeforeUnmount(()=>dialog.value?.close());
 </script>
 <template>
-  <dialog ref="dialog" class="plan-confirm" :aria-labelledby="`${id}-title`" :aria-describedby="`${id}-message`" @cancel.prevent="askClose" @click.self="askClose">
+  <dialog ref="dialog" class="plan-confirm" :class="{'plan-confirm--star':starLayout}" :aria-labelledby="`${id}-title`" :aria-describedby="`${id}-message`" @cancel.prevent="askClose" @click.self="askClose">
     <div class="confirm-panel" :aria-busy="busy">
       <h2 :id="`${id}-title`">{{ title }}</h2><p :id="`${id}-message`">{{ message }}</p>
       <p v-if="error" class="error-text" role="alert">{{ error }}</p>

@@ -52,7 +52,7 @@ onBeforeUnmount(() => { dialog.value?.close(); unlock(); });
 </script>
 <template>
   <dialog ref="dialog" class="app-sheet" :class="{'app-sheet--footer':$slots.footer,'app-sheet--web-fit':webViewport}" :style="webViewport?{'--web-sheet-height':webViewport.height,'--web-sheet-bottom':webViewport.bottom}:undefined" :aria-labelledby="titleId" @cancel="requestClose" @close="unlock" @pointerdown="onPointerDown" @pointerup="onPointerUp" @pointercancel="clearBackdrop" @click="onDialogClick">
-    <header class="sheet-header"><h2 :id="titleId">{{ title }}</h2><button type="button" class="sheet-close" :disabled="busy" aria-label="关闭面板" @click="requestClose()"><AppIcon name="close"/></button></header>
+    <header class="sheet-header"><h2 :id="titleId" tabindex="-1">{{ title }}</h2><button type="button" class="sheet-close" :disabled="busy" aria-label="关闭面板" @click="requestClose()"><AppIcon name="close"/></button></header>
     <div class="sheet-content"><slot /></div>
     <footer v-if="$slots.footer" class="sheet-footer"><slot name="footer"/></footer>
   </dialog>

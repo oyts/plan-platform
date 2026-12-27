@@ -9,8 +9,8 @@ import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import {validPlanDate} from '@/pcPlanFields';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import type {PageResponse,Plan,MainlineItem,Todo} from '@/types';
 type RouteSummary={id:string;name:string;version:number;paused:boolean;archived:boolean;deletedAt:string|null;total:number;completed:number};
 type Preview={checksum:string;tasks:number;stages:number;tags:number;milestones:number;changes:{id:string;title:string;beforeDate:string;afterDate:string;beforeMinutes:number;afterMinutes:number;beforeTag:string|null;afterTag:string|null}[];protectedItems:{id:string;title:string;reason:string}[];warnings:string[]};
@@ -33,7 +33,8 @@ const noteDetails=computed(()=>new Map((todos.value?.content??[]).map(item=>{
 })));
 function toggleTodoNote(id:string){if(expandedTodoNotes.value.has(id))expandedTodoNotes.value.delete(id);else expandedTodoNotes.value.add(id);}
 const locked=computed(()=>busy.value||!!pending.value),canApply=computed(()=>ready.value&&!requiresConnection()&&!queue.value&&!busy.value);
-const desk=computed(usesWorkspaceLayout),batchEarliest=shiftDate(localDate(),1);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/organize')),batchEarliest=shiftDate(localDate(),1);
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/organize') || usesWebPilotLayout('/organize'));
 const placeholder={value:'',label:'请选择'};
 const mainTabs=[{value:'COPY',label:'计划复制'},{value:'BATCH',label:'批量调整'},{value:'HISTORY',label:'历史查询'}];
 const historyTabs=[{value:'ROUTES',label:'路线与步骤'},{value:'TODOS',label:'待办'}];
@@ -143,7 +144,7 @@ onMounted(()=>run(async()=>{pending.value=await readPrivateDraft<Pending>(scope,
   await Promise.all([loadPlans(),loadRoutes()]);if(context())ready.value=true;
 }));
 </script>
-<template><div class="page organize-page" :class="{'organize-page--simple':desk,'organize-page--star':usesStarboundFields()}">
+<template><div class="page organize-page" :class="{'organize-page--simple':desk,'organize-page--star':starSurfaces}">
   <header class="page-head"><div><h1>编排与历史</h1><p v-if="!desk">复用结构、调整未来节奏，让长期目标按自己的时间推进。</p></div><router-link class="btn organize-sync" to="/sync">查看同步队列</router-link></header>
   <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
   <p v-if="queue" class="helper-text">当前设备有 {{queue}} 项本地操作。先处理同步，再进行复制或批量调整；不会自动清空队列。</p>

@@ -7,8 +7,8 @@ import {cacheResponse} from '@/offlineCache';
 import {readPrivateDraft,writePrivateDraft,deletePrivateDraft,deletePrivateDraftIfUnchanged} from '@/privateDrafts';
 import {localDate,shiftDate} from '@/todos';
 import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import duoHearts from '@/ui-foundation/motifs/duo-hearts.svg';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanTimeInput from '@/components/PlanTimeInput.vue';
@@ -28,8 +28,8 @@ import {emptyReflection,reflectionStart,reflectionDraft,reflectionDefaults,refle
 const route=useRoute(),router=useRouter(),owner=currentQueueOwner()??'',scope=serverScope();let active=true,sequence=0;const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const kind=ref<ReviewKind>(route.query.kind==='WEEK'?'WEEK':'DAY'),selected=ref(typeof route.query.date==='string'?route.query.date:localDate()),start=ref('');
 const selectedKind=ref<ReviewKind>(kind.value);
-const desk=computed(usesWorkspaceLayout);
-const starHeader=computed(usesStarboundFields);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout(route.path));
+const starHeader=provideStarboundFields(() => usesAndroidPilotLayout(route.path) || usesWebPilotLayout(route.path));
 const separateDeviceRules=computed(usesDesktopWorkspaceLayout);
 const scopeDate=computed(()=>kind.value==='WEEK'?`${start.value}（周一）至 ${shiftDate(start.value,6)}（周日）`:start.value);
 try{start.value=reflectionStart(kind.value,selected.value);}catch{selected.value=localDate();start.value=reflectionStart(kind.value,selected.value);}

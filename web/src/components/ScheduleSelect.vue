@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch, type CSSProperties } from 'vue';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 import { uiPreferences } from '@/uiPreferences';
 
-const props = defineProps<{ modelValue:string; label:string; options:readonly {value:string;label:string}[]; disabled?:boolean; placeholder?:string }>();
+const props = defineProps<{ modelValue:string; label:string; options:readonly {value:string;label:string}[]; disabled?:boolean; placeholder?:string; touch?:boolean; workspaceTheme?:boolean }>();
 const emit = defineEmits<{ 'update:modelValue':[value:string] }>();
 const id=useId();
 const open=ref(false), current=ref(0), list=ref<HTMLElement>();
 const trigger=ref<HTMLButtonElement>(), group=ref<HTMLElement>();
 const placement=ref<CSSProperties>();
 const selected=computed(()=>props.options.findIndex(option=>option.value===props.modelValue));
-const starSelect=computed(()=>usesDesktopWorkspaceLayout()&&uiPreferences.theme==='stars');
+const inheritedTheme=useStarboundFields();
+const starSelect=computed(()=>inheritedTheme.value||((props.touch||props.workspaceTheme)&&uiPreferences.theme==='stars'));
 let lastKey=0, query='';
 const optionId=(i:number)=>`${id}-option-${i}`;
 function place(){
@@ -83,6 +84,15 @@ function key(event:KeyboardEvent) {
 <template>
   <div ref="group" class="schedule-select" :class="{ 'schedule-select--star':starSelect }">
     <span :id="`${id}-label`" class="select-label">{{ label }}</span>
+    <div v-if="touch" class="select-native">
+      <select class="select-trigger" :aria-labelledby="`${id}-label`" :value="modelValue" :disabled="disabled || !options.length"
+        @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)">
+        <option v-if="selected < 0" disabled value="">{{ placeholder ?? '请选择' }}</option>
+        <option v-for="option in options" :key="option.value" :value="option.value">{{ option.label }}</option>
+      </select>
+      <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4"/></svg>
+    </div>
+    <template v-else>
     <button ref="trigger" class="select-trigger" type="button" role="combobox" :aria-labelledby="`${id}-label`" aria-haspopup="listbox"
       :aria-expanded="open" :aria-controls="`${id}-options`" :aria-activedescendant="open ? optionId(current) : undefined"
       :disabled="disabled || !options.length" @click="open ? close() : show()" @keydown="key" @blur="close">
@@ -94,6 +104,7 @@ function key(event:KeyboardEvent) {
         :aria-selected="option.value===modelValue" :class="{ 'select-option--active':current===index, 'select-option--empty':starSelect&&option.value==='' }" @pointermove="current=index"
         @mousedown.prevent @click="choose(index)">{{ option.label }}</li>
     </ul>
+    </template>
   </div>
 </template>
 
@@ -106,6 +117,10 @@ function key(event:KeyboardEvent) {
 .select-trigger[aria-expanded=true] { border-color:var(--blue); }
 .select-trigger:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .select-trigger:disabled { opacity:.55; cursor:not-allowed; }
+.select-native { position:relative; }
+.select-native .select-trigger { display:block; min-height:44px; padding-inline-end:35px; appearance:none; text-overflow:ellipsis; }
+.select-native svg { position:absolute; right:11px; top:50%; width:16px; transform:translateY(-50%); stroke:var(--blue); fill:none; stroke-width:1.5; pointer-events:none; }
+.schedule-select--star .select-native svg { stroke:#65409a; }
 .select-options { position:absolute; inset:auto 0; top:calc(100% + 5px); z-index:16; max-height:min(15rem,38dvh); overflow:auto; list-style:none; margin:0; padding:4px; border:1px solid var(--line-strong); border-radius:7px; background:var(--paper,#fff); box-shadow:0 4px 12px #14245115; }
 .select-options li { line-height:1.35; padding:8px 9px; border-radius:4px; cursor:pointer; overflow-wrap:anywhere; }
 .select-options li[aria-selected=true] { font-weight:700; color:var(--blue); }

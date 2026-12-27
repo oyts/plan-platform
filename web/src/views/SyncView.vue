@@ -6,12 +6,12 @@ import { synchronizeQueue } from '@/queueSync';
 import { requiresConnection } from '@/connectionState';
 import { useAuthStore } from '@/stores/auth';
 import ConflictComparison from '@/components/ConflictComparison.vue';
-import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 const auth = useAuthStore();
 
-const desk = computed(usesWorkspaceLayout);
-const starSync = computed(()=>desk.value&&usesStarboundFields());
+const desk = computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/sync'));
+const starSync = provideStarboundFields(() => usesWebPilotLayout('/sync') || usesAndroidPilotLayout('/sync'));
 const rows = ref<OfflineOperation[]>([]);
 const readState = ref<'loading' | 'ready' | 'failed'>('loading');
 const busy = ref(false);
@@ -186,7 +186,7 @@ onUnmounted(() => {
       </div>
       <div v-else-if="!rows.length" class="sync-empty"><strong>队列为空</strong><p>{{ desk ? '这台设备没有待同步的改动。' : '当前设备没有待同步操作；独立保存的本机草稿仍需你主动提交，不代表已经上传。' }}</p></div>
     </section>
-    <ConflictComparison :operation="comparing" :compact="desk" :star-surface="starSync" :destination="comparing?destination(comparing):undefined" :discarding="busy" :fit-web-viewport="usesWebWorkspaceLayout()" @close="comparing=null" @discard="discard" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
+    <ConflictComparison :operation="comparing" :compact="desk" :star-surface="starSync" :destination="comparing?destination(comparing):undefined" :discarding="busy" :fit-web-viewport="usesWebWorkspaceLayout() || usesAndroidPilotLayout('/sync')" @close="comparing=null" @discard="discard" @replaced="notice='已保留原修改并生成新的本机操作。请核对后点击同步。';load()"/>
   </div>
 </template>
 

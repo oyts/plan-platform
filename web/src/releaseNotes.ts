@@ -9,6 +9,11 @@ export interface ReleaseNote {
 }
 // Authored, bundled plain text. Server versions and remote HTML never populate history.
 export const releaseHistory: ReleaseNote[] = [
+    { version: '0.1.34', date: '2026-12-27', androidCode: 38, channel: '本地体验', highlights: [
+        'Android 和网页统一简约、星下同路两套主题的导航、工作区页面和常用控件。',
+        '手机待办在键盘打开时保持输入及提交按钮可达，短横屏的操作区留出更多空间。',
+        '离线提示默认折叠，可展开查看缓存时间、恢复连接和同步入口。'
+    ], cautions: ['受邀 Android 更新保持可选，自动下载默认关闭。', '此候选供上线前核验，沿用现有 AI 和服务器 API；Windows 保持原版本。'] },
     { version: '0.1.33', date: '2026-12-19', androidCode: 37, channel: '正式发布', highlights: [
         'Windows 星下同路统一工作区、常用工具和管理页的主题样式。',
         '优化日期、时间、下拉和表单控件；短窗口中的日程下拉会按可用空间展开。',

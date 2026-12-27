@@ -9,12 +9,14 @@ import { mondayOf, recordedTime, type WeeklyReview, type WeekSummary } from '@/d
 import type { PageResponse } from '@/types';
 import {readPrivateDraft,writePrivateDraft,deletePrivateDraft} from '@/privateDrafts';
 import {parseWeeklyDraft,weeklyReviewSelection,type WeeklyLocalDraft} from '@/weeklyDraft';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 const owner=currentQueueOwner()??'',scope=serverScope();let active=true;const inContext=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
 const route=useRoute(),router=useRouter();
-const desk=computed(usesWorkspaceLayout);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/weekly-review'));
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/weekly-review') || usesWebPilotLayout('/weekly-review'));
 const selected=ref(weeklyReviewSelection(route.query.date,localDate())), start=ref(mondayOf(selected.value));
 const summary=ref<WeekSummary|null>(null), current=ref<WeeklyReview|null>(null), history=ref<PageResponse<WeeklyReview>|null>(null), historyPage=ref(0);
 const loading=ref(false), saving=ref(false), error=ref(''), notice=ref('');
@@ -127,7 +129,7 @@ watch(desk,()=>{historyRequest++;historyLoading.value=false;void loadHistory();}
 onMounted(()=>{void load();void loadHistory();window.addEventListener('beforeunload',beforeUnload);});
 onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEventListener('beforeunload',beforeUnload);});
 </script>
-<template><div class="page weekly-review" :class="{'pc-weekly':desk}">
+<template><div class="page weekly-review" :class="{'pc-weekly':desk,'pc-weekly--star':starSurfaces}">
   <header class="page-head"><div><h1>周复盘</h1><p>{{desk?'回顾这一周，写下接下来想做的事。':'回顾三种模式的推进，把下周重点写清楚。不会自动改期、生成任务或调用 AI。'}}</p></div><router-link class="btn" to="/overview">今日与提醒</router-link></header>
   <section v-if="desk" class="weekly-controls" aria-label="选择复盘周">
     <div class="weekly-range"><span>正在查看</span><h2>{{start}} 至 {{shiftDate(start,6)}}</h2></div>
@@ -200,6 +202,8 @@ onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEven
 @media(max-width:800px){.weekly-layout{grid-template-columns:minmax(0,1fr);gap:24px}.weekly-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-metrics article{padding:16px}.weekly-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-controls label{grid-column:1/-1}.weekly-metrics .weekly-time{font-size:20px}.weekly-editor .button-row{flex-wrap:wrap}.weekly-editor .btn{flex:1}.weekly-review .pagination-bar{flex-wrap:wrap;gap:12px}}
 @media(max-width:480px){.weekly-metrics article:last-child{grid-column:1/-1}}
 .pc-weekly .page-head{padding-bottom:10px}
+.pc-weekly--star :is(.weekly-metrics strong,.weekly-history-item[aria-current=true]){color:var(--blue)}
+.pc-weekly--star :is(.weekly-summary,.weekly-metrics,.weekly-metrics article,.weekly-history-item){border-color:var(--line)}
 .pc-weekly :is(.weekly-controls,.weekly-summary,.weekly-editor,.weekly-history){padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper);min-width:0}
 .pc-weekly .weekly-controls{display:flex;align-items:end;gap:8px 12px;margin:0 0 8px}
 .pc-weekly .weekly-range{margin-inline-end:auto;min-width:0;align-self:center}

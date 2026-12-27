@@ -85,13 +85,14 @@ body { background:var(--canvas); }
 .app-shell .plan-create-form>label { display:grid; gap:8px; font-size:0.8125rem; color:var(--muted); }
 .app-shell .plan-create-form h2 { margin:0; font-size:1.125rem; }
 .app-shell .form-grid { gap:16px; }
+.workspace-shell .site-header .brand strong { display:inline-flex; align-items:center; white-space:nowrap; }
 @media(min-width:1001px) {
   .workspace-shell { padding-left:240px; }
   .workspace-shell::before { content:""; position:fixed; top:0; left:0; bottom:0; width:239px; background:var(--sidebar); border-right:1px solid var(--line); z-index:19; }
   .workspace-shell .site-header { display:flex; justify-content:space-between; align-items:center; min-height:72px; padding:0 36px; border:0; border-bottom:1px solid var(--line); background:var(--paper); box-shadow:none; }
   .workspace-shell .site-header .brand { position:fixed; z-index:22; top:24px; left:24px; width:192px; padding:0; border:0; display:flex; align-items:center; gap:10px; }
-  .workspace-shell .site-header .brand::before { content:""; width:30px; height:30px; border-radius:10px; background:var(--blue); box-shadow:inset 0 0 0 8px var(--blue),inset 0 0 0 10px #fff; }
   .workspace-shell .site-header .brand strong { font-size:1.1875rem; color:var(--ink); letter-spacing:-.03em; }
+  .workspace-shell .site-header .brand .plan-brand-mark { width:30px; height:30px; }
   .workspace-shell .site-header .brand span { display:none; }
   .workspace-shell .site-header .workspace-switcher { position:fixed; top:82px; left:16px; z-index:22; width:208px; padding:0; border:0; }
   .workspace-shell .workspace-switcher select { width:100%; background:var(--paper); color:var(--ink); border-color:var(--line); }

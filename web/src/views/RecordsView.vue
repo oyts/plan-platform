@@ -4,8 +4,8 @@ import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import type { PageResponse, Plan, Tag, Task, TimeEntry, TrashItem } from '@/types';
 import { downloadErrorMessage, downloadFile } from '@/download';
 import { validPlanDate } from '@/pcPlanFields';
-import { usesWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import { formatLedgerSeconds as duration } from '@/scheduleWindow';
 import { localDate, shiftDate } from '@/todos';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
@@ -14,8 +14,12 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import PlanConfirm from '@/components/PlanConfirm.vue';
 const props = defineProps<{ routeOnly?: boolean }>();
 
-const desktop = computed(() => !props.routeOnly && usesWorkspaceLayout());
-const routeDesktop = computed(() => props.routeOnly && usesWorkspaceLayout());
+const path=props.routeOnly?'/route-records':'/records';
+const portableLayout=usesAndroidPilotLayout(path)||usesWebPilotLayout(path);
+const workspaceLayout=() => usesWorkspaceLayout() || usesAndroidPilotLayout(path);
+const desktop = computed(() => !props.routeOnly && workspaceLayout());
+const routeDesktop = computed(() => props.routeOnly && workspaceLayout());
+const starSurfaces=provideStarboundFields(() => portableLayout);
 const pane = ref<'ledger' | 'trash'>('ledger');
 const to = ref(localDate()), from = ref(shiftDate(to.value, -29));
 const page = ref(0), compactSize = ref(6), legacySize = ref(20);
@@ -173,7 +177,7 @@ onUnmounted(() => { mounted = false; });
 </script>
 
 <template>
-  <div v-if="desktop||routeDesktop" class="page records-page pc-records" :class="{'pc-records--star':desktop&&usesStarboundFields()}">
+  <div v-if="desktop||routeDesktop" class="page records-page pc-records" :class="{'pc-records--star':starSurfaces&&(desktop||portableLayout)}">
     <header class="page-head"><div><h1>{{routeOnly?'路线记录与恢复':'记录与恢复'}}</h1><p>{{routeOnly?'找回已删除的目标路线与步骤。':'查看周期计划的计时记录，或找回已删除的内容。'}}</p></div></header>
     <div v-if="desktop" class="pc-records-switch" role="group" aria-label="记录分类">
       <button class="btn" type="button" aria-controls="pc-records-ledger" :aria-pressed="pane==='ledger'" @click="pane='ledger'">计时流水</button>

@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId, watch } from 'vue';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { nextTick, ref, useId, watch } from 'vue';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 withDefaults(defineProps<{label?:string;disabled?:boolean}>(),{label:'验收标准'});
 const items=defineModel<string[]>({required:true});
 const id=useId();const rows=ref<number[]>([]);let sequence=0;
-const starLayout=computed(usesStarboundFields);
+const starLayout=useStarboundFields();
 watch(()=>items.value.length,count=>{if(count!==rows.value.length) rows.value=Array.from({length:count},()=>++sequence);},{immediate:true});
 function add(){rows.value.push(++sequence);items.value=[...items.value,''];void nextTick(()=>document.getElementById(`${id}-${rows.value.at(-1)}`)?.focus());}
 function update(index:number,value:string){items.value=items.value.map((entry,i)=>i===index?value:entry);}

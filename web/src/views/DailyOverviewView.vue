@@ -6,13 +6,14 @@ import { cacheResponse } from '@/offlineCache';
 import { requiresConnection } from '@/connectionState';
 import { localDate } from '@/todos';
 import { dailyItemDestination, reminderDefaults, type DailySummary, type DailyRoute, type ItemPage, type Reminders } from '@/dailyExperience';
-import { usesWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import type { PageResponse } from '@/types';
-const desk=computed(usesWorkspaceLayout);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/overview'));
+const starSurfaces=provideStarboundFields(() => usesWebPilotLayout('/overview') || usesAndroidPilotLayout('/overview'));
 const route=useRoute(), remindersOpen=ref(false);
 watch(()=>route.hash,hash=>{if(hash==='#reminder-settings')remindersOpen.value=true;},{immediate:true});
 const date=ref(localDate()), days=ref(3), bucket=ref('TODAY'), mode=ref('ALL'), page=ref(0);
@@ -90,7 +91,7 @@ onMounted(()=>{void load();void loadRoutes();void loadSettings();window.addEvent
 onUnmounted(()=>{active=false;generation++;routeGeneration++;window.removeEventListener('beforeunload',beforeUnload);});
 onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value || confirm('提醒设置尚未保存，确定离开吗？')));
 </script>
-<template><div class="page daily-overview" :class="{'pc-overview':desk,'pc-overview--star':desk&&usesStarboundFields()}">
+<template><div class="page daily-overview" :class="{'pc-overview':desk,'pc-overview--star':desk&&starSurfaces}">
   <header class="page-head"><div><h1>今日与提醒</h1><p>{{desk?'看今天要做什么，也能提前看看接下来的安排。':'先看今天，再决定哪些事项需要改期。三种模式仍独立管理，不自动移动或修改任务。'}}</p></div>
     <div v-if="desk" class="overview-heading-actions"><button class="btn" type="button" aria-controls="reminder-settings" :aria-expanded="remindersOpen" @click="remindersOpen=!remindersOpen">站内提醒设置</button><router-link class="btn" to="/routes">继续路线</router-link><router-link class="btn" :to="{path:'/reflection',query:{kind:'WEEK'}}">本周复盘</router-link></div>
     <router-link v-else class="btn" to="/weekly-review">本周复盘</router-link>

@@ -8,11 +8,12 @@ import AiLearningPractice from '@/components/AiLearningPractice.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import TemplateLearningPractice from '@/components/TemplateLearningPractice.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
-import { usesWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import { validScheduleDate } from '@/scheduleWindow';
 const route = useRoute(); const busy = ref(false); const title = ref<HTMLElement>(); const draft = ref<Practice>(freshPractice());
-const desk=computed(usesWorkspaceLayout);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout(route.path));
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout(route.path) || usesWebPilotLayout(route.path));
 const lessonGroups=[
   {id:'core', title:'三种规划模式', items:lessons.filter(item=>['plan','route','todo'].includes(item.id))},
   {id:'advanced', title:'进阶练习', items:lessons.filter(item=>!['plan','route','todo'].includes(item.id))},
@@ -68,7 +69,7 @@ const hints = computed(() => {
 });
 </script>
 <template>
-  <div class="page learning-page" :class="{'pc-learning-page':desk,'pc-learning-page--star':usesStarboundFields()}">
+  <div class="page learning-page" :class="{'pc-learning-page':desk,'pc-learning-page--star':starSurfaces}">
     <header class="page-head">
       <div><p v-if="!desk" class="eyebrow">LEARN / PRACTICE</p><h1>使用教学</h1></div>
       <p v-if="!desk">先做一个小案例，再开始自己的计划。可以暂停，也可以随时重学。</p>

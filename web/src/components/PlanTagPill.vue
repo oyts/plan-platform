@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'; import { normalizeHex } from '@/colors';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 const p=defineProps<{name:string;color?:string|null}>();
 const accent=computed(()=>normalizeHex(p.color??'')??'#002FA7');
-const starLayout=computed(usesStarboundFields);
+const starLayout=useStarboundFields();
 </script>
 <template><span class="plan-tag-pill" :class="{ 'plan-tag-pill--star':starLayout }" :style="{'--tag-accent':accent}"><i aria-hidden="true"/>{{ name }}</span></template>
 <style scoped>

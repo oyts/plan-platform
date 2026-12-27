@@ -3,8 +3,8 @@ import {compactRouteDuration} from '@/routeProgress';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import {validPlanDate} from '@/pcPlanFields';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
@@ -15,7 +15,8 @@ const planId = ref('');
 const from = ref('');
 const to = ref('');
 const page = ref(0);
-const desktop=computed(usesWorkspaceLayout);
+const desktop=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/stats'));
+const starSurfaces=provideStarboundFields(() => usesWebPilotLayout('/stats') || usesAndroidPilotLayout('/stats'));
 const compactSize=ref(7),legacySize=ref(14);
 const size=computed({
   get:()=>desktop.value?compactSize.value:legacySize.value,
@@ -85,7 +86,7 @@ onUnmounted(()=>{mounted=false;});
 </script>
 
 <template>
-  <div v-if="desktop" class="page stats-page pc-stats" :class="{'pc-stats--star':usesStarboundFields()}">
+  <div v-if="desktop" class="page stats-page pc-stats" :class="{'pc-stats--star':starSurfaces}">
     <header class="page-head"><div><h1>统计</h1><p>比较计划用时、实际记录和任务完成情况。</p></div></header>
     <p v-if="plansLoading" role="status">正在读取计划…</p>
     <div v-else-if="plansError"><p class="error-text" role="alert">{{plansError}}</p><button class="btn" type="button" @click="loadPlans">重新读取计划</button></div>

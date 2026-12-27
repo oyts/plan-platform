@@ -3,15 +3,16 @@ import {computed,nextTick,onMounted,onUnmounted,ref} from 'vue';
 import {api,apiMessage,currentQueueOwner,serverScope} from '@/api/client';
 import {cacheInventory,readResponse,type CacheEntry} from '@/offlineCache';
 import {scheduleCarryoverParams,schedulePages,scheduleWeek,validScheduleDate,MAX_SCHEDULE_PAGES,SCHEDULE_PAGE_SIZE} from '@/scheduleWindow';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import {requiresConnection} from '@/connectionState';
 import {localDate,shiftDate} from '@/todos';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import type {PageResponse,Plan,Task} from '@/types';
 const scope=serverScope(),owner=currentQueueOwner()??'',plans=ref<Plan[]>([]),entries=ref<CacheEntry[]>([]),plan=ref(''),start=ref(localDate()),busy=ref(false),error=ref(''),notice=ref('');let active=true;onUnmounted(()=>{active=false;});const context=()=>active&&owner===currentQueueOwner()&&scope===serverScope();
-const calendarWeek=computed(usesWorkspaceLayout);
+const calendarWeek=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/offline'));
+const starSurfaces=provideStarboundFields(() => usesWebPilotLayout('/offline') || usesAndroidPilotLayout('/offline'));
 const offline=computed(requiresConnection),inventoryStatus=ref<'loading'|'ready'|'error'>('loading'),inventoryError=ref('');
 const plansLoading=ref(true),plansError=ref(''),progress=ref(''),interrupted=ref('');
 const chosenPlan=computed(()=>plans.value.find(item=>item.id===plan.value));
@@ -82,7 +83,7 @@ function clearPreloadFeedback(){error.value='';notice.value='';interrupted.value
 onMounted(async()=>{if(calendarWeek.value){await loadPlans();await inspect();}else{await inspect();await loadPlans();}});
 </script>
 <template>
-<div v-if="calendarWeek" class="page offline-page pc-offline" :class="{'pc-offline--star':usesStarboundFields()}">
+<div v-if="calendarWeek" class="page offline-page pc-offline" :class="{'pc-offline--star':starSurfaces}">
   <header class="page-head"><div><h1>离线范围与预加载</h1></div><router-link class="btn" to="/sync">同步中心</router-link></header>
   <section class="pc-offline-card pc-offline-overview" aria-label="连接与本机缓存">
     <div><h2>连接状态</h2><strong class="offline-connection" :class="{disconnected:offline}">{{offline?'离线':'已连接'}}</strong><p>{{offline?'可查看已有快照。联网后才能预加载。':'可预加载所选计划的一周日程。'}}</p></div>

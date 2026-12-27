@@ -13,18 +13,18 @@ import { feedbackFailure, feedbackServer } from '@/feedbackDiagnostics';
 import { loadFeedbackDraft, removeFeedbackDraft, saveFeedbackDraft } from '@/feedbackStorage';
 import { downloadFile } from '@/download';
 import type { PageResponse } from '@/types';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
-import { usesWorkspaceLayout, usesWebWorkspaceLayout } from '@/workspaceLayout';
+import { usesAdminWorkspaceLayout, usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout, usesWebWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import AppSheet from '@/components/AppSheet.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
 
 const props=withDefaults(defineProps<{adminMode?:boolean}>(),{adminMode:false});
-const compact=computed(()=>!props.adminMode&&usesWorkspaceLayout());
-const adminCompact=computed(()=>props.adminMode&&usesDesktopWorkspaceLayout());
-const adminStar=computed(()=>adminCompact.value&&usesStarboundFields());
+const compact=computed(()=>!props.adminMode&&(usesWorkspaceLayout()||usesAndroidPilotLayout('/feedback')));
+const adminCompact=computed(()=>props.adminMode&&usesAdminWorkspaceLayout());
+const starSurfaces=provideStarboundFields(() => props.adminMode?usesAdminWorkspaceLayout():usesWebPilotLayout('/feedback')||usesAndroidPilotLayout('/feedback'));
+const adminStar=computed(()=>adminCompact.value&&starSurfaces.value);
 const sheetMode=computed(()=>compact.value||adminCompact.value);
 const auth=useAuthStore(), owner=currentQueueOwner(), scope=serverScope();
 const draft=reactive(newFeedback()), saved=ref(JSON.stringify(draft)), reply=ref('');
@@ -190,7 +190,7 @@ onMounted(async()=>{window.addEventListener('beforeunload',beforeUnload);try{if(
 onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener('beforeunload',beforeUnload);});
 </script>
 
-<template><div class="page feedback-page" :class="{'pc-feedback-page':sheetMode,'pc-admin-feedback':adminCompact,'pc-admin-feedback--star':adminStar,'pc-feedback-page--star':!props.adminMode&&usesStarboundFields()}">
+<template><div class="page feedback-page" :class="{'pc-feedback-page':sheetMode,'pc-admin-feedback':adminCompact,'pc-admin-feedback--star':adminStar,'pc-feedback-page--star':!props.adminMode&&starSurfaces}">
   <header class="page-head"><div><p v-if="!sheetMode" class="feedback-eyebrow">一起改进计划舱</p><h1>{{props.adminMode?'反馈处理':'反馈与诊断'}}</h1><p>{{compact?'反馈仅你和管理员可见。':props.adminMode?'仅处理用户主动提交的反馈，不进入成员的私人计划或AI对话。':'告诉我们遇到了什么。你的反馈仅本人和管理员可见，不会公开展示。'}}</p></div><router-link v-if="!props.adminMode" class="btn" to="/learn">查看使用教学</router-link></header>
   <nav v-if="!props.adminMode" class="button-row feedback-tabs" aria-label="反馈功能"><button class="btn" :aria-pressed="composeOpen&&!admin" :disabled="busy" @click="chooseAdmin(false,true)">填写反馈</button><button class="btn" :aria-pressed="!composeOpen&&!admin" :disabled="busy" @click="chooseAdmin(false)">我的反馈</button><router-link v-if="auth.user?.role==='ADMIN'" class="btn" to="/admin/feedback">前往管理中心处理反馈</router-link></nav>
   <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" class="success-text" role="status">{{notice}}</p>
@@ -240,7 +240,7 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
     </header>
     <div v-if="adminCompact" class="pc-feedback-queues" role="group" aria-label="反馈分组"><button v-for="group in queues" :key="group.value" class="btn" type="button" :aria-pressed="queue===group.value" :disabled="busy" @click="chooseQueue(group.value)">{{group.label}}</button></div>
     <div class="feedback-filters">
-      <ScheduleSelect v-if="usesWorkspaceLayout() && (sheetMode||admin)" v-model="status" label="处理状态" :options="adminCompact?queueChoices:statusChoices" :disabled="busy||(sheetMode&&requiresConnection())" @update:model-value="filter"/>
+      <ScheduleSelect v-if="sheetMode || (usesWorkspaceLayout() && admin)" v-model="status" label="处理状态" :options="adminCompact?queueChoices:statusChoices" :disabled="busy||(sheetMode&&requiresConnection())" @update:model-value="filter"/>
       <label v-else>处理状态<select v-model="status" :disabled="busy" @change="filter"><option value="ALL">全部</option><option v-for="(label,key) in feedbackStatuses" :key="key" :value="key">{{label}}</option></select></label>
       <button class="btn" :disabled="busy||requiresConnection()||(sheetMode&&listLoading)" @click="loadList">刷新列表</button>
     </div>
@@ -256,7 +256,7 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
       </button>
       <footer v-if="!adminCompact&&rows&&(!sheetMode||rows.totalElements>0)" class="pagination-bar"><span>共 {{rows.totalElements}} 条</span><div class="button-row" v-if="!sheetMode&&rows.totalPages>1"><button class="btn" :disabled="busy||page===0" @click="move(-1)">上一页</button><button class="btn" :disabled="busy||page>=rows.totalPages-1" @click="move(1)">下一页</button></div></footer>
     </template>
-    <component :is="sheetMode?AppSheet:'div'" v-show="sheetMode||selected" v-bind="sheetMode?{open:sheetOpen,title:adminCompact?'处理反馈':'反馈详情',titleId:'pc-feedback-detail-heading',class:['pc-feedback-sheet',{'pc-admin-feedback-sheet':adminCompact,'pc-admin-feedback-sheet--star':adminStar}],busy,initialFocus:'.sheet-close',exactBackdrop:true,fitWebViewport:usesWebWorkspaceLayout()}:{}" @close="closeDetail">
+    <component :is="sheetMode?AppSheet:'div'" v-show="sheetMode||selected" v-bind="sheetMode?{open:sheetOpen,title:adminCompact?'处理反馈':'反馈详情',titleId:'pc-feedback-detail-heading',class:['pc-feedback-sheet',{'pc-admin-feedback-sheet':adminCompact,'pc-admin-feedback-sheet--star':adminStar}],busy,initialFocus:'.sheet-close',exactBackdrop:true,fitWebViewport:usesWebWorkspaceLayout()||(!props.adminMode&&usesAndroidPilotLayout('/feedback'))}:{}" @close="closeDetail">
     <p v-if="sheetMode&&!adminCompact&&detailNotice" class="success-text" role="status">{{detailNotice}}</p>
     <p v-if="sheetMode&&!adminCompact&&detailError" class="error-text" role="alert">{{detailError}}</p>
     <p v-if="sheetMode&&ticketLoading" class="helper-text" role="status">正在读取反馈详情…</p>
@@ -269,7 +269,7 @@ onUnmounted(()=>{active=false;listRead++;ticketRead++;window.removeEventListener
       <details v-if="!adminCompact&&selected.diagnostic"><summary>已提交的诊断摘要</summary><pre>{{JSON.stringify(selected.diagnostic,null,2)}}</pre></details>
       <div :class="{'pc-admin-history':adminCompact}"><h3>{{adminCompact?'补充与处理记录':'处理与补充'}}</h3><p v-if="!selected.messages.length" class="helper-text">{{adminCompact?'暂无补充或处理记录。':'暂时没有处理记录。'}}</p><ol class="feedback-messages"><li v-for="message in selected.messages" :key="message.id" :class="{'by-admin':adminCompact&&message.authorKind==='ADMIN'}"><header><strong>{{adminCompact?(message.authorKind==='ADMIN'?'管理员处理':'用户补充'):(message.authorKind==='ADMIN'?'管理员':'反馈用户')}}</strong><time :datetime="message.createdAt">{{new Date(message.createdAt).toLocaleString('zh-CN')}}</time></header><p>{{message.body}}</p></li></ol></div>
       <form v-if="!adminCompact" @submit.prevent="sendReply">
-        <ScheduleSelect v-if="admin&&usesWorkspaceLayout()" :model-value="handling" label="更新状态" :options="handlingChoices" :disabled="busy" @update:model-value="handling=$event as FeedbackStatus"/>
+        <ScheduleSelect v-if="admin&&usesAdminWorkspaceLayout()" :model-value="handling" label="更新状态" :options="handlingChoices" :disabled="busy" @update:model-value="handling=$event as FeedbackStatus"/>
         <label v-else-if="admin">更新状态<select v-model="handling" aria-label="更新状态" :disabled="busy"><option v-for="(label,key) in feedbackStatuses" :key="key" :value="key">{{label}}</option></select></label>
         <PlanGrowText v-if="compact" v-model="reply" label="补充信息" :maxlength="4000" :disabled="busy" required/>
         <label v-else>{{admin?'处理说明':'补充信息'}}<textarea v-model="reply" :disabled="busy" rows="4" maxlength="4000" :required="!admin||['NEEDS_INFO','RESOLVED','CLOSED'].includes(handling)"/></label>

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
-import { uiPreferences } from '@/uiPreferences';
+import { nextTick, ref, useId } from 'vue';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 const props=defineProps<{label:string;disabled?:boolean;required?:boolean;minuteOnly?:boolean}>();
 const value=defineModel<string>({required:true});
-const starPicker=computed(()=>usesDesktopWorkspaceLayout()&&uiPreferences.theme==='stars');
+const starPicker=useStarboundFields();
 const id=useId(),picker=ref<HTMLDialogElement>(),trigger=ref<HTMLButtonElement>();
 const hour=ref('09'),minute=ref('00'),seconds=ref(''),expanded=ref(false);
 const numbers=(size:number)=>Array.from({length:size},(_,i)=>String(i).padStart(2,'0'));

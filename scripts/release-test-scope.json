@@ -1,5 +1,10 @@
 {
-  "version": "0.1.33",
+  "version": "0.1.34",
+  "release0134": {
+    "baseline": {"web":"0.1.33","api":"0.1.33","windows":"0.1.33","android":"0.1.33/37","flyway":"V35"},
+    "candidate": {"web":"0.1.34","api":"unchanged 0.1.33","windows":"unchanged 0.1.33","android":"0.1.34/38","flyway":"V35"},
+    "affected": ["Android and web dual-theme workspace surfaces", "mobile keyboard, cache and offline queue", "V35 planning and administrator contracts", "invited optional updates and the original signing certificate"]
+  },
   "release0133": {
     "baseline": {"webApi":"0.1.32","windows":"0.1.32","android":"0.1.31/36","flyway":"V35"},
     "candidate": {"webApi":"0.1.33","windows":"0.1.33","android":"0.1.33/37","flyway":"V35"},
@@ -428,7 +433,7 @@
     ]
   },
   "reason": "0.1.31 cross-platform UI, undated todo and V35; verify changed navigation, themes, offline queues, release metadata and changed server queries. Production and installed-device gates are separate.",
-  "frontendUnit": ["src/uiPreferences.test.ts","src/releaseNotes.test.ts","src/workspace.test.ts","src/offlineQueue.test.ts","src/queueSync.test.ts"],
+  "frontendUnit": ["src/uiPreferences.test.ts","src/workspaceLayout.test.ts","src/releaseNotes.test.ts","src/clientUpdates.test.ts","src/pwa.test.ts","src/aiExperience.test.ts","src/offlineQueue.test.ts","src/queueSync.test.ts"],
   "personalTemplateLibrary": {
     "status":"unreleased-stage5-on-0.1.18-baseline",
     "reason":"Private whole-structure PLAN/ROUTE and saved new-AI-draft templates; common copy writer, strict nested whitelist, V28, schema4 backup, manual pending replay. Typed task-time reads/writes affect structural copies directly. No unrelated full regression.",
@@ -466,8 +471,8 @@
   "browser": ["e2e/web-simple-core.spec.ts","e2e/web-simple-related.spec.ts"],
   "browserConfig": "playwright.web-simple-core.config.ts",
   "windowsRustTests": ["update_policy","update_tls"],
-  "backend": ["TodoNullableMigrationTest","TodoIntegrationTest","AuthPlanIntegrationTest","FeedbackIntegrationTest","GovernanceOperationsIntegrationTest","AiUsageIntegrationTest"],
-  "android": ["cn.zijun701.plan.mobile.UpdateRulesTest"],
+  "backend": ["AndroidUpdateIntegrationTest","ApiContractTest","ApiErrorContractTest","AiIntentIntegrationTest","AiQuotaIntegrationTest"],
+  "android": ["cn.zijun701.plan.mobile.UpdateRulesTest","cn.zijun701.plan.mobile.TransportRulesTest","cn.zijun701.plan.mobile.ReminderRoutesTest"],
   "dailyExperience": {
     "status": "released-0.1.14",
     "results": {"frontendUnitPassed": 32, "backendPassed": 12, "browserDistinctPassed": 20},

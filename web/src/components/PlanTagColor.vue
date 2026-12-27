@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue';
 import { normalizeHex, hexToRgb, rgbToHex } from '@/colors';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 const p=withDefaults(defineProps<{slots:readonly {color:string}[];disabled?:boolean;label?:string}>(),{label:'标签颜色'});
 const color=defineModel<string>({required:true});
-const starLayout=computed(usesStarboundFields);
+const starLayout=useStarboundFields();
 const emit=defineEmits<{validity:[valid:boolean]}>();
 const uid=useId(),hex=ref(''),rgb=ref<(string|number)[]>([]),mode=ref<'HEX'|'RGB'>('HEX');
 const basic=['#002FA7','#245C9C','#006C67','#3A6E3C','#647228','#8F6817','#9D4D27','#AB414D','#864B80','#56488E','#565E6E','#282F3B'];
