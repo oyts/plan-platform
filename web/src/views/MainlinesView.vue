@@ -441,6 +441,7 @@ onMounted(readRoutes);
 @media(max-width:900px){.pc-route-manage .mainline-layout{grid-template-columns:minmax(0,1fr)}.pc-route-manage .mainline-step{grid-template-columns:2rem minmax(0,1fr)}.pc-route-manage .mainline-step>.button-row{grid-column:2;max-width:none;justify-content:flex-start}}
 @media(max-width:900px){.pc-step-tools{justify-content:flex-start}}
 @media(max-width:950px){.pc-line-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.pc-line-choice{min-height:44px}}
 @media(max-width:430px){.pc-line-choices{grid-template-columns:minmax(0,1fr)}}
 .pc-route-manage--star{
   --route-star-band:#f5edf8;

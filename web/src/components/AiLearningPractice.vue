@@ -2,7 +2,6 @@
 import type { Practice } from '@/learningModel';
 import PlanGrowText from './PlanGrowText.vue';
 import ScheduleSelect from './ScheduleSelect.vue';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
 defineProps<{ step: number }>();
 const draft = defineModel<Practice>({ required: true });
 const modeOptions=[{value:'',label:'由我确认模式'},{value:'PLAN',label:'周期计划'},{value:'ROUTE',label:'目标路线'},{value:'TODO',label:'今日待办'}];
@@ -14,8 +13,7 @@ const modeOptions=[{value:'',label:'由我确认模式'},{value:'PLAN',label:'�
       <PlanGrowText v-model="draft.name" label="练习目标" :maxlength="180" placeholder="我想用两周复习英语，每个计划日有20分钟。"/>
       <label class="check"><input v-model="draft.aiConsent" type="checkbox" />已阅读对话处理说明（练习）</label>
       <div class="practice-record"><strong>示例建议：周期计划</strong><p>这个案例有两周期限和规律安排，适合周期计划。无固定期限选目标路线，临时小事选今日待办。</p></div>
-      <ScheduleSelect v-if="usesWorkspaceLayout()" v-model="draft.aiMode" label="选择练习模式" :options="modeOptions"/>
-      <label v-else>选择练习模式<select v-model="draft.aiMode"><option v-for="option in modeOptions" :key="option.value" :value="option.value">{{option.label}}</option></select></label>
+      <ScheduleSelect v-model="draft.aiMode" label="选择练习模式" :options="modeOptions"/>
       <p v-if="draft.aiMode && draft.aiMode !== 'PLAN'" class="helper-text">本案例练习有期限的规律安排，请选择周期计划；真实使用由你自己决定模式。</p>
     </template>
     <template v-else-if="step === 1">

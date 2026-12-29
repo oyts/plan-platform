@@ -196,6 +196,9 @@ onUnmounted(()=>{mounted=false;});
 }
 .pc-stats-filters :deep(.select-label),.pc-stats-filters :deep(.calendar-label),.pc-ledger-pager :deep(.select-label){margin:0;white-space:nowrap}
 .pc-stats-filters :deep(.select-trigger),.pc-stats-filters :deep(.calendar-trigger),.pc-ledger-pager :deep(.select-trigger),.pc-ledger-pager .btn{min-height:36px;padding-block:5px}
+@media(max-width:700px) {
+ .pc-stats-filters :deep(.select-trigger),.pc-stats-filters :deep(.calendar-trigger),.pc-ledger-pager :deep(.select-trigger),.pc-ledger-pager .btn{min-height:44px}
+}
 .pc-stats-title{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .pc-stats-title span,.pc-stats-muted{color:var(--muted)}.pc-stats-muted{margin:8px 0 0}
 .pc-stats-card:has(.pc-stats-overview){padding-block:10px}

@@ -106,7 +106,7 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
     <template v-else><label>查看日期<input v-model="date" type="date" required/></label><label>模式<select v-model="mode"><option v-for="option in modes" :key="option.value" :value="option.value">{{option.label}}</option></select></label><label>提前查看<select v-model.number="days"><option v-for="option in ranges" :key="option.value" :value="Number(option.value)">{{option.label}}</option></select></label></template>
     <button class="btn" type="button" :disabled="loading" @click="load">刷新事项</button>
   </section>
-  <nav class="overview-counts" aria-label="事项日期分类"><button v-for="item in [{id:'TODAY',label:desk&&date!==localDate()?'所选日期待完成':'今日待完成',value:total?.today},{id:'OVERDUE',label:'已逾期',value:total?.overdue},{id:'UPCOMING',label:'即将到期',value:total?.upcoming}]" :key="item.id" type="button" :aria-pressed="bucket===item.id" @click="bucket=item.id"><span>{{item.label}}</span><strong>{{item.value ?? '—'}}</strong></button></nav>
+  <nav class="overview-counts" aria-label="事项日期分类"><button v-for="item in [{id:'TODAY',label:desk&&date!==localDate()?'当日待完成':'今日待完成',value:total?.today},{id:'OVERDUE',label:'已逾期',value:total?.overdue},{id:'UPCOMING',label:'即将到期',value:total?.upcoming}]" :key="item.id" type="button" :aria-pressed="bucket===item.id" @click="bucket=item.id"><span>{{item.label}}</span><strong>{{item.value ?? '—'}}</strong></button></nav>
   <section aria-label="汇总事项列表" :aria-busy="loading"><p v-if="loading" role="status">正在读取事项…</p><p v-else-if="items && !visibleItems.length" class="empty">这个分类没有未完成事项。</p>
     <article v-for="item in visibleItems" :key="`${item.kind}:${item.id}`" class="overview-row"><div><PlanTagPill v-if="desk" v-bind="itemTypes[item.kind]"/><span v-else class="tag">{{item.kind==='PLAN'?'周期计划':'今日待办'}}</span><h2>{{item.title}}</h2><p>{{item.dueDate}}<span v-if="item.parentName"> · {{item.parentName}}</span></p></div><router-link class="btn" :to="dailyItemDestination(item)">查看并处理</router-link></article>
     <footer v-if="items" class="pagination-bar"><span>共 {{items.totalElements}} 项<template v-if="displayPages>1"> · 第 {{page+1}} / {{displayPages}} 页</template></span><div v-if="displayPages>1" class="button-row"><button class="btn" :disabled="loading||page===0" @click="movePage(page-1)">上一页</button><button class="btn" :disabled="loading||page>=displayPages-1" @click="movePage(page+1)">下一页</button></div></footer>
@@ -154,6 +154,10 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
 .pc-overview .overview-counts button{background:#fff;padding:9px 12px;border:1px solid var(--line);border-radius:8px;gap:4px;color:var(--ink)}
 .pc-overview .overview-counts button[aria-pressed=true]{color:var(--blue);background:var(--blue-soft);box-shadow:inset 0 -2px var(--blue)}
 .pc-overview .overview-counts strong{font-size:1.3rem;font-weight:750;font-variant-numeric:tabular-nums}
+@media(max-width:430px){
+ .pc-overview .overview-counts button{min-height:52px;padding-inline:5px;text-align:center}
+ .pc-overview .overview-counts span{font-size:.78rem;white-space:nowrap}
+}
 .pc-overview .overview-row{padding:10px 0;gap:8px 16px;border-color:var(--line)}
 .pc-overview .overview-row h2,.pc-overview .overview-row h3{font-size:.95rem;margin:4px 0}
 .pc-overview .overview-row>div{min-width:0}

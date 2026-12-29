@@ -186,12 +186,12 @@ onUnmounted(()=>{active=false;requestNumber++;historyRequest++;window.removeEven
           </div>
           <button v-for="item in historyMonth.rows" :key="item.weekStart" type="button" class="weekly-history-item" :aria-current="item.weekStart===start?'true':undefined" :disabled="weekBusy||historyLoading" @click="choose(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button>
         </template>
-        <p v-else-if="historyMonth&&!historyLoading&&!historyError" class="empty">保存第一篇周复盘后，会在这里列出。</p>
+        <p v-else-if="historyMonth&&!historyLoading&&!historyError" class="empty">暂无周复盘。</p>
       </template>
       <template v-else>
       <p v-if="desk&&historyLoading" role="status">正在读取历史…</p>
       <div v-else-if="desk&&historyError"><p class="error-text" role="alert">{{historyError}}</p><button class="btn" type="button" @click="loadHistory">重新读取历史</button></div>
-      <template v-else><button v-for="item in history?.content" :key="item.weekStart" type="button" class="weekly-history-item" :aria-current="item.weekStart===start ? 'true' : undefined" :disabled="weekBusy" @click="choose(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button><p v-if="history && !history.content.length" class="empty">保存第一篇周复盘后，会在这里列出。</p><footer v-if="history" class="pagination-bar"><span>共 {{history.totalElements}} 周</span><div v-if="history.totalPages>1" class="button-row"><button class="btn" :disabled="historyPage===0||historyLoading" @click="historyMove(-1)">上一页</button><button class="btn" :disabled="historyPage>=history.totalPages-1||historyLoading" @click="historyMove(1)">下一页</button></div></footer></template>
+      <template v-else><button v-for="item in history?.content" :key="item.weekStart" type="button" class="weekly-history-item" :aria-current="item.weekStart===start ? 'true' : undefined" :disabled="weekBusy" @click="choose(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button><p v-if="history && !history.content.length" class="empty">暂无周复盘。</p><footer v-if="history" class="pagination-bar"><span>共 {{history.totalElements}} 周</span><div v-if="history.totalPages>1" class="button-row"><button class="btn" :disabled="historyPage===0||historyLoading" @click="historyMove(-1)">上一页</button><button class="btn" :disabled="historyPage>=history.totalPages-1||historyLoading" @click="historyMove(1)">下一页</button></div></footer></template>
       </template>
       <footer v-if="desk" class="weekly-history-footer"><router-link class="btn weekly-history-link" to="/reviews">周期计划每日复盘</router-link></footer>
       <router-link v-else class="btn" to="/reviews">周期计划每日复盘</router-link></section></div>

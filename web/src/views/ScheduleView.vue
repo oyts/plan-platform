@@ -332,6 +332,14 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
 <style scoped>
 .schedule-focus .plan-picker { flex:0 1 16rem; min-width:min(100%,13rem); }
 .schedule-focus .schedule-controls { align-items:center; padding:10px 13px; gap:8px; }
+@media(max-width:700px),(max-height:500px) and (pointer:coarse) {
+  .schedule-focus .schedule-controls {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
+  }
+  .schedule-focus .schedule-controls>.week-readout { grid-column:1/-1; }
+  .schedule-focus .schedule-controls>.btn { min-width:0; min-height:44px; padding-inline:5px; white-space:nowrap; }
+  .schedule-focus--star .schedule-controls>.btn.primary::before { display:none; }
+}
 .week-readout { flex:1 0 auto; display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 13px; padding-inline:4px; }
 .week-readout b { color:#002fa7; }
 .schedule-focus .week-readout span { display:inline; margin:0; color:var(--muted); font-size:.84rem; font-variant-numeric:tabular-nums; }

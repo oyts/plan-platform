@@ -112,6 +112,11 @@ function gridKey(event:KeyboardEvent){
 <style scoped>
 .calendar-label { display:block; margin-bottom:6px; color:var(--muted); font-size:.8rem; font-weight:650; }
 .calendar-trigger { display:flex; justify-content:space-between; gap:8px; align-items:center; width:100%; min-height:42px; padding:8px 11px; border:1px solid var(--line-strong); border-radius:7px; background:#fff; color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; text-align:left; cursor:pointer; }
+.calendar-trigger>span { white-space:nowrap; }
+@media(max-width:430px) {
+  .calendar-trigger { gap:4px; padding-inline:7px; font-size:.82rem; }
+  .calendar-trigger svg { flex:0 0 16px; width:16px; height:16px; }
+}
 .calendar-trigger:focus-visible,.calendar-day:focus-visible { outline:2px solid #002fa7; outline-offset:2px; }
 svg { width:16px; fill:none; stroke:#002fa7; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .schedule-calendar { width:min(calc(100vw - 32px),345px); max-height:calc(100dvh - 32px); padding:0; color:var(--ink); border:1px solid var(--line-strong); border-radius:10px; background:#fff; }

@@ -282,6 +282,9 @@ onUnmounted(() => { mounted = false; });
 .pc-records :is(h1,h2,p){margin:0}.pc-records h2{font-size:1.125rem}
 .pc-records-switch{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .pc-records .btn,.pc-records :deep(.calendar-trigger),.pc-records :deep(.select-trigger){min-height:36px;padding-block:6px}
+@media(max-width:700px) {
+ .pc-records .btn,.pc-records :deep(.calendar-trigger),.pc-records :deep(.select-trigger){min-height:44px}
+}
 .pc-records-switch .btn[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:700}
 .pc-records :is(button,[tabindex]):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .pc-records-card{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:9px;background:var(--paper)}

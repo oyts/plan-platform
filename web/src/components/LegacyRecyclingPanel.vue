@@ -2,7 +2,6 @@
 import {computed,onMounted,ref} from 'vue';
 import {api,apiMessage} from '@/api/client';
 import {requiresConnection} from '@/connectionState';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
 import ScheduleSelect from './ScheduleSelect.vue';
 interface Batch {importId:string;sourceVersion:string;status:string;createdAt?:string;completedAt?:string|null}
 interface Entry {type:string;legacyId:string;legacyParentId:string;deletedAt:string;action:string;targetParentId:string|null;parentVersion:number|null}
@@ -54,8 +53,7 @@ onMounted(()=>void load());
     <p v-else-if="!batches.length&&!error">暂无已完成的旧版迁移批次。</p>
     <button v-else-if="showLoadStatus&&!batches.length" class="btn" type="button" :disabled="busy||requiresConnection()" @click="load">重新读取批次</button>
     <div v-else class="button-row">
-      <ScheduleSelect v-if="usesWorkspaceLayout()" class="recycling-batch" :model-value="selected" label="已完成批次" :options="batchOptions" :disabled="busy" @update:model-value="selectBatch"/>
-      <label v-else>已完成批次<select :value="selected" :disabled="busy" @change="selectBatch(($event.target as HTMLSelectElement).value)"><option v-for="option in batchOptions" :key="option.value" :value="option.value">{{option.label}}</option></select></label>
+      <ScheduleSelect class="recycling-batch" :model-value="selected" label="已完成批次" :options="batchOptions" :disabled="busy" @update:model-value="selectBatch"/>
       <button type="button" class="btn" :disabled="busy||!selected||requiresConnection()" @click="inspect">{{busy?'处理中…':'只读预检'}}</button>
     </div>
     <div v-if="preview" class="recycling-preview">

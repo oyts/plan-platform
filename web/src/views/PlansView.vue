@@ -66,7 +66,7 @@ onMounted(load);
           <div><strong>{{plan.name}}</strong><p v-if="desk" class="plan-date-range"><time :datetime="plan.startDate">{{plan.startDate}}</time><span>至</span><time :datetime="plan.endDate">{{plan.endDate}}</time></p><p v-else>{{plan.startDate}}—{{plan.endDate}}</p><p class="helper-text">{{ restDaySummary(plan.restDays) }}</p><LocalBadge :state="plan.localState"/><p v-if="plan.localOnly" class="helper-text">本地新计划，同步成功后可进入并添加任务。</p></div>
           <div class="plan-progress"><span>{{plan.completedCount}}/{{plan.taskCount}}</span><i><b :style="{width:plan.taskCount?`${plan.completedCount/plan.taskCount*100}%`:'0%'}"/></i></div>
         </article>
-        <p v-if="loaded && !loading && !loadError && !plans.length" class="empty">创建第一个计划后，它会显示在这里。</p>
+        <p v-if="loaded && !loading && !loadError && !plans.length" class="empty">暂无计划。</p>
       </section>
       <AppSheet :fit-web-viewport="usesWebWorkspaceLayout() || usesAndroidPilotLayout('/plans')" :open="showCreate" title="新建计划" title-id="create-plan-title" :busy="busy" @close="showCreate=false">
       <form class="plan-create-form" @submit.prevent="create">

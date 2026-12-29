@@ -15,8 +15,7 @@ watch(()=>[p.value.templateCopyName,p.value.start,p.value.end,JSON.stringify(p.v
 <template>
 <div class="template-learning">
  <template v-if="step===0">
-  <ScheduleSelect v-if="usesWorkspaceLayout()" v-model="p.templateKind" label="练习结构来源" :options="sourceOptions"/>
-  <label v-else>练习结构来源<select v-model="p.templateKind"><option v-for="option in sourceOptions" :key="option.value" :value="option.value">{{option.label}}</option></select></label>
+  <ScheduleSelect v-model="p.templateKind" label="练习结构来源" :options="sourceOptions"/>
   <label>练习模板名称<input v-model="p.name" maxlength="120" placeholder="我的阅读方法"/></label>
   <p>本例只使用合成内容。真实保存来源必须是本人记录；AI草稿需要先独立保存完整的新建规划。</p>
  </template>

@@ -359,7 +359,7 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
      </div></div>
      <button v-for="item in weekMonth.rows" :key="item.weekStart" type="button" class="btn pc-week-history-item" :aria-current="item.weekStart===start?'true':undefined" :disabled="weekHistoryLoading||loading||saving||busy" @click="chooseHistory(item.weekStart)"><strong>{{item.weekStart}} 这一周</strong><span>{{item.nextFocus||item.wins||'已保存，尚未填写重点'}}</span></button>
    </template>
-   <p v-else-if="weekMonth&&!weekHistoryError&&!weekHistoryLoading">保存第一篇周复盘后，会在这里列出。</p>
+   <p v-else-if="weekMonth&&!weekHistoryError&&!weekHistoryLoading">暂无周复盘。</p>
  </section>
  <section v-if="kind==='WEEK'&&trend" class="section">
 <h2>节奏回顾</h2>
