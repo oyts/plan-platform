@@ -17,7 +17,7 @@ describe('bundled plain release notes', () => {
     });
     it('does not present a Windows and web release as an Android build', () => {
         const next = {version:'0.1.34',versionCode:38,serverUrl:'',updatesEnabled:true};
-        expect(installedRelease('0.1.34',next)).toMatchObject({date:'2026-12-28',androidCode:38,channel:'正式发布'});
+        expect(installedRelease('0.1.34',next)).toMatchObject({date:'2026-12-29',androidCode:38,channel:'正式发布'});
         expect(installedRelease('0.1.34',{...next,versionCode:37})).toBeNull();
         const installed = {version:'0.1.33',versionCode:37,serverUrl:'',updatesEnabled:true};
         expect(installedRelease('0.1.33',installed)).toMatchObject({date:'2026-12-19',androidCode:37,channel:'正式发布'});

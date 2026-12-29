@@ -9,7 +9,7 @@ export interface ReleaseNote {
 }
 // Authored, bundled plain text. Server versions and remote HTML never populate history.
 export const releaseHistory: ReleaseNote[] = [
-    { version: '0.1.34', date: '2026-12-28', androidCode: 38, channel: '正式发布', highlights: [
+    { version: '0.1.34', date: '2026-12-29', androidCode: 38, channel: '正式发布', highlights: [
         'Android 和网页统一简约、星下同路两套主题的导航、工作区页面和常用控件。',
         '手机待办在键盘打开时保持输入及提交按钮可达，短横屏的操作区留出更多空间。',
         '离线提示默认折叠，可展开查看缓存时间、恢复连接和同步入口。'
