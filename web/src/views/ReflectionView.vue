@@ -468,9 +468,7 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <div v-if="!separateDeviceRules" class="pc-reflection-setting">
 <label class="check">
 <input v-model="prefs.dailyEnabled" type="checkbox"/>日复盘定时提醒</label>
-<PlanTimeInput v-if="desk" v-model="prefs.dailyTime" label="日复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required minute-only/>
-<label v-else>日复盘时间（北京时间）<input v-model="prefs.dailyTime" type="time" required/>
-</label>
+<PlanTimeInput v-model="prefs.dailyTime" label="日复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required minute-only/>
 </div>
 <div v-if="!separateDeviceRules" class="pc-reflection-setting">
 <label class="check">
@@ -480,9 +478,7 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <option v-for="(day,i) in ['一','二','三','四','五','六','日']" :key="i" :value="i+1">星期{{day}}</option>
 </select>
 </label>
-<PlanTimeInput v-if="desk" v-model="prefs.weeklyTime" label="周复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required minute-only/>
-<label v-else>周复盘时间（北京时间）<input v-model="prefs.weeklyTime" type="time" required/>
-</label>
+<PlanTimeInput v-model="prefs.weeklyTime" label="周复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required minute-only/>
 </div>
 </div>
 <label v-if="!desk" class="check">

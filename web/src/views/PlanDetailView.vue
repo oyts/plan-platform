@@ -229,7 +229,7 @@ onMounted(() => {
         <template v-else>
         <label>任务标题<input v-model="taskDraft.title" required /></label><label>任务内容<textarea v-model="taskDraft.description" rows="3" /></label>
         <div class="form-grid"><label>日期<input v-model="taskDraft.date" type="date" :min="plan?.startDate" :max="plan?.endDate" required /></label><label>标签<select v-model="taskDraft.tagId"><option value="">未分类</option><option v-for="tag in tags.filter(tag => !tag.localOnly)" :key="tag.id" :value="tag.id">{{ tag.name }}</option></select></label></div>
-        <div class="form-grid"><label>开始<input v-model="taskDraft.startTime" type="time" /></label><label>结束<input v-model="taskDraft.endTime" type="time" /></label></div>
+        <div class="form-grid"><PlanTimeInput v-model="taskDraft.startTime" label="开始时间"/><PlanTimeInput v-model="taskDraft.endTime" label="结束时间"/></div>
         <div class="form-grid"><label>分类<input v-model="taskDraft.category" maxlength="40" required /></label><label>排序<input v-model.number="taskDraft.sortOrder" type="number" min="0" required /></label></div>
         <label>计划分钟<input v-model.number="taskDraft.plannedMinutes" type="number" min="1" max="1440" required /></label><label>验收标准（每行一项）<textarea v-model="acceptanceText" rows="3" /></label><label>资料链接<input v-model="taskDraft.resourceUrl" type="url" /></label><label class="check"><input v-model="taskDraft.required" type="checkbox" />计入核心完成率</label>
         </template>

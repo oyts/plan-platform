@@ -46,6 +46,8 @@ async function bootstrap(): Promise<void> {
       if (path !== router.currentRoute.value.path) return;
       const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
       const dialog = dialogs[pilot ? dialogs.length - 1 : 0];
+      const colorEditor = (dialog ?? document).querySelector<HTMLElement>('[data-inline-color-editor]');
+      if (colorEditor?.getClientRects().length) { colorEditor.dispatchEvent(new Event('cancel-inline-color')); return; }
       if (dialog) { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
       if (['/', '/routes', '/todos', '/login'].includes(path)) {
         if (window.confirm('退出计划舱？正在运行的计时不会因此停止。')) void androidApp.exitApp();
