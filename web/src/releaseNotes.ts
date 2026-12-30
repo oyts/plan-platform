@@ -9,6 +9,12 @@ export interface ReleaseNote {
 }
 // Authored, bundled plain text. Server versions and remote HTML never populate history.
 export const releaseHistory: ReleaseNote[] = [
+    { version: '0.1.35', date: '2026-12-30', androidCode: 39, channel: '正式发布', highlights: [
+        '任务和提醒时刻统一为时分，小时与分钟可分别循环。手机横屏下仍可完整使用时刻滚轮和确认按钮。',
+        '手机网页和 Android 可在原表单内选择标签及路线颜色，支持色板、色相和 HEX/RGB。',
+        '保存标签或任务后立即重开可读取新值。Windows 窄窗的工作区名称和退出操作完整可见。',
+        '整理对话操作、下拉选项和重复说明，改善窄屏操作。'
+    ], cautions: ['Windows、网页及受邀 Android 同版更新，更新保持可选。', '旧任务在下次明确保存时按分钟记录时刻，历史记录原样保留。'] },
     { version: '0.1.34', date: '2026-12-29', androidCode: 38, channel: '正式发布', highlights: [
         'Android 和网页统一简约、星下同路两套主题的导航、工作区页面和常用控件。',
         '手机待办在键盘打开时保持输入及提交按钮可达，短横屏的操作区留出更多空间。',
