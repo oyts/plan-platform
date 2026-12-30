@@ -75,7 +75,7 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
       <WorkspaceSwitcher/>
       <DesktopNavigation v-if="!compactWorkspace"/>
       <div class="workspace-location">{{ workspace.mode === 'plan' ? '周期计划' : workspace.mode === 'route' ? '目标路线' : '今日待办' }}<span>我的工作台</span><img v-if="showWorkspaceDuoTrails" class="workspace-duo-trails" :src="workspaceDuoTrails" alt="" aria-hidden="true" width="144" height="38"/></div>
-      <div class="account-tools"><PwaControl/><button class="account-button" :title="`${auth.user.displayName} · 退出`" type="button" @click="logout">{{ auth.user.displayName }} · 退出</button></div>
+      <div class="account-tools"><PwaControl/><button class="account-button" :title="`${auth.user.displayName} · 退出`" type="button" @click="logout"><span class="account-name">{{ auth.user.displayName }}</span><span> · 退出</span></button></div>
     </header>
     <div v-if="queueNotice&&!desktopNotices" class="queue-toast" role="status"><strong>已加入离线队列</strong><span>{{ queueNotice }}</span><router-link to="/sync">查看队列</router-link></div>
     <ConnectionBar v-if="auth.user && !productPage && !touchWorkspace" :key="auth.user.id" :busy="reconnecting" :workspace-notice="desktopNotices" @reconnect="reconnect" />

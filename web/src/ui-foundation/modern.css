@@ -117,6 +117,52 @@ body { background:var(--canvas); }
   .app-shell .desktop-navigation .nav-section-label,.app-shell .desktop-navigation a:nth-of-type(n+6) { display:none; }
   .app-shell .desktop-navigation :is(a,.more-button) { border:0; min-height:64px; font-size:0.75rem; }
   .app-shell .split-layout { grid-template-columns:minmax(0,1fr); }
+  html.desktop-client .workspace-shell .site-header {
+    grid-template-columns:max-content max-content minmax(0,1fr);
+    grid-template-rows:minmax(56px,auto) auto;
+    column-gap:12px;
+    padding-inline:14px;
+  }
+  html.desktop-client .workspace-shell .site-header :is(.brand,.workspace-switcher) { padding:0; border:0; }
+  html.desktop-client .workspace-shell .site-header .workspace-toggle { white-space:nowrap; }
+  html.desktop-client .workspace-shell .site-header .desktop-navigation {
+    grid-area:2 / 1 / auto / -1;
+    flex-wrap:wrap;
+    border-top:1px solid var(--line);
+  }
+  html.desktop-client .workspace-shell .site-header .desktop-navigation :is(a,.more-button,.unavailable-link) { min-height:44px; }
+  html.desktop-client .workspace-shell .site-header .account-tools {
+    display:flex;
+    align-items:center;
+    justify-content:flex-end;
+    flex-wrap:wrap;
+    gap:8px;
+    min-width:0;
+    padding-block:6px;
+  }
+  html.desktop-client .workspace-shell .site-header .account-button {
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    min-width:0;
+    max-width:min(100%,15rem);
+    padding:8px 12px;
+    border:1px solid var(--line);
+    border-radius:9px;
+    background:var(--paper);
+    color:var(--muted);
+    font-size:0.75rem;
+    font-weight:500;
+  }
+  html.desktop-client .workspace-shell .site-header .account-name { overflow:hidden; text-overflow:ellipsis; }
+  html.desktop-client .workspace-shell .site-header .pwa-control {
+    display:flex;
+    justify-content:flex-end;
+    flex-wrap:wrap;
+    padding:0;
+    border:0;
+  }
+  html.desktop-client .workspace-shell .site-header .pwa-control .install-btn { white-space:nowrap; }
 }
 @media(max-width:700px) {
   .app-shell { padding-bottom:calc(84px + env(safe-area-inset-bottom)); }
