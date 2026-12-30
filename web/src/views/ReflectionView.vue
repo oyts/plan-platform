@@ -18,7 +18,7 @@ import ReflectionRating from '@/components/ReflectionRating.vue';
 import {recordedTime} from '@/dailyExperience';
 import {parseWeeklyDraft} from '@/weeklyDraft';
 import {useWeeklyHistory} from '@/weeklyHistory';
-import {guidePreferenceFields,saveReflectionPreferenceFields} from '@/reflectionPreferences';
+import {guidePreferenceFields,minuteReflectionPreferences,readReflectionPreferences,saveReflectionPreferenceFields} from '@/reflectionPreferences';
 import {aiPending,aiState} from '@/aiPlanning';
 import type {AiSummary} from '@/aiPlanning';
 import {aiFailureGuidance} from '@/aiExperience';
@@ -73,13 +73,13 @@ async function rereadGuide(){
  if(!desk.value||busy.value||requiresConnection())return;
  if(prefsBaseline.value&&guidePreferenceFields.some(key=>prefs[key]!==prefsBaseline.value?.[key])&&!confirm('重新读取会放弃尚未保存的复盘引导修改。继续？'))return;
  busy.value=true;prefsError.value='';
- try{const result=(await api.get<ReflectionPreferences>('/reflection/preferences')).data;if(inContext()){Object.assign(prefs,result);prefsBaseline.value=result;}}
+ try{const result=await readReflectionPreferences();if(inContext()){Object.assign(prefs,result);prefsBaseline.value=result;}}
  catch(e){if(inContext())prefsError.value=apiMessage(e);}finally{busy.value=false;}
 }
 async function load(){const request=++sequence;loading.value=true;error.value='';preview.value=null;consent.value=false;try{
  const period=start.value,reviewKind=kind.value,purpose=key(),legacyPurpose=`weekly:${period}`;
  const [results,local,legacy]=await Promise.all([
-   Promise.allSettled([api.get<ReflectionFacts>('/reflection/facts',{params:{kind:reviewKind,start:period}}),api.get<ReflectionNotes>(notesPath()),api.get<ReflectionPreferences>('/reflection/preferences')]),
+   Promise.allSettled([api.get<ReflectionFacts>('/reflection/facts',{params:{kind:reviewKind,start:period}}),api.get<ReflectionNotes>(notesPath()),readReflectionPreferences()]),
    readPrivateDraft(scope,owner,purpose).then(raw=>({raw,saved:reflectionDraft(raw,reviewKind,period)})).catch(e=>({error:apiMessage(e)})),
    unifiedWeek.value?readPrivateDraft(scope,owner,legacyPurpose).then(raw=>({raw,saved:parseWeeklyDraft(raw,period),extended:reflectionDraft((raw as {reflection?:unknown}|undefined)?.reflection,'WEEK',period)})).catch(e=>({error:apiMessage(e)})):Promise.resolve({raw:undefined,saved:null,extended:null}),
  ]);
@@ -89,7 +89,7 @@ async function load(){const request=++sequence;loading.value=true;error.value=''
  if(results[0].status==='fulfilled')facts.value=results[0].value.data;
  if(results[1].status==='fulfilled'){current.value=results[1].value.data;if(!keep){Object.assign(draft,content(current.value));baseVersion.value=current.value.version;baseline.value=JSON.stringify(draft);}}
  if(results[2].status==='fulfilled'){
-   if(!separateDeviceRules.value||!prefsBaseline.value||guidePreferenceFields.every(key=>prefs[key]===prefsBaseline.value?.[key])){Object.assign(prefs,results[2].value.data);prefsBaseline.value=results[2].value.data;}
+   if(!separateDeviceRules.value||!prefsBaseline.value||guidePreferenceFields.every(key=>prefs[key]===prefsBaseline.value?.[key])){Object.assign(prefs,results[2].value);prefsBaseline.value=results[2].value;}
    prefsError.value='';
  }else prefsError.value=apiMessage(results[2].reason);
  const choices:DraftChoice[]=[];
@@ -152,7 +152,7 @@ async function save(local=false){if(!inContext()||saving.value||localError.value
  }catch(e){error.value=apiMessage(e);}finally{saving.value=false;}}
 function adopt(){if(current.value&&confirm('已比较当前草稿和下方云端内容？采用最新版本号后，请再次核对并保存。')){baseVersion.value=current.value.version;notice.value='已采用最新版本号，请核对草稿后保存。';}}
 async function savePrefs(){if(separateDeviceRules.value&&!prefsBaseline.value)return;busy.value=true;prefsError.value='';try{
- const result=separateDeviceRules.value?await saveReflectionPreferenceFields(prefsBaseline.value!,{...prefs},guidePreferenceFields,()=>inContext()&&separateDeviceRules.value):(await api.put<ReflectionPreferences>('/reflection/preferences',{...prefs})).data;
+ const result=separateDeviceRules.value?await saveReflectionPreferenceFields(prefsBaseline.value!,{...prefs},guidePreferenceFields,()=>inContext()&&separateDeviceRules.value):minuteReflectionPreferences((await api.put<ReflectionPreferences>('/reflection/preferences',minuteReflectionPreferences(prefs))).data);
  if(inContext()){Object.assign(prefs,result);prefsBaseline.value=result;notice.value='复盘引导设置已保存；系统通知仍须在本设备单独开启。';}
  }catch(e){prefsError.value=apiMessage(e);}finally{busy.value=false;}}
 const related=()=>includeTarget.value?{relatedMode:adjustMode.value,relatedId:target.value}:{};
@@ -468,7 +468,7 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <div v-if="!separateDeviceRules" class="pc-reflection-setting">
 <label class="check">
 <input v-model="prefs.dailyEnabled" type="checkbox"/>日复盘定时提醒</label>
-<PlanTimeInput v-model="prefs.dailyTime" label="日复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required minute-only/>
+<PlanTimeInput v-model="prefs.dailyTime" label="日复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required/>
 </div>
 <div v-if="!separateDeviceRules" class="pc-reflection-setting">
 <label class="check">
@@ -478,7 +478,7 @@ onUnmounted(()=>{active=false;sequence++;resetWeeks();clearInterval(timer);windo
 <option v-for="(day,i) in ['一','二','三','四','五','六','日']" :key="i" :value="i+1">星期{{day}}</option>
 </select>
 </label>
-<PlanTimeInput v-model="prefs.weeklyTime" label="周复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required minute-only/>
+<PlanTimeInput v-model="prefs.weeklyTime" label="周复盘时间（北京时间）" :disabled="busy||!prefsBaseline" required/>
 </div>
 </div>
 <label v-if="!desk" class="check">

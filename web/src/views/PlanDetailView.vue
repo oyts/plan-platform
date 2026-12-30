@@ -14,7 +14,8 @@ import PlanTagColor from '@/components/PlanTagColor.vue';
 import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
-import { cleanChecklist, displayPlanTime, validPlanDate, validPlanTime } from '@/pcPlanFields';
+import { cleanChecklist, validPlanDate, validPlanTime } from '@/pcPlanFields';
+import { displayClockTime } from '@/clockTime';
 import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
 import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import { defaultTagPalette, readTagPalette, saveTagPalette } from '@/tagPalette';
@@ -150,7 +151,7 @@ async function saveTask() {
   error.value = '';
   try {
     if(desk.value&&!validPlanDate(taskDraft.date,plan.value?.startDate,plan.value?.endDate))throw new Error('任务日期必须在计划范围内。');
-    if(desk.value&&(!validPlanTime(taskDraft.startTime)||!validPlanTime(taskDraft.endTime)))throw new Error('时间请使用 24 小时格式，例如 09:17。');
+    if(!validPlanTime(taskDraft.startTime)||!validPlanTime(taskDraft.endTime))throw new Error('时间请使用 24 小时格式，例如 09:17。');
     const editing = editingTask.value;
     const response = editing
       ? await api.put<Task>(`/tasks/${editing.id}`, taskPayload(editing.version))
@@ -171,7 +172,7 @@ function editTask(task: Task) {
   editingTask.value = task;
   taskEditorOpen.value = true;
   error.value='';
-  Object.assign(taskDraft, { tagId: task.tagId ?? '', date: task.date, startTime: desk.value?displayPlanTime(task.startTime):task.startTime?.slice(0, 5)??'', endTime: desk.value?displayPlanTime(task.endTime):task.endTime?.slice(0, 5)??'', plannedMinutes: task.plannedMinutes, category: task.category, title: task.title, description: task.description, acceptance: [...task.acceptance], resourceUrl: task.resourceUrl, required: task.required, sortOrder: task.sortOrder });
+  Object.assign(taskDraft, { tagId: task.tagId ?? '', date: task.date, startTime: displayClockTime(task.startTime), endTime: displayClockTime(task.endTime), plannedMinutes: task.plannedMinutes, category: task.category, title: task.title, description: task.description, acceptance: [...task.acceptance], resourceUrl: task.resourceUrl, required: task.required, sortOrder: task.sortOrder });
 }
 async function removeTask(task: Task) {
   if(task.localOnly||task.localState)return;

@@ -130,12 +130,13 @@ async function deleteTemplate(template: TaskTemplate) {
 async function createFromTemplate() {
   if (!selectedTemplate.value||activity.value) return;
   error.value = ''; message.value = '';activity.value='instance';
-  const base = { tagId: instantiate.tagId || null, date: instantiate.date, startTime: instantiate.startTime || null, endTime: instantiate.endTime || null, plannedMinutes: selectedTemplate.value.plannedMinutes, category: selectedTemplate.value.category, title: selectedTemplate.value.title, description: selectedTemplate.value.description, acceptance: selectedTemplate.value.acceptance, resourceUrl: selectedTemplate.value.resourceUrl, required: selectedTemplate.value.required, sortOrder: instantiate.sortOrder };
+  const schedule = { tagId: instantiate.tagId || null, date: instantiate.date, startTime: instantiate.startTime || null, endTime: instantiate.endTime || null, sortOrder: instantiate.sortOrder };
+  const base = { ...schedule, plannedMinutes: selectedTemplate.value.plannedMinutes, category: selectedTemplate.value.category, title: selectedTemplate.value.title, description: selectedTemplate.value.description, acceptance: selectedTemplate.value.acceptance, resourceUrl: selectedTemplate.value.resourceUrl, required: selectedTemplate.value.required };
   try {
     if(desk.value&&!validPlanDate(instantiate.date,plan.value?.startDate,plan.value?.endDate))throw new Error('任务日期必须在计划日期范围内。');
-    if(desk.value&&(!validPlanTime(instantiate.startTime)||!validPlanTime(instantiate.endTime)))throw new Error('时间请使用 24 小时格式，例如 09:17。');
+    if(!validPlanTime(instantiate.startTime)||!validPlanTime(instantiate.endTime))throw new Error('时间请使用 24 小时格式，例如 09:17。');
     if(desk.value&&instantiate.mode!=='ONCE'&&!validPlanDate(instantiate.until,instantiate.date,plan.value?.endDate))throw new Error('请选择不早于任务日期、且不晚于计划结束日的重复截止日期。');
-    if (instantiate.mode === 'ONCE') await api.post(`/templates/${selectedTemplate.value.id}/instantiate`, { planId, tagId: instantiate.tagId || null, date: instantiate.date, startTime: instantiate.startTime || null, endTime: instantiate.endTime || null, sortOrder: instantiate.sortOrder });
+    if (instantiate.mode === 'ONCE') await api.post(`/templates/${selectedTemplate.value.id}/instantiate`, { planId, ...schedule });
     else await api.post(`/plans/${planId}/tasks/recurring`, { task: base, mode: instantiate.mode, until: instantiate.until });
     message.value = instantiate.mode === 'ONCE' ? '任务已从模板创建。' : '重复任务已按规则创建。';
     if(desk.value&&instantiate.mode!=='ONCE')await refreshAfterWrite();

@@ -226,15 +226,15 @@ test('PC plan settings and task forms reuse dates, checklist, categorization and
  await edit.getByLabel('分类',{exact:true}).fill('自定义新类');await edit.getByRole('button',{name:'保存修改'}).click();await expect(edit).not.toBeVisible();expect(f.writes.at(-1)?.body).toMatchObject({category:'自定义新类',version:1});
  await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();
  const input=edit.getByRole('textbox',{name:'开始时间',exact:true}), trigger=edit.getByRole('button',{name:'选择开始时间',exact:true});
- await expect(input).toHaveValue('09:17:25');await trigger.focus();await page.keyboard.press('Enter');
+ await expect(input).toHaveValue('09:17');await trigger.focus();await page.keyboard.press('Enter');
  const startPicker=page.getByRole('dialog',{name:'开始时间',exact:true});
  await expect(startPicker.getByRole('spinbutton',{name:'小时'})).toBeFocused();await page.keyboard.press('ArrowUp');await page.keyboard.press('Tab');await page.keyboard.press('ArrowDown');
- await expect(startPicker.getByText('08:18:25',{exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17:25');await expect(edit).toBeVisible();await expect(trigger).toBeFocused();
- await trigger.click();await startPicker.getByRole('button',{name:'07:00',exact:true}).click();await startPicker.getByRole('button',{name:'应用时间'}).click();await expect(input).toHaveValue('07:00:25');await page.keyboard.press('Escape');
+ await expect(startPicker.getByText('08:18',{exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17');await expect(edit).toBeVisible();await expect(trigger).toBeFocused();
+ await trigger.click();await startPicker.getByRole('button',{name:'07:00',exact:true}).click();await startPicker.getByRole('button',{name:'应用时间'}).click();await expect(input).toHaveValue('07:00');await page.keyboard.press('Escape');
  await newRow.getByRole('button',{name:'删除'}).click();const remove=page.getByRole('dialog',{name:'将任务移入回收站'});await expect(remove).toContainText('新验收任务');await remove.getByRole('button',{name:'移入回收站'}).click();await expect(newRow).toHaveCount(0);
 });
 
-test('Starbound Windows plan time keeps the two wheels, seconds and focus',async({page},info)=>{
+test('Starbound Windows plan time keeps minute precision, cyclic wheels and focus',async({page},info)=>{
  const f=await setup(page,{theme:'stars'});await page.setViewportSize({width:410,height:680});await navigate(page,'/plans/alpha');
  await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();
  const editor=page.getByRole('dialog',{name:'编辑任务'}),input=editor.getByRole('textbox',{name:'开始时间',exact:true}),trigger=editor.getByRole('button',{name:'选择开始时间',exact:true});
@@ -247,11 +247,11 @@ test('Starbound Windows plan time keeps the two wheels, seconds and focus',async
  await expect(dialog.locator('.time-column').first().locator('.cycle-time-band')).toHaveCSS('background-color','rgb(250, 233, 235)');
  await expect(dialog.locator('.time-column').last().locator('.cycle-time-band')).toHaveCSS('background-color','rgb(231, 239, 253)');
  await page.keyboard.press('ArrowUp');await page.keyboard.press('Tab');await page.keyboard.press('ArrowDown');
- await expect(dialog.locator('.time-preview')).toHaveText('08:18:25');
+ await expect(dialog.locator('.time-preview')).toHaveText('08:18');
  await dialog.screenshot({path:info.outputPath('starbound-time-narrow.png')});
- await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17:25');await expect(trigger).toBeFocused();
+ await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17');await expect(trigger).toBeFocused();
  await trigger.click();await dialog.getByRole('button',{name:'07:00'}).click();await dialog.getByRole('button',{name:'应用时间'}).click();
- await expect(input).toHaveValue('07:00:25');await expect(trigger).toBeFocused();expect(f.writes).toHaveLength(0);
+ await expect(input).toHaveValue('07:00');await expect(trigger).toBeFocused();expect(f.writes).toHaveLength(0);
 });
 
 for(const native of [true,false]) test(`Starbound plan date preserves required ISO selection on ${native?'Windows':'Web'}`,async({page},info)=>{

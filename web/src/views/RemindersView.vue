@@ -7,7 +7,8 @@ import {isAndroid,isDesktop,isNativeClient,nativeInvoke} from '@/desktop';
 import { usesAndroidPilotLayout, usesDesktopWorkspaceLayout, usesWebPilotLayout } from '@/workspaceLayout';
 import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import {useAuthStore} from '@/stores/auth';
-import {disableDeviceReminders,enableDeviceReminders,nativeReminderStatus,notificationDefaults,type ReminderPreferences,type ReminderDevice,type ReminderNativeStatus} from '@/reminders';
+import {disableDeviceReminders,enableDeviceReminders,minuteReminderPreferences,nativeReminderStatus,notificationDefaults,type ReminderPreferences,type ReminderDevice,type ReminderNativeStatus} from '@/reminders';
+import {clockMinute as time} from '@/clockTime';
 import PlanConfirm from '@/components/PlanConfirm.vue';
 import PlanTimeInput from '@/components/PlanTimeInput.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
@@ -43,16 +44,18 @@ const deviceOptions=computed(()=>{
 const savedMessage='提醒规则已保存。原生端会在下一次联网核对时读取新规则，其他设备不是即时推送。';
 const enabledMessage='本设备已启用系统提醒，只有已打开的规则会投递。授权有效期为30天，到期须本人重新开启。';
 const revokePrompt='关闭这台设备的后续提醒？已显示的通知可能要在该设备手动移除。';
-const time=/^(?:[01]\d|2[0-3]):[0-5]\d$/;
-function writeRules(){return api.put<ReminderPreferences>('/reminders/preferences',{...prefs,primaryDeviceId:prefs.primaryDeviceId||null});}
+async function writeRules(){
+  const {data}=await api.put<ReminderPreferences>('/reminders/preferences',minuteReminderPreferences({...prefs,primaryDeviceId:prefs.primaryDeviceId||null}));
+  return minuteReminderPreferences(data);
+}
 async function switchDevice(enabled:boolean){if(enabled)await disableDeviceReminders();else return enableDeviceReminders(auth.user!.id);}
 async function revokeDevice(device:ReminderDevice){if(device.id===native.value?.deviceId)await disableDeviceReminders();else await api.delete(`/reminders/devices/${device.id}`);}
 async function load(){const epoch=mode;error.value='';try{
-  const p=(await api.get<ReminderPreferences>('/reminders/preferences')).data;if(epoch!==mode)return;Object.assign(prefs,p);
+  const p=(await api.get<ReminderPreferences>('/reminders/preferences')).data;if(epoch!==mode)return;Object.assign(prefs,minuteReminderPreferences(p));
   const list=(await api.get<ReminderDevice[]>('/reminders/devices')).data;if(epoch!==mode)return;devices.value=list;
   const status=await nativeReminderStatus();if(epoch!==mode)return;native.value=status;ready.value=true;
 }catch(e){if(epoch===mode)error.value=apiMessage(e);}}
-async function save(){busy.value=true;error.value='';message.value='';try{Object.assign(prefs,(await writeRules()).data);message.value=savedMessage;}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
+async function save(){busy.value=true;error.value='';message.value='';try{Object.assign(prefs,await writeRules());message.value=savedMessage;}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
 async function toggle(){const enabled=!!native.value?.enabled;busy.value=true;error.value='';try{const status=await switchDevice(enabled);if(status)native.value=status;message.value=enabled?'本设备的系统提醒已关闭。':enabledMessage;await load();}catch(e){error.value=apiMessage(e);native.value=await nativeReminderStatus().catch(()=>null);}finally{busy.value=false;}}
 async function revoke(device:ReminderDevice){if(!confirm(revokePrompt))return;busy.value=true;try{await revokeDevice(device);await load();}catch(e){error.value=apiMessage(e);}finally{busy.value=false;}}
 async function exact(){await nativeInvoke('reminder_exact_permission');message.value='请自行在系统页面选择是否允许精确提醒；返回后点击重新读取状态。拒绝时仍使用可能延迟的系统调度。';}
@@ -75,7 +78,7 @@ async function readRules(discard=false){
   const epoch=mode;rulesLoading.value=true;rulesError.value='';
   try{
     const data=(await api.get<ReminderPreferences>('/reminders/preferences')).data;
-    if(inDesktop(epoch)){Object.assign(prefs,data);baseline.value=JSON.stringify(prefs);rulesReady.value=true;saveError.value='';rulesNotice.value='';}
+    if(inDesktop(epoch)){Object.assign(prefs,minuteReminderPreferences(data));baseline.value=JSON.stringify(prefs);rulesReady.value=true;saveError.value='';rulesNotice.value='';}
   }catch(e){if(inDesktop(epoch))rulesError.value=apiMessage(e);}
   finally{if(inDesktop(epoch))rulesLoading.value=false;}
 }
@@ -98,7 +101,7 @@ async function saveDesktop(){
   }
   const epoch=mode;saving.value=true;saveError.value='';rulesNotice.value='';
   try{
-    const {data}=await writeRules();
+    const data=await writeRules();
     if(inDesktop(epoch)){Object.assign(prefs,data);baseline.value=JSON.stringify(prefs);rulesNotice.value=savedMessage;}
   }catch(e){if(inDesktop(epoch))saveError.value=apiMessage(e);}
   finally{if(inDesktop(epoch))saving.value=false;}
@@ -266,7 +269,7 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
 <p v-if="error" role="alert" class="error-text">{{error}}</p><p v-if="message" role="status" class="success-text">{{message}}</p>
 <section class="section device-summary"><div><h2>本设备</h2><p v-if="!isNativeClient()">网页版仅提供打开页面且联网时的站内提醒，不承诺关闭浏览器后投递。下方规则可同步至原生客户端。</p><p v-else>{{native?.enabled?'已开启系统提醒':'系统提醒未开启'}} · {{native?.permission===true?'系统允许通知':native?.permission===false?'系统通知尚未授权':'系统许可状态无法读取，投递由系统决定'}}<template v-if="isAndroid()"> · {{native?.exact?'允许精确调度':'系统调度可能延迟'}}</template></p><p>默认关闭。首次开启才申请通知权限，不自动修改系统安全或省电设置。</p></div><div class="button-row" v-if="isNativeClient()"><button class="btn primary" :disabled="busy||!ready" @click="toggle">{{native?.enabled?'关闭本设备提醒':'开启本设备提醒'}}</button><button v-if="isAndroid()&&!native?.exact" class="btn" :disabled="busy" @click="exact">申请精确提醒</button></div></section>
 <form v-if="ready" @submit.prevent="save"><section class="section reminder-rules"><article><h2>周期任务提前提醒</h2><label class="check"><input type="checkbox" v-model="prefs.advanceEnabled"/>提前提醒</label><label>提前分钟<input type="number" v-model.number="prefs.advanceMinutes" min="1" max="120" required/></label><p>仅提醒已设开始时间且尚未开始的任务。不会自动安排时间。</p></article><article><h2>到点开始提醒</h2><label class="check"><input type="checkbox" v-model="prefs.startEnabled"/>到点提醒</label><p>到计划开始时间了，是否开始？已经开始、暂停或完成的事项不会再次作为“未开始”提醒。</p></article><article><h2>今日待办收尾</h2><label class="check"><input type="checkbox" v-model="prefs.todoEnabled"/>待办收尾提醒</label>
-  <PlanTimeInput v-model="prefs.todoTime" label="每日时间" :disabled="busy" required minute-only/>
+  <PlanTimeInput v-model="prefs.todoTime" label="每日时间" :disabled="busy" required/>
   <p>仅当天仍有未完成待办时提醒，不把长期目标路线算作今日欠账。</p></article></section>
 <section class="section reminder-options">
   <div><h2>时间与隐私</h2>
@@ -277,8 +280,8 @@ onUnmounted(()=>{mounted=false;mode++;window.removeEventListener('beforeunload',
   <div><h2>免打扰与主设备</h2>
     <label class="check"><input type="checkbox" v-model="prefs.quietEnabled"/>启用免打扰</label>
     <div class="time-pair">
-      <PlanTimeInput v-model="prefs.quietFrom" label="免打扰开始" :disabled="busy" required minute-only/>
-      <PlanTimeInput v-model="prefs.quietUntil" label="免打扰结束" :disabled="busy" required minute-only/>
+      <PlanTimeInput v-model="prefs.quietFrom" label="免打扰开始" :disabled="busy" required/>
+      <PlanTimeInput v-model="prefs.quietUntil" label="免打扰结束" :disabled="busy" required/>
     </div>
     <ScheduleSelect v-if="portableLayout" :model-value="prefs.primaryDeviceId??''" label="主提醒设备" :options="deviceOptions" :disabled="busy" :touch="isAndroid()" @update:model-value="prefs.primaryDeviceId=$event||null"/>
     <label v-else>主提醒设备<select v-model="prefs.primaryDeviceId"><option :value="null">各已开启设备分别提醒</option><option v-for="d in devices.filter(x=>x.enabled)" :key="d.id" :value="d.id">{{d.label}}</option></select></label>

@@ -1,19 +1,20 @@
 <script setup lang="ts">
-import { nextTick, ref, useId, watch } from 'vue';
+import { computed, nextTick, ref, useId, watch } from 'vue';
+import { clockMinute, clockMinutePattern, displayClockTime } from '@/clockTime';
 import { useStarboundFields } from '@/ui-foundation/starboundFields';
 import CycleTimeWheel from './CycleTimeWheel.vue';
-const props=defineProps<{label:string;disabled?:boolean;required?:boolean;minuteOnly?:boolean}>();
+const props=defineProps<{label:string;disabled?:boolean;required?:boolean}>();
 const value=defineModel<string>({required:true});
+const text=computed({get:()=>displayClockTime(value.value),set:input=>{value.value=displayClockTime(input);}});
 const starPicker=useStarboundFields();
 const id=useId(),picker=ref<HTMLDialogElement>(),trigger=ref<HTMLButtonElement>();
-const hour=ref(9),minute=ref(0),seconds=ref(''),expanded=ref(false);
+const hour=ref(9),minute=ref(0),expanded=ref(false);
 const hours=ref<InstanceType<typeof CycleTimeWheel>>(),minutes=ref<InstanceType<typeof CycleTimeWheel>>();
 const format=(number:number)=>String(number).padStart(2,'0');
 const shortcuts=['07:00','09:00','12:00','18:00'];
 function open(){
   if(props.disabled)return;
-  const current=/^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/.exec(value.value);
-  hour.value=Number(current?.[1]??'09');minute.value=Number(current?.[2]??'00');seconds.value=props.minuteOnly?'':current?.[3]??'';
+  [hour.value,minute.value]=(clockMinute.test(text.value)?text.value:'09:00').split(':').map(Number);
   picker.value?.showModal();expanded.value=!!picker.value?.open;
   void nextTick(()=>{if(expanded.value)hours.value?.focus();});
 }
@@ -21,7 +22,7 @@ function close(){picker.value?.close();}
 function closed(){expanded.value=false;trigger.value?.focus({preventScroll:true});}
 function apply(){
   if(props.disabled)return;
-  value.value=`${format(hours.value?.readCentered()??hour.value)}:${format(minutes.value?.readCentered()??minute.value)}${seconds.value}`;
+  value.value=`${format(hours.value?.readCentered()??hour.value)}:${format(minutes.value?.readCentered()??minute.value)}`;
   close();
 }
 function clear(){if(!props.required&&!props.disabled){value.value='';close();}}
@@ -38,18 +39,14 @@ function onBackdrop(e:MouseEvent){
   <div class="plan-time">
     <label :for="id">{{ label }}</label>
     <div class="time-entry">
-      <input :id="id" v-model.trim="value" :disabled="disabled" :required="required" placeholder="HH:MM" :maxlength="minuteOnly?5:8" :pattern="minuteOnly?'(?:[01][0-9]|2[0-3]):[0-5][0-9]':'(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?'" :title="`${label}请使用 24 小时格式，例如 09:17`" autocomplete="off"/>
+      <input :id="id" v-model.trim="text" :disabled="disabled" :required="required" placeholder="HH:mm" maxlength="5" :pattern="clockMinutePattern" :title="`${label}请使用 24 小时格式，例如 09:17`" autocomplete="off"/>
       <button ref="trigger" type="button" :disabled="disabled" :aria-expanded="expanded" :aria-controls="`${id}-picker`" aria-haspopup="dialog" :aria-label="`选择${label}`" @click="open"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg></button>
     </div>
     <dialog :id="`${id}-picker`" ref="picker" class="time-picker" :class="{'time-picker--star':starPicker}" :aria-labelledby="`${id}-title`" @cancel.stop.prevent="close" @close="closed" @click="onBackdrop">
-      <div v-if="starPicker" class="star-time-head">
+      <div class="time-head" :class="{'star-time-head':starPicker}">
         <h3 :id="`${id}-title`">{{ label }}</h3>
-        <p class="time-preview">{{ format(hour) }}:{{ format(minute) }}{{ seconds }}</p>
+        <p class="time-preview">{{ format(hour) }}:{{ format(minute) }}</p>
       </div>
-      <template v-else>
-        <h3 :id="`${id}-title`">{{ label }}</h3>
-        <p class="time-preview">{{ format(hour) }}:{{ format(minute) }}{{ seconds }}</p>
-      </template>
       <div v-if="expanded" class="time-digits">
         <div class="time-column">
           <strong :id="`${id}-hour-label`"><svg v-if="starPicker" class="star-time-mark star-time-mark--hour" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><path d="M50 88C18 70 13 38 50 12c37 26 32 58 0 76ZM50 76V30M50 66L35 49M50 59l13-15"/></svg>小时</strong>
@@ -81,6 +78,7 @@ function onBackdrop(e:MouseEvent){
 .time-shortcuts,.time-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 .time-shortcuts .btn{flex:1;min-width:0;min-height:34px;padding:4px 6px;font-variant-numeric:tabular-nums}
 .time-actions{justify-content:flex-end;padding-top:12px;border-top:1px solid var(--line)}
+.time-actions .btn{min-height:44px}
 .time-picker--star{width:min(360px,calc(100% - 32px));border-color:#cbb9dc;border-radius:14px;box-shadow:0 18px 60px #21103540}
 .time-picker--star::backdrop{background:#1a123f70}
 .star-time-head{position:relative;isolation:isolate;overflow:hidden;margin:-16px -16px 16px;padding:14px 16px;background:linear-gradient(120deg,#342149,#1d3260);color:#fff}
@@ -100,5 +98,11 @@ function onBackdrop(e:MouseEvent){
   .star-time-head .time-preview{font-size:1.4rem;margin-top:2px}
   .time-shortcuts,.time-actions{margin-top:6px}
   .time-actions{padding-top:6px}
+}
+@media (max-height:340px){
+  .time-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;margin-bottom:8px}
+  .time-picker .time-head :is(h3,.time-preview){margin:0}
+  .star-time-head::after{inset:-8px -10px auto auto}
+  .time-shortcuts{display:none}
 }
 </style>
