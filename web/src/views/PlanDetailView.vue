@@ -60,7 +60,7 @@ const taskPages = computed(() => Math.max(1, Math.ceil(filteredTasks.value.lengt
 const visibleTasks = computed(() => filteredTasks.value.slice(taskPage.value * pageSize.value, (taskPage.value + 1) * pageSize.value));
 watch([taskQuery, taskFilter], () => { taskPage.value = 0; });
 watch(taskPages, count => { taskPage.value = Math.min(taskPage.value, count - 1); });
-function openNewTask() { error.value=''; resetTask(); taskEditorOpen.value = true; }
+function openNewTask() { if (savingTask.value) return; error.value=''; resetTask(); taskEditorOpen.value = true; }
 function closeTaskEditor() { if (!savingTask.value) { taskEditorOpen.value = false; resetTask(); } }
 
 function resetTask() {
@@ -99,6 +99,7 @@ async function savePlan() {
   } finally { savingPlan.value = false; }
 }
 function openTag(tag?:Tag) {
+  if (tagBusy.value || tag?.localState) return;
   tagError.value='';tagNameError.value=false;tagColorValid.value=true;
   if (tag) editTag(tag);else resetTag();
   if(auth.user)try{palette.value=readTagPalette(localStorage,serverScope(),auth.user.id);}catch{palette.value=defaultTagPalette();}
@@ -114,16 +115,27 @@ async function saveTag() {
   const owner=auth.user?.id,scope=serverScope();
   try {
     const changes={name:tagDraft.name.trim(),color:tagDraft.color};
-    if (editingTag.value) await api.put(`/tags/${editingTag.value.id}`, { ...changes, version: editingTag.value.version });
-    else await api.post(`/plans/${planId}/tags`, changes);
+    const editing = editingTag.value;
+    const response = editing
+      ? await api.put<Tag>(`/tags/${editing.id}`, { ...changes, version: editing.version })
+      : await api.post<Tag>(`/plans/${planId}/tags`, changes);
     if(desk.value&&owner&&auth.user?.id===owner&&serverScope()===scope)try{palette.value=saveTagPalette(localStorage,scope,owner,changes.color);}catch{/* Tag already saved; storage preference is optional. */}
-    resetTag();tagOpen.value=false;await load().catch(failure=>{error.value=apiMessage(failure);});
+    // Keep the editor locked through the refresh. If the read falls back to an
+    // older cache, the successful write still supplies the current version.
+    await load();
+    const saved = response.data;
+    const current = tags.value.find(tag => tag.id === saved?.id);
+    if (saved?.id && (!current || saved.version > current.version)) {
+      tags.value = current ? tags.value.map(tag => tag.id === saved.id ? saved : tag) : [...tags.value, saved];
+      tasks.value = tasks.value.map(task => task.tagId === saved.id ? { ...task, tagName: saved.name, tagColor: saved.color } : task);
+    }
+    resetTag();tagOpen.value=false;
   } catch (exception) {
-    if (exception instanceof OfflineQueuedError) { resetTag();tagOpen.value=false;await load().catch(failure=>{error.value=apiMessage(failure);}); }
+    if (exception instanceof OfflineQueuedError) { await load();resetTag();tagOpen.value=false; }
     else if(desk.value) tagError.value=apiMessage(exception);else error.value=apiMessage(exception);
   } finally { tagBusy.value=false; }
 }
-function editTag(tag: Tag) { if (tag.localState) { error.value = '请先同步此标签，再继续编辑。'; return; } editingTag.value = tag; Object.assign(tagDraft, { name: tag.name, color: tag.color }); }
+function editTag(tag: Tag) { if (tagBusy.value) return; if (tag.localState) { error.value = '请先同步此标签，再继续编辑。'; return; } editingTag.value = tag; Object.assign(tagDraft, { name: tag.name, color: tag.color }); }
 async function removeTag(tag: Tag) {
   if (tag.overall || tag.localState) return;
   if(desk.value){askDelete('移除标签',`移除「${tag.name}」？仍被任务使用的标签不能移除。`,'移除标签',()=>api.delete(`/tags/${tag.id}`));return;}
@@ -139,13 +151,22 @@ async function saveTask() {
   try {
     if(desk.value&&!validPlanDate(taskDraft.date,plan.value?.startDate,plan.value?.endDate))throw new Error('任务日期必须在计划范围内。');
     if(desk.value&&(!validPlanTime(taskDraft.startTime)||!validPlanTime(taskDraft.endTime)))throw new Error('时间请使用 24 小时格式，例如 09:17。');
-    if (editingTask.value) await api.put(`/tasks/${editingTask.value.id}`, taskPayload(editingTask.value.version));
-    else await api.post(`/plans/${planId}/tasks`, taskPayload());
-    resetTask(); taskEditorOpen.value = false;await load().catch(failure=>{error.value=apiMessage(failure);});
-  } catch (exception) { if (exception instanceof OfflineQueuedError) { resetTask();taskEditorOpen.value=false;await load().catch(failure=>{error.value=apiMessage(failure);}); } else error.value = apiMessage(exception); }
+    const editing = editingTask.value;
+    const response = editing
+      ? await api.put<Task>(`/tasks/${editing.id}`, taskPayload(editing.version))
+      : await api.post<Task>(`/plans/${planId}/tasks`, taskPayload());
+    await load();
+    const saved = response.data;
+    const current = tasks.value.find(task => task.id === saved?.id);
+    if (saved?.id && (!current || saved.version > current.version)) {
+      tasks.value = current ? tasks.value.map(task => task.id === saved.id ? saved : task) : [...tasks.value, saved];
+    }
+    resetTask(); taskEditorOpen.value = false;
+  } catch (exception) { if (exception instanceof OfflineQueuedError) { await load();resetTask();taskEditorOpen.value=false; } else error.value = apiMessage(exception); }
   finally { savingTask.value = false; }
 }
 function editTask(task: Task) {
+  if (savingTask.value) return;
   if (task.localOnly || task.localState) { error.value = '此任务已有本地操作，请先同步或处理冲突，再继续编辑。'; return; }
   editingTask.value = task;
   taskEditorOpen.value = true;
@@ -195,22 +216,22 @@ onMounted(() => {
       <div class="button-row"><button class="btn primary" :disabled="savingPlan || plan?.restDays === undefined">{{ savingPlan ? '保存中…' : '保存计划设置' }}</button><button class="btn" type="button" :disabled="savingPlan" @click="editingPlan = false">取消</button></div>
     </form>
     <section v-if="desk" class="pc-plan-tag-section" aria-labelledby="plan-tags-heading">
-      <header class="section-title"><div><h2 id="plan-tags-heading">计划标签</h2><p class="helper-text">标签用于归类任务；总计标签不能移除。</p></div><button class="btn pc-plan-action" type="button" @click="openTag()">添加标签</button></header>
-      <div class="pc-plan-tag-rows"><article v-for="tag in tags" :key="tag.id" class="pc-plan-tag-row"><div><PlanTagPill :name="tag.name+(tag.overall?' · 总计':'')" :color="tag.color"/><LocalBadge :state="tag.localState"/></div><div class="pc-plan-actions"><button type="button" class="btn" :aria-label="`编辑标签 ${tag.name}`" :disabled="!!tag.localState" @click="openTag(tag)">编辑</button><button v-if="!tag.overall" type="button" class="btn danger" :aria-label="`删除标签 ${tag.name}`" :disabled="!!tag.localState" @click="removeTag(tag)">删除</button></div></article></div>
+      <header class="section-title"><div><h2 id="plan-tags-heading">计划标签</h2><p class="helper-text">标签用于归类任务；总计标签不能移除。</p></div><button class="btn pc-plan-action" type="button" :disabled="tagBusy" @click="openTag()">添加标签</button></header>
+      <div class="pc-plan-tag-rows"><article v-for="tag in tags" :key="tag.id" class="pc-plan-tag-row"><div><PlanTagPill :name="tag.name+(tag.overall?' · 总计':'')" :color="tag.color"/><LocalBadge :state="tag.localState"/></div><div class="pc-plan-actions"><button type="button" class="btn" :aria-label="`编辑标签 ${tag.name}`" :disabled="tagBusy || !!tag.localState" @click="openTag(tag)">编辑</button><button v-if="!tag.overall" type="button" class="btn danger" :aria-label="`删除标签 ${tag.name}`" :disabled="!!tag.localState" @click="removeTag(tag)">删除</button></div></article></div>
     </section>
     <section v-else class="tag-strip" aria-label="计划标签">
-      <span v-for="tag in tags" :key="tag.id" class="tag-tool"><span class="tag" :style="{ color: tag.color, borderColor: tag.color }">{{ tag.name }}{{ tag.overall ? ' · 总计' : '' }}</span><LocalBadge :state="tag.localState"/><button class="text-btn" type="button" :disabled="!!tag.localState" @click="editTag(tag)">编辑</button><button v-if="!tag.overall" class="text-btn danger-text" type="button" :disabled="!!tag.localState" @click="removeTag(tag)">删除</button></span>
-      <form class="inline-form tag-editor" @submit.prevent="saveTag"><input v-model="tagDraft.name" :placeholder="editingTag ? '修改标签名称' : '新标签名称'" required /><ColorPicker v-model="tagDraft.color" label="标签颜色" /><button class="btn">{{ editingTag ? '保存标签' : '添加标签' }}</button><button v-if="editingTag" class="btn" type="button" @click="resetTag">取消</button></form>
+      <span v-for="tag in tags" :key="tag.id" class="tag-tool"><span class="tag" :style="{ color: tag.color, borderColor: tag.color }">{{ tag.name }}{{ tag.overall ? ' · 总计' : '' }}</span><LocalBadge :state="tag.localState"/><button class="text-btn" type="button" :disabled="tagBusy || !!tag.localState" @click="editTag(tag)">编辑</button><button v-if="!tag.overall" class="text-btn danger-text" type="button" :disabled="!!tag.localState" @click="removeTag(tag)">删除</button></span>
+      <form class="inline-form tag-editor" @submit.prevent="saveTag"><input v-model="tagDraft.name" :placeholder="editingTag ? '修改标签名称' : '新标签名称'" required /><ColorPicker v-model="tagDraft.color" label="标签颜色" /><button class="btn" :disabled="tagBusy">{{ editingTag ? '保存标签' : '添加标签' }}</button><button v-if="editingTag" class="btn" type="button" @click="resetTag">取消</button></form>
     </section>
     <div class="plan-task-layout">
       <section class="section">
-        <header class="section-title"><div><h2>计划任务</h2><p class="helper-text">{{ tasks.length }} 项任务</p></div><button class="btn primary" type="button" @click="openNewTask">添加任务</button></header>
+        <header class="section-title"><div><h2>计划任务</h2><p class="helper-text">{{ tasks.length }} 项任务</p></div><button class="btn primary" type="button" :disabled="savingTask" @click="openNewTask">添加任务</button></header>
         <div class="task-list-controls"><label>搜索任务<input v-model="taskQuery" type="search" placeholder="标题或任务内容"/></label><ScheduleSelect v-if="desk" v-model="taskFilter" label="任务状态" :options="stateOptions"/><label v-else>任务状态<select v-model="taskFilter"><option value="ALL">全部任务</option><option value="ACTIVE">未完成</option><option value="COMPLETED">已完成</option></select></label></div>
         <article v-for="task in visibleTasks" :key="task.id" class="task-row compact" :class="{ 'task-row--editing': editingTask?.id === task.id }">
           <div class="date-mini"><strong>{{ task.date.slice(5) }}</strong><span>{{ task.startTime?.slice(0, 5) }}</span></div>
           <div class="task-copy"><PlanTagPill v-if="desk" :name="task.tagName??'未分类'" :color="task.tagColor"/><span v-else class="tag" :style="{ color: task.tagColor ?? '#002FA7', borderColor: task.tagColor ?? '#002FA7' }">{{ task.tagName ?? '未分类' }}</span><h3>{{ task.title }}</h3><p>{{ task.description || '暂无任务说明' }}</p></div>
           <div class="task-state" :data-progress="starSurfaces?task.progress.status:undefined"><strong>{{ desk?routeStatus(task.progress.status):task.progress.status }}</strong><span>{{ task.plannedMinutes }} 分钟</span><LocalBadge :state="task.localState"/></div>
-          <div class="button-row"><button class="btn" :disabled="!!task.localState" @click="editTask(task)">编辑</button><button class="btn danger" :disabled="task.localOnly || !!task.localState" @click="removeTask(task)">删除</button></div>
+          <div class="button-row"><button class="btn" :disabled="savingTask || !!task.localState" @click="editTask(task)">编辑</button><button class="btn danger" :disabled="task.localOnly || !!task.localState" @click="removeTask(task)">删除</button></div>
         </article>
         <p v-if="!tasks.length && !loading && !loadError" class="empty">点击“添加任务”，安排第一项任务。</p>
         <p v-else-if="!filteredTasks.length" class="empty">没有匹配的任务，试试其他关键词或状态。</p>
