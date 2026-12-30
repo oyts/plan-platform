@@ -4,6 +4,9 @@ import android.content.Intent;
 import android.content.ClipData;
 import android.net.Uri;
 import androidx.core.content.FileProvider;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -49,6 +52,18 @@ public class PlanNativePlugin extends Plugin {
         String command = call.getString("command", "");
         if(command.equals("reminder_permission")){
             getActivity().runOnUiThread(()->{if(Build.VERSION.SDK_INT>=33)requestPermissionForAlias("notifications",call,"reminderPermission");else reminderPermission(call);});return;
+        }
+        if (command.equals("dismiss_soft_keyboard")) {
+            getActivity().runOnUiThread(() -> {
+                var window = getActivity().getWindow();
+                var decor = window.getDecorView();
+                var insets = ViewCompat.getRootWindowInsets(decor);
+                int keyboard = WindowInsetsCompat.Type.ime();
+                boolean visible = insets != null && insets.isVisible(keyboard);
+                if (visible) WindowCompat.getInsetsController(window, decor).hide(keyboard);
+                call.resolve(new JSObject().put("value", visible));
+            });
+            return;
         }
         ExecutorService executor = Arrays.asList("desktop_check_update", "desktop_download_update", "desktop_install_update", "desktop_allow_update_install").contains(command) ? updateWorker : worker;
         executor.execute(() -> {

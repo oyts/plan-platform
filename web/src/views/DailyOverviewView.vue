@@ -6,13 +6,14 @@ import { cacheResponse } from '@/offlineCache';
 import { requiresConnection } from '@/connectionState';
 import { localDate } from '@/todos';
 import { dailyItemDestination, reminderDefaults, type DailySummary, type DailyRoute, type ItemPage, type Reminders } from '@/dailyExperience';
-import { usesWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import type { PageResponse } from '@/types';
-const desk=computed(usesWorkspaceLayout);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/overview'));
+const starSurfaces=provideStarboundFields(() => usesWebPilotLayout('/overview') || usesAndroidPilotLayout('/overview'));
 const route=useRoute(), remindersOpen=ref(false);
 watch(()=>route.hash,hash=>{if(hash==='#reminder-settings')remindersOpen.value=true;},{immediate:true});
 const date=ref(localDate()), days=ref(3), bucket=ref('TODAY'), mode=ref('ALL'), page=ref(0);
@@ -90,7 +91,7 @@ onMounted(()=>{void load();void loadRoutes();void loadSettings();window.addEvent
 onUnmounted(()=>{active=false;generation++;routeGeneration++;window.removeEventListener('beforeunload',beforeUnload);});
 onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value || confirm('提醒设置尚未保存，确定离开吗？')));
 </script>
-<template><div class="page daily-overview" :class="{'pc-overview':desk,'pc-overview--star':desk&&usesStarboundFields()}">
+<template><div class="page daily-overview" :class="{'pc-overview':desk,'pc-overview--star':desk&&starSurfaces}">
   <header class="page-head"><div><h1>今日与提醒</h1><p>{{desk?'看今天要做什么，也能提前看看接下来的安排。':'先看今天，再决定哪些事项需要改期。三种模式仍独立管理，不自动移动或修改任务。'}}</p></div>
     <div v-if="desk" class="overview-heading-actions"><button class="btn" type="button" aria-controls="reminder-settings" :aria-expanded="remindersOpen" @click="remindersOpen=!remindersOpen">站内提醒设置</button><router-link class="btn" to="/routes">继续路线</router-link><router-link class="btn" :to="{path:'/reflection',query:{kind:'WEEK'}}">本周复盘</router-link></div>
     <router-link v-else class="btn" to="/weekly-review">本周复盘</router-link>
@@ -105,7 +106,7 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
     <template v-else><label>查看日期<input v-model="date" type="date" required/></label><label>模式<select v-model="mode"><option v-for="option in modes" :key="option.value" :value="option.value">{{option.label}}</option></select></label><label>提前查看<select v-model.number="days"><option v-for="option in ranges" :key="option.value" :value="Number(option.value)">{{option.label}}</option></select></label></template>
     <button class="btn" type="button" :disabled="loading" @click="load">刷新事项</button>
   </section>
-  <nav class="overview-counts" aria-label="事项日期分类"><button v-for="item in [{id:'TODAY',label:desk&&date!==localDate()?'所选日期待完成':'今日待完成',value:total?.today},{id:'OVERDUE',label:'已逾期',value:total?.overdue},{id:'UPCOMING',label:'即将到期',value:total?.upcoming}]" :key="item.id" type="button" :aria-pressed="bucket===item.id" @click="bucket=item.id"><span>{{item.label}}</span><strong>{{item.value ?? '—'}}</strong></button></nav>
+  <nav class="overview-counts" aria-label="事项日期分类"><button v-for="item in [{id:'TODAY',label:desk&&date!==localDate()?'当日待完成':'今日待完成',value:total?.today},{id:'OVERDUE',label:'已逾期',value:total?.overdue},{id:'UPCOMING',label:'即将到期',value:total?.upcoming}]" :key="item.id" type="button" :aria-pressed="bucket===item.id" @click="bucket=item.id"><span>{{item.label}}</span><strong>{{item.value ?? '—'}}</strong></button></nav>
   <section aria-label="汇总事项列表" :aria-busy="loading"><p v-if="loading" role="status">正在读取事项…</p><p v-else-if="items && !visibleItems.length" class="empty">这个分类没有未完成事项。</p>
     <article v-for="item in visibleItems" :key="`${item.kind}:${item.id}`" class="overview-row"><div><PlanTagPill v-if="desk" v-bind="itemTypes[item.kind]"/><span v-else class="tag">{{item.kind==='PLAN'?'周期计划':'今日待办'}}</span><h2>{{item.title}}</h2><p>{{item.dueDate}}<span v-if="item.parentName"> · {{item.parentName}}</span></p></div><router-link class="btn" :to="dailyItemDestination(item)">查看并处理</router-link></article>
     <footer v-if="items" class="pagination-bar"><span>共 {{items.totalElements}} 项<template v-if="displayPages>1"> · 第 {{page+1}} / {{displayPages}} 页</template></span><div v-if="displayPages>1" class="button-row"><button class="btn" :disabled="loading||page===0" @click="movePage(page-1)">上一页</button><button class="btn" :disabled="loading||page>=displayPages-1" @click="movePage(page+1)">下一页</button></div></footer>
@@ -153,6 +154,10 @@ onBeforeRouteLeave(()=>!currentQueueOwner() || !saving.value && (!dirty.value ||
 .pc-overview .overview-counts button{background:#fff;padding:9px 12px;border:1px solid var(--line);border-radius:8px;gap:4px;color:var(--ink)}
 .pc-overview .overview-counts button[aria-pressed=true]{color:var(--blue);background:var(--blue-soft);box-shadow:inset 0 -2px var(--blue)}
 .pc-overview .overview-counts strong{font-size:1.3rem;font-weight:750;font-variant-numeric:tabular-nums}
+@media(max-width:430px){
+ .pc-overview .overview-counts button{min-height:52px;padding-inline:5px;text-align:center}
+ .pc-overview .overview-counts span{font-size:.78rem;white-space:nowrap}
+}
 .pc-overview .overview-row{padding:10px 0;gap:8px 16px;border-color:var(--line)}
 .pc-overview .overview-row h2,.pc-overview .overview-row h3{font-size:.95rem;margin:4px 0}
 .pc-overview .overview-row>div{min-width:0}

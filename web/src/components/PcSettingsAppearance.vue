@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import {useId} from 'vue';
+import {computed,useId} from 'vue';
 import {changeUiPreference,uiPreferences,uiPreferenceStatus} from '@/uiPreferences';
 import {usesDesktopWorkspaceLayout} from '@/workspaceLayout';
 import tanglu from '@/ui-foundation/characters/tanglu-ui-v1.webp';
 import chengling from '@/ui-foundation/characters/chengling-ui-v1.webp';
 
-defineProps<{showPreview?:boolean}>();
+const props=defineProps<{showPreview?:boolean;workspaceArt?:boolean}>();
 const themeGroup=useId();
 const desktop=usesDesktopWorkspaceLayout(),petTitle=useId(),petLabel=useId(),petHelp=useId();
-const themes=[
+const useTrails=computed(() => desktop || props.workspaceArt);
+const themes=computed(() => [
   {value:'simple',label:'简约',description:'白底与细分隔线，专注内容。'},
-  {value:'stars',label:'星下同路',description:desktop?'珊瑚与星紫，搭配双轨纹样。':'珊瑚与星紫，棠露和澄翎相伴。'},
-] as const;
+  {value:'stars',label:'星下同路',description:useTrails.value?'珊瑚与星紫，搭配双轨纹样。':'珊瑚与星紫，棠露和澄翎相伴。'},
+] as const);
 </script>
 
 <template>
@@ -24,7 +25,7 @@ const themes=[
           <span v-if="showPreview" class="theme-preview" :data-preview-theme="theme.value" aria-hidden="true">
             <span class="preview-top"><strong>计划舱</strong><span>周期计划</span></span>
             <span class="preview-sidebar"><span class="preview-current">今日</span><span>日程</span><span>计划</span>
-              <span v-if="theme.value==='stars'&&!desktop" class="preview-dual">
+              <span v-if="theme.value==='stars'&&!useTrails" class="preview-dual">
                 <img :src="tanglu" alt="" decoding="async"/>
                 <img :src="chengling" alt="" decoding="async"/>
               </span>

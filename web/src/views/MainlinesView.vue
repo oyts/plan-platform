@@ -14,8 +14,8 @@ import LocalBadge from '@/components/LocalBadge.vue';
 import { routeGroups } from '@/routeStages';
 import { routeStatus } from '@/routeProgress';
 import { cleanChecklist } from '@/pcPlanFields';
-import { usesWorkspaceLayout, usesWebWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout, usesWebWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanChecklist from '@/components/PlanChecklist.vue';
@@ -31,7 +31,8 @@ const creatingLine = ref(false);
 const createOpen=ref(false), createError=ref(''), createTrigger=ref<HTMLButtonElement>();
 const recycleTarget=ref<{kind:'line'|'step';id:string;name:string}|null>(null), recycling=ref(false), recycleError=ref('');
 const selected = computed(() => lines.value.find(line => line.id === selectedId.value) ?? lines.value[0]);
-const desk=computed(usesWorkspaceLayout), loading=ref(true), readError=ref('');
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout(route.path)), loading=ref(true), readError=ref('');
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout(route.path) || usesWebPilotLayout(route.path));
 function choiceStatus(line: Mainline) {
   if (line.paused) return { tone: 'paused', label: '已暂停' };
   if (!line.total) return { tone: 'pending', label: '无步骤' };
@@ -235,7 +236,7 @@ watch([search, unfinishedOnly, selectedId], () => { Object.keys(pages).forEach(k
 watch(() => route.query.line, id => { selectedId.value = typeof id === 'string' ? id : ''; });
 onMounted(readRoutes);
 </script>
-<template><div class="page" :class="{'pc-route-manage':desk,'pc-route-manage--star':desk&&usesStarboundFields()}">
+<template><div class="page" :class="{'pc-route-manage':desk,'pc-route-manage--star':desk&&starSurfaces}">
   <router-link v-if="!desk" class="btn" to="/organize">结构复制、暂停与分页历史</router-link>
   <p v-if="!desk&&selected?.paused" class="helper-text" role="status">此路线已暂停。阶段、依赖和历史仍保留，恢复路线后可继续开始或完成步骤。</p>
   <section class="page-head"><div><p v-if="!desk" class="eyebrow">ROUTE / STEPS</p><h1>目标路线</h1><p v-if="!desk">不设结束日期，按自己的节奏逐步推进。</p></div><router-link v-if="desk" class="btn" to="/organize">编排与历史</router-link></section>
@@ -310,7 +311,7 @@ onMounted(readRoutes);
     </section>
     <p v-if="!desk" class="helper-text">阶段只负责整理步骤，不设截止日期。参考分钟用于估算练习投入，不代表每日配额。</p>
   </section><section v-else class="empty section">先创建一条目标路线。</section></div>
-  <AppSheet v-if="desk" :open="createOpen" title="新建目标路线" title-id="pc-new-route-title" :busy="creatingLine" :fit-web-viewport="usesWebWorkspaceLayout()" initial-focus="#pc-new-route-name" exact-backdrop @close="closeCreate">
+  <AppSheet v-if="desk" :open="createOpen" title="新建目标路线" title-id="pc-new-route-title" :busy="creatingLine" :fit-web-viewport="usesWebWorkspaceLayout() || usesAndroidPilotLayout(route.path)" initial-focus="#pc-new-route-name" exact-backdrop @close="closeCreate">
     <form class="route-editor pc-route-form" @submit.prevent="createLine">
       <p v-if="createError" class="error-text" role="alert">{{createError}}</p>
       <label>路线名称<input id="pc-new-route-name" v-model="lineDraft.name" maxlength="120" placeholder="新路线名称" required :disabled="creatingLine"/></label>
@@ -322,7 +323,7 @@ onMounted(readRoutes);
     </form>
   </AppSheet>
   <PlanConfirm v-if="desk" :open="!!recycleTarget" :title="recycleTarget?.kind==='step'?'将步骤移入回收站？':'将路线移入回收站？'" :message="`「${recycleTarget?.name??''}」可在回收站中查看和恢复。`" action="移入回收站" :busy="recycling" :error="recycleError" @close="recycleTarget=null" @confirm="recycle"/>
-  <AppSheet :open="sheet !== null" :title="sheet === 'step' ? (editingItem ? '编辑步骤' : '添加步骤') : sheet === 'line' ? '路线设置' : '管理阶段'" title-id="route-editor-title" :busy="saving" :fit-web-viewport="usesWebWorkspaceLayout()" @close="sheet = null">
+  <AppSheet :open="sheet !== null" :title="sheet === 'step' ? (editingItem ? '编辑步骤' : '添加步骤') : sheet === 'line' ? '路线设置' : '管理阶段'" title-id="route-editor-title" :busy="saving" :fit-web-viewport="usesWebWorkspaceLayout() || usesAndroidPilotLayout(route.path)" @close="sheet = null">
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
     <form v-if="sheet === 'step'" class="route-editor" @submit.prevent="saveStep">
       <label>步骤标题<input v-model="itemDraft.title" maxlength="180" required/></label><template v-if="desk"><PlanGrowText v-model="itemDraft.description" label="步骤说明" :maxlength="2000" :disabled="saving"/><PlanChecklist v-model="acceptanceItems" :disabled="saving"/></template><template v-else><label>步骤说明<textarea v-model="itemDraft.description" maxlength="2000" rows="4"/></label><label>验收项（每行一项）<textarea v-model="itemDraft.acceptanceText" rows="3"/></label></template><label>参考分钟<input v-model.number="itemDraft.plannedMinutes" type="number" min="1" required/></label>
@@ -340,11 +341,11 @@ onMounted(readRoutes);
 .route-create summary { cursor: pointer; padding: 16px; font-weight: 700; color: var(--blue); border-top: 1px solid var(--line); }
 .route-create form { border-top: 1px solid var(--line); }
 .line-list input[type="color"] { width: 48px; flex: none; min-height: 44px; padding: 4px; }
-.route-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; padding: 20px; border-bottom: 1px solid var(--line, #d8d8df); }
+.route-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; padding: 20px; border-bottom: 1px solid var(--line, var(--line)); }
 .route-filters > label:first-child { flex: 1; min-width: 180px; }
 .check-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .check-row input { width: auto; }
-.route-stage { border-bottom: 1px solid var(--line, #d8d8df); }
+.route-stage { border-bottom: 1px solid var(--line, var(--line)); }
 .route-stage-header { padding: 20px 20px 12px; }
 .route-stage-toggle { display: flex; width: 100%; justify-content: space-between; gap: 16px; background: transparent; border: 0; padding: 8px 0; text-align: left; cursor: pointer; color: inherit; }
 .route-stage-toggle strong { font-size: 20px; }
@@ -353,9 +354,9 @@ onMounted(readRoutes);
 .route-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 0; }
 .route-editor { display: grid; gap: 20px; }
 .route-field { display: grid; gap: 8px; }
-.route-editor fieldset { display: grid; gap: 16px; margin: 0; padding: 20px; border: 1px solid #d8d8df; min-width: 0; }
+.route-editor fieldset { display: grid; gap: 16px; margin: 0; padding: 20px; border: 1px solid var(--line); min-width: 0; }
 .route-prerequisites { display: grid; gap: 12px; max-height: 260px; overflow-y: auto; }
-.route-stage-row { padding-bottom: 16px; border-bottom: 1px solid #d8d8df; display: grid; gap: 12px; }
+.route-stage-row { padding-bottom: 16px; border-bottom: 1px solid var(--line); display: grid; gap: 12px; }
 @media (max-width: 720px) { .route-stage-toggle { flex-direction: column; gap: 4px; } .route-filters > label:first-child { flex-basis: 100%; } .mainline-step > .button-row { grid-column: 1 / -1; } }
 </style>
 <style scoped>
@@ -440,6 +441,7 @@ onMounted(readRoutes);
 @media(max-width:900px){.pc-route-manage .mainline-layout{grid-template-columns:minmax(0,1fr)}.pc-route-manage .mainline-step{grid-template-columns:2rem minmax(0,1fr)}.pc-route-manage .mainline-step>.button-row{grid-column:2;max-width:none;justify-content:flex-start}}
 @media(max-width:900px){.pc-step-tools{justify-content:flex-start}}
 @media(max-width:950px){.pc-line-choices{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:700px){.pc-line-choice{min-height:44px}}
 @media(max-width:430px){.pc-line-choices{grid-template-columns:minmax(0,1fr)}}
 .pc-route-manage--star{
   --route-star-band:#f5edf8;

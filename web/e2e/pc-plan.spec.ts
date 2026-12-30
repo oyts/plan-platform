@@ -207,8 +207,10 @@ test('PC plan settings and task forms reuse dates, checklist, categorization and
  await sheet.getByRole('textbox',{name:'开始时间',exact:true}).fill('09:17');await sheet.getByRole('button',{name:'选择结束时间',exact:true}).click();
  const time=page.getByRole('dialog',{name:'结束时间',exact:true});
  await expect(time.locator('.star-time-head,.star-time-mark')).toHaveCount(0);
- await expect(time.getByRole('listbox',{name:'小时'})).toHaveCSS('height','142px');
- await time.getByRole('listbox',{name:'小时'}).getByRole('option',{name:'10',exact:true}).click();await time.getByRole('listbox',{name:'分钟'}).getByRole('option',{name:'37',exact:true}).click();
+ await expect(time.getByRole('spinbutton',{name:'小时'})).toHaveAttribute('aria-valuetext','10');
+ const minuteWheel=time.getByRole('spinbutton',{name:'分钟'});await minuteWheel.press('End');
+ for(let step=0;step<4;step++)await minuteWheel.press('PageUp');
+ await minuteWheel.press('ArrowUp');await minuteWheel.press('ArrowUp');
  await expect(time.getByText('10:37',{exact:true})).toBeVisible();await page.screenshot({path:info.outputPath('pc-plan-time-picker.png')});await time.getByRole('button',{name:'应用时间'}).click();
  await choose(sheet.getByRole('combobox',{name:'标签',exact:true}),'料理准备');await date(sheet.getByRole('button',{name:/^日期/}),'日期','2026-11-25');
  await sheet.getByRole('button',{name:'添加验收项'}).click();
@@ -224,30 +226,32 @@ test('PC plan settings and task forms reuse dates, checklist, categorization and
  await edit.getByLabel('分类',{exact:true}).fill('自定义新类');await edit.getByRole('button',{name:'保存修改'}).click();await expect(edit).not.toBeVisible();expect(f.writes.at(-1)?.body).toMatchObject({category:'自定义新类',version:1});
  await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();
  const input=edit.getByRole('textbox',{name:'开始时间',exact:true}), trigger=edit.getByRole('button',{name:'选择开始时间',exact:true});
- await expect(input).toHaveValue('09:17:25');await trigger.focus();await page.keyboard.press('Enter');
+ await expect(input).toHaveValue('09:17');await trigger.focus();await page.keyboard.press('Enter');
  const startPicker=page.getByRole('dialog',{name:'开始时间',exact:true});
- await expect(startPicker.getByRole('listbox',{name:'小时'})).toBeFocused();await page.keyboard.press('ArrowUp');await page.keyboard.press('Tab');await page.keyboard.press('ArrowDown');
- await expect(startPicker.getByText('08:18:25',{exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17:25');await expect(edit).toBeVisible();await expect(trigger).toBeFocused();
- await trigger.click();await startPicker.getByRole('button',{name:'07:00',exact:true}).click();await startPicker.getByRole('button',{name:'应用时间'}).click();await expect(input).toHaveValue('07:00:25');await page.keyboard.press('Escape');
+ await expect(startPicker.getByRole('spinbutton',{name:'小时'})).toBeFocused();await page.keyboard.press('ArrowUp');await page.keyboard.press('Tab');await page.keyboard.press('ArrowDown');
+ await expect(startPicker.getByText('08:18',{exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17');await expect(edit).toBeVisible();await expect(trigger).toBeFocused();
+ await trigger.click();await startPicker.getByRole('button',{name:'07:00',exact:true}).click();await startPicker.getByRole('button',{name:'应用时间'}).click();await expect(input).toHaveValue('07:00');await page.keyboard.press('Escape');
  await newRow.getByRole('button',{name:'删除'}).click();const remove=page.getByRole('dialog',{name:'将任务移入回收站'});await expect(remove).toContainText('新验收任务');await remove.getByRole('button',{name:'移入回收站'}).click();await expect(newRow).toHaveCount(0);
 });
 
-test('Starbound Windows plan time keeps the two wheels, seconds and focus',async({page},info)=>{
+test('Starbound Windows plan time keeps minute precision, cyclic wheels and focus',async({page},info)=>{
  const f=await setup(page,{theme:'stars'});await page.setViewportSize({width:410,height:680});await navigate(page,'/plans/alpha');
  await page.locator('.task-row').filter({hasText:'练习备菜'}).getByRole('button',{name:'编辑'}).click();
  const editor=page.getByRole('dialog',{name:'编辑任务'}),input=editor.getByRole('textbox',{name:'开始时间',exact:true}),trigger=editor.getByRole('button',{name:'选择开始时间',exact:true});
  await trigger.press('Enter');
- const dialog=page.getByRole('dialog',{name:'开始时间',exact:true}),hours=dialog.getByRole('listbox',{name:'小时'}),minutes=dialog.getByRole('listbox',{name:'分钟'});
+ const dialog=page.getByRole('dialog',{name:'开始时间',exact:true}),hours=dialog.getByRole('spinbutton',{name:'小时'}),minutes=dialog.getByRole('spinbutton',{name:'分钟'});
  await expect(dialog.locator('.star-time-head')).toHaveCSS('background-image',/linear-gradient/);
  await expect(dialog.locator('.star-time-mark[aria-hidden=true]')).toHaveCount(2);
- await expect(hours).toBeFocused();await expect(hours.getByRole('option',{selected:true})).toHaveCSS('background-color','rgb(250, 233, 235)');
- await expect(minutes.getByRole('option',{selected:true})).toHaveCSS('background-color','rgb(231, 239, 253)');
+ await expect(hours).toBeFocused();
+ await expect(hours).toHaveAttribute('aria-valuetext','09');await expect(minutes).toHaveAttribute('aria-valuetext','17');
+ await expect(dialog.locator('.time-column').first().locator('.cycle-time-band')).toHaveCSS('background-color','rgb(250, 233, 235)');
+ await expect(dialog.locator('.time-column').last().locator('.cycle-time-band')).toHaveCSS('background-color','rgb(231, 239, 253)');
  await page.keyboard.press('ArrowUp');await page.keyboard.press('Tab');await page.keyboard.press('ArrowDown');
- await expect(dialog.locator('[aria-live=polite]')).toHaveText('08:18:25');
+ await expect(dialog.locator('.time-preview')).toHaveText('08:18');
  await dialog.screenshot({path:info.outputPath('starbound-time-narrow.png')});
- await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17:25');await expect(trigger).toBeFocused();
+ await page.keyboard.press('Escape');await expect(input).toHaveValue('09:17');await expect(trigger).toBeFocused();
  await trigger.click();await dialog.getByRole('button',{name:'07:00'}).click();await dialog.getByRole('button',{name:'应用时间'}).click();
- await expect(input).toHaveValue('07:00:25');await expect(trigger).toBeFocused();expect(f.writes).toHaveLength(0);
+ await expect(input).toHaveValue('07:00');await expect(trigger).toBeFocused();expect(f.writes).toHaveLength(0);
 });
 
 for(const native of [true,false]) test(`Starbound plan date preserves required ISO selection on ${native?'Windows':'Web'}`,async({page},info)=>{

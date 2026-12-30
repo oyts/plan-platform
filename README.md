@@ -23,7 +23,7 @@ Plan Cabin（计划舱）是一个开源多用户计划与时间管理应用，�
 
 ## 版本与客户端渠道
 
-**当前正式版为 [0.1.33](https://github.com/oyts/plan-platform/releases/tag/v0.1.33)**。`main` 包含正式版之后的航天蓝 Logo 源码更新。Windows 已提供简约与「星下同路」主题，桌宠和网页、手机的后续界面优化仍在计划中。
+**当前正式版为 [0.1.35](https://github.com/oyts/plan-platform/releases/tag/v0.1.35)**。Windows、网页和受邀 Android 提供简约与「星下同路」主题，采用航天蓝 Logo。Android 构建号为 39，服务端 API 为 0.1.33（协议 1）。桌宠仍在计划中。
 
 | 平台 | 获取方式 |
 | --- | --- |

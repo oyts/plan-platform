@@ -1,11 +1,11 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
-import {usesDesktopWorkspaceLayout,usesWebWorkspaceLayout,usesWorkspaceLayout} from './workspaceLayout';
+import {usesAndroidPilotLayout,usesDesktopWorkspaceLayout,usesWebPilotLayout,usesWebWorkspaceLayout,usesWorkspaceLayout} from './workspaceLayout';
 import {uiPreferences} from './uiPreferences';
 import {compileStyle,parse} from '@vue/compiler-sfc';
 import notice from './components/PcWorkNotice.vue?raw';
 
 const platform=vi.hoisted(()=>({windows:false,android:false}));
-vi.mock('./desktop',()=>({isDesktop:()=>platform.windows,isNativeClient:()=>platform.windows||platform.android}));
+vi.mock('./desktop',()=>({isAndroid:()=>platform.android,isDesktop:()=>platform.windows,isNativeClient:()=>platform.windows||platform.android}));
 const previous=uiPreferences.theme;
 afterEach(()=>{platform.windows=false;platform.android=false;uiPreferences.theme=previous;});
 
@@ -26,6 +26,15 @@ describe('shared workspace platform boundaries',()=>{
     for(const theme of ['simple','stars'] as const){
       uiPreferences.theme=theme;
       expect([usesDesktopWorkspaceLayout(),usesWebWorkspaceLayout(),usesWorkspaceLayout()]).toEqual(expected);
+      const paths=['/', '/todos', '/schedule', '/plans', '/plans/example/studio', '/routes', '/mainlines', '/route-progress',
+        '/ai', '/stats', '/records', '/route-records', '/reviews', '/reflection', '/weekly-review', '/exports',
+        '/settings', '/sync', '/offline', '/overview', '/reminders',
+        '/templates', '/organize', '/feedback', '/help', '/help/demo', '/desktop', '/learn', '/learn/ai'];
+      const web=!android&&!windows;
+      expect(paths.map(usesAndroidPilotLayout)).toEqual(paths.map(() => android));
+      expect(paths.map(usesWebPilotLayout)).toEqual(paths.map(() => web));
+      expect(usesAndroidPilotLayout('/login')).toBe(false);
+      expect(usesWebPilotLayout('/login')).toBe(false);
     }
   });
 });

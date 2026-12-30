@@ -155,7 +155,7 @@ test('PC reminder rules handle independent reads, conflicts and explicit reload 
  await panel.getByLabel('到点提醒',{exact:true}).check();
  await panel.getByRole('button',{name:'选择每日收尾时间'}).click();
  const timeDialog=page.getByRole('dialog',{name:'每日收尾时间'});
- await expect(timeDialog.getByRole('listbox',{name:'小时'})).toBeFocused();
+ await expect(timeDialog.getByRole('spinbutton',{name:'小时'})).toBeFocused();
  await timeDialog.getByRole('button',{name:'18:00'}).click();
  await timeDialog.getByRole('button',{name:'应用时间'}).click();
  await panel.getByLabel('待办收尾提醒',{exact:true}).check();
@@ -179,7 +179,7 @@ test('Starbound Windows reminder time uses minutes and explicit apply',async({pa
  const panel=rules(page),trigger=panel.getByRole('button',{name:'选择每日收尾时间'}),input=panel.getByRole('textbox',{name:'每日收尾时间',exact:true});
  const dialog=page.getByRole('dialog',{name:'每日收尾时间'});
  await trigger.click();await dialog.getByRole('button',{name:'18:00'}).click();
- await expect(dialog.locator('.star-time-head [aria-live=polite]')).toHaveText('18:00');
+ await expect(dialog.locator('.star-time-head .time-preview')).toHaveText('18:00');
  await dialog.screenshot({path:info.outputPath('starbound-time-reminder.png')});
  await dialog.getByRole('button',{name:'取消'}).click();await expect(input).toHaveValue('22:30');await expect(trigger).toBeFocused();
  await trigger.click();await dialog.getByRole('button',{name:'18:00'}).click();await dialog.getByRole('button',{name:'应用时间'}).click();

@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue';
 import { WEEKDAYS } from '@/restDays';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 defineProps<{ disabled?: boolean; wide?: boolean }>();
 const days = defineModel<number[]>({ required: true });
-const starLayout = computed(usesStarboundFields);
+const starLayout = useStarboundFields();
 </script>
 <template>
   <fieldset class="rest-days" :class="{'rest-days--wide':wide,'rest-days--star':starLayout}" :disabled="disabled">
@@ -14,7 +13,7 @@ const starLayout = computed(usesStarboundFields);
   </fieldset>
 </template>
 <style scoped>
-.rest-days{min-width:0;margin:0;padding:12px;border:1px solid #d7dce4}.rest-days legend{padding:0 6px;color:#343840;font-size:.85rem;font-weight:700}.weekdays{display:flex;flex-wrap:wrap;gap:6px}.weekdays label{display:flex;align-items:center;gap:6px;padding:8px;border:1px solid #9ba3b0;background:#fff;color:#343840;cursor:pointer}.weekdays label.selected{border-color:#002fa7;color:#002fa7;background:#e8eeff}.weekdays input{width:16px;min-height:16px;height:16px;margin:0;accent-color:#002fa7}.rest-days p{margin:10px 0 0;font-size:.78rem;line-height:1.6;color:#667085}.rest-days:disabled{opacity:.65}
+.rest-days{min-width:0;margin:0;padding:12px;border:1px solid var(--line-strong)}.rest-days legend{padding:0 6px;color:var(--ink);font-size:.85rem;font-weight:700}.weekdays{display:flex;flex-wrap:wrap;gap:6px}.weekdays label{display:flex;align-items:center;gap:6px;padding:8px;border:1px solid var(--line-strong);background:var(--paper);color:var(--ink);cursor:pointer}.weekdays label.selected{border-color:var(--blue);color:var(--blue);background:var(--blue-soft)}.weekdays input{width:16px;min-height:16px;height:16px;margin:0;accent-color:var(--blue)}.rest-days p{margin:10px 0 0;font-size:.78rem;line-height:1.6;color:var(--muted)}.rest-days:disabled{opacity:.65}
 </style>
 <style scoped>
 .rest-days--wide{container-type:inline-size;border-radius:8px}

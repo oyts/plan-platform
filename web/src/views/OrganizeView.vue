@@ -9,8 +9,8 @@ import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import {validPlanDate} from '@/pcPlanFields';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import type {PageResponse,Plan,MainlineItem,Todo} from '@/types';
 type RouteSummary={id:string;name:string;version:number;paused:boolean;archived:boolean;deletedAt:string|null;total:number;completed:number};
 type Preview={checksum:string;tasks:number;stages:number;tags:number;milestones:number;changes:{id:string;title:string;beforeDate:string;afterDate:string;beforeMinutes:number;afterMinutes:number;beforeTag:string|null;afterTag:string|null}[];protectedItems:{id:string;title:string;reason:string}[];warnings:string[]};
@@ -33,7 +33,8 @@ const noteDetails=computed(()=>new Map((todos.value?.content??[]).map(item=>{
 })));
 function toggleTodoNote(id:string){if(expandedTodoNotes.value.has(id))expandedTodoNotes.value.delete(id);else expandedTodoNotes.value.add(id);}
 const locked=computed(()=>busy.value||!!pending.value),canApply=computed(()=>ready.value&&!requiresConnection()&&!queue.value&&!busy.value);
-const desk=computed(usesWorkspaceLayout),batchEarliest=shiftDate(localDate(),1);
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/organize')),batchEarliest=shiftDate(localDate(),1);
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/organize') || usesWebPilotLayout('/organize'));
 const placeholder={value:'',label:'请选择'};
 const mainTabs=[{value:'COPY',label:'计划复制'},{value:'BATCH',label:'批量调整'},{value:'HISTORY',label:'历史查询'}];
 const historyTabs=[{value:'ROUTES',label:'路线与步骤'},{value:'TODOS',label:'待办'}];
@@ -143,7 +144,7 @@ onMounted(()=>run(async()=>{pending.value=await readPrivateDraft<Pending>(scope,
   await Promise.all([loadPlans(),loadRoutes()]);if(context())ready.value=true;
 }));
 </script>
-<template><div class="page organize-page" :class="{'organize-page--simple':desk,'organize-page--star':usesStarboundFields()}">
+<template><div class="page organize-page" :class="{'organize-page--simple':desk,'organize-page--star':starSurfaces}">
   <header class="page-head"><div><h1>编排与历史</h1><p v-if="!desk">复用结构、调整未来节奏，让长期目标按自己的时间推进。</p></div><router-link class="btn organize-sync" to="/sync">查看同步队列</router-link></header>
   <p v-if="error" class="error-text" role="alert">{{error}}</p><p v-if="notice" role="status">{{notice}}</p>
   <p v-if="queue" class="helper-text">当前设备有 {{queue}} 项本地操作。先处理同步，再进行复制或批量调整；不会自动清空队列。</p>
@@ -220,7 +221,7 @@ onMounted(()=>run(async()=>{pending.value=await readPrivateDraft<Pending>(scope,
   <nav v-if="desk&&inHistory" class="organize-history-tabs" aria-label="历史分类">
     <button v-for="entry in historyTabs" :key="entry.value" class="btn" type="button" :aria-pressed="tab===entry.value" :disabled="locked" @click="openTab(entry.value)">{{entry.label}}</button>
   </nav>
-  <section v-if="tab==='ROUTES'" class="section organize-history" aria-labelledby="organize-routes-heading"><h2 id="organize-routes-heading">{{desk?'查询路线':'长路线查询'}}</h2><p v-if="!desk">按服务器分页读取，不一次下载全部路线内容。依赖解锁仍依据服务端完整关系判断。</p><form class="form-grid organize-route-filters" @submit.prevent="searchRoutes"><label>搜索路线<input v-model="routeSearch" maxlength="120"/></label><ScheduleSelect v-if="desk" v-model="routeState" label="路线状态" :options="routeStates" :disabled="busy||reads.routes.loading"/><label v-else>路线状态<select aria-label="路线状态" v-model="routeState"><option value="ACTIVE">未归档（含暂停）</option><option value="PAUSED">暂停中</option><option value="ARCHIVED">已归档</option><option value="TRASH">回收站</option></select></label><button class="btn" :disabled="busy||reads.routes.loading||reads.steps.loading">查询路线</button></form>
+  <section v-if="tab==='ROUTES'" class="section organize-history" aria-labelledby="organize-routes-heading"><h2 id="organize-routes-heading">{{desk?'查询路线':'长路线查询'}}</h2><p v-if="!desk">步骤达到前置条件后才会解锁。</p><form class="form-grid organize-route-filters" @submit.prevent="searchRoutes"><label>搜索路线<input v-model="routeSearch" maxlength="120"/></label><ScheduleSelect v-if="desk" v-model="routeState" label="路线状态" :options="routeStates" :disabled="busy||reads.routes.loading"/><label v-else>路线状态<select aria-label="路线状态" v-model="routeState"><option value="ACTIVE">未归档（含暂停）</option><option value="PAUSED">暂停中</option><option value="ARCHIVED">已归档</option><option value="TRASH">回收站</option></select></label><button class="btn" :disabled="busy||reads.routes.loading||reads.steps.loading">查询路线</button></form>
     <div v-show="desk" class="organize-result-head"><h3>路线结果</h3><div id="organize-route-pages"></div></div>
     <p v-if="desk&&reads.routes.loading" role="status">正在查询路线…</p>
     <div v-if="desk&&reads.routes.error" class="organize-read-error"><p class="error-text" role="alert">{{reads.routes.error}}</p><button type="button" class="btn" @click="retryRead('routes')">重试路线查询</button></div>

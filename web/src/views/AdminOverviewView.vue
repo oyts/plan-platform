@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import {computed,onMounted,ref} from 'vue';import {api,apiMessage} from '@/api/client';import {adminNavigation} from '@/adminCenter';
 import GrowthMetricsPanel from '@/components/GrowthMetricsPanel.vue';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAdminWorkspaceLayout } from '@/workspaceLayout';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 interface Overview{observedAt:string;members:number;enabledMembers:number;activeInvitations:number;queuedAi:number;runningAi:number;openFeedback:number}
 const value=ref<Overview|null>(null),error=ref(''),busy=ref(false);
-const desk=computed(usesDesktopWorkspaceLayout);
+const desk=computed(usesAdminWorkspaceLayout);
+const starSurfaces=useStarboundFields();
 async function load(){
   if(busy.value)return;
   busy.value=true;error.value='';
@@ -16,7 +17,7 @@ async function load(){
 onMounted(load);
 </script>
 <template>
-<div v-if="desk" class="page pc-admin-home" :class="{'pc-admin-home--star':usesStarboundFields()}">
+<div v-if="desk" class="page pc-admin-home" :class="{'pc-admin-home--star':starSurfaces}">
   <header class="pc-admin-heading">
     <div><h1>管理总览</h1><p>汇总账号和服务状态。成员的私人计划、对话与备份内容保持私密。</p></div>
     <button class="btn" type="button" :disabled="busy" @click="load">{{error ? '重新读取总览' : '刷新总览'}}</button>

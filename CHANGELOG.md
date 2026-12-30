@@ -4,6 +4,12 @@
 
 - 航天蓝切角舱门 Logo 已同步到客户端和 Web/PWA 源码。星下同路的双轨作为独立页首纹样。
 
+## 0.1.35 — 2026-12-30
+
+- Windows、网页与受邀 Android 同批更新，Android 构建号为 39。API 继续使用 0.1.33。
+- 时刻控件统一到时分，手机自定义取色，修正窄窗布局和保存后立即重开的显示。
+- [发布说明](docs/release-0135.md) · [GitHub Release](https://github.com/oyts/plan-platform/releases/tag/v0.1.35)
+
 ## 0.1.33 — 2026-12-19
 
 - Windows 星下同路主题更新工作区与管理面板，统一控件、选中态和窄窗交互。

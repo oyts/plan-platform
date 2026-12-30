@@ -11,7 +11,10 @@ const groups=[
 ].map(group=>({...group,fields:runtimeFields.filter(field=>group.keys.includes(field.key))}));
 const policy=ref<RuntimePolicy|null>(null),draft=reactive<RuntimeLimits>({maxConcurrent:1,queueCapacity:0,maxInputChars:16000,maxOutputTokens:4096,totalOutputTokens:8192,timeoutSeconds:60});
 const busy=ref(false),error=ref(''),notice=ref(''),preview=ref(false),confirmed=ref(false),audit=ref<{items:RuntimeAudit[];page:number;size:number;total:number}|null>(null),restore=ref<RuntimeAudit|null>(null);
-const dirty=computed(()=>!!policy.value&&JSON.stringify(draft)!==JSON.stringify(policy.value.limits));
+const dirty=computed(()=>{
+  const limits=policy.value?.limits;
+  return !!limits&&runtimeFields.some(({key})=>draft[key]!==limits[key]);
+});
 const differences=computed(()=>policy.value?runtimeDiff(policy.value.limits,restore.value?.before.limits??draft):[]);
 watch(()=>JSON.stringify(draft),()=>{preview.value=false;confirmed.value=false;restore.value=null;});
 async function history(page=0){audit.value=(await api.get('/admin/ai/runtime/audit',{params:{page,size:10}})).data;}

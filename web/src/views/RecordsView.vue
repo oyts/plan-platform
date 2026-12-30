@@ -4,8 +4,8 @@ import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import type { PageResponse, Plan, Tag, Task, TimeEntry, TrashItem } from '@/types';
 import { downloadErrorMessage, downloadFile } from '@/download';
 import { validPlanDate } from '@/pcPlanFields';
-import { usesWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import { formatLedgerSeconds as duration } from '@/scheduleWindow';
 import { localDate, shiftDate } from '@/todos';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
@@ -14,8 +14,12 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import PlanConfirm from '@/components/PlanConfirm.vue';
 const props = defineProps<{ routeOnly?: boolean }>();
 
-const desktop = computed(() => !props.routeOnly && usesWorkspaceLayout());
-const routeDesktop = computed(() => props.routeOnly && usesWorkspaceLayout());
+const path=props.routeOnly?'/route-records':'/records';
+const portableLayout=usesAndroidPilotLayout(path)||usesWebPilotLayout(path);
+const workspaceLayout=() => usesWorkspaceLayout() || usesAndroidPilotLayout(path);
+const desktop = computed(() => !props.routeOnly && workspaceLayout());
+const routeDesktop = computed(() => props.routeOnly && workspaceLayout());
+const starSurfaces=provideStarboundFields(() => portableLayout);
 const pane = ref<'ledger' | 'trash'>('ledger');
 const to = ref(localDate()), from = ref(shiftDate(to.value, -29));
 const page = ref(0), compactSize = ref(6), legacySize = ref(20);
@@ -173,7 +177,7 @@ onUnmounted(() => { mounted = false; });
 </script>
 
 <template>
-  <div v-if="desktop||routeDesktop" class="page records-page pc-records" :class="{'pc-records--star':desktop&&usesStarboundFields()}">
+  <div v-if="desktop||routeDesktop" class="page records-page pc-records" :class="{'pc-records--star':starSurfaces&&(desktop||portableLayout)}">
     <header class="page-head"><div><h1>{{routeOnly?'路线记录与恢复':'记录与恢复'}}</h1><p>{{routeOnly?'找回已删除的目标路线与步骤。':'查看周期计划的计时记录，或找回已删除的内容。'}}</p></div></header>
     <div v-if="desktop" class="pc-records-switch" role="group" aria-label="记录分类">
       <button class="btn" type="button" aria-controls="pc-records-ledger" :aria-pressed="pane==='ledger'" @click="pane='ledger'">计时流水</button>
@@ -278,6 +282,9 @@ onUnmounted(() => { mounted = false; });
 .pc-records :is(h1,h2,p){margin:0}.pc-records h2{font-size:1.125rem}
 .pc-records-switch{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .pc-records .btn,.pc-records :deep(.calendar-trigger),.pc-records :deep(.select-trigger){min-height:36px;padding-block:6px}
+@media(max-width:700px) {
+ .pc-records .btn,.pc-records :deep(.calendar-trigger),.pc-records :deep(.select-trigger){min-height:44px}
+}
 .pc-records-switch .btn[aria-pressed=true]{border-color:var(--blue);background:var(--blue-soft);color:var(--blue);font-weight:700}
 .pc-records :is(button,[tabindex]):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .pc-records-card{min-width:0;padding:14px 16px;border:1px solid var(--line);border-radius:9px;background:var(--paper)}

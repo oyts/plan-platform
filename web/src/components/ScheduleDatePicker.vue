@@ -2,12 +2,13 @@
 import { computed, nextTick, ref, useId } from 'vue';
 import { localDate, shiftDate } from '@/todos';
 import { scheduleWeek, validScheduleDate } from '@/scheduleWindow';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 import { uiPreferences } from '@/uiPreferences';
 
-const props=withDefaults(defineProps<{modelValue:string; min?:string; max?:string; label?:string; required?:boolean; disabled?:boolean; describedBy?:string; invalid?:boolean; today?:string}>(),{label:'补做日期'});
+const props=withDefaults(defineProps<{modelValue:string; min?:string; max?:string; label?:string; required?:boolean; disabled?:boolean; describedBy?:string; invalid?:boolean; today?:string; touch?:boolean; workspaceTheme?:boolean}>(),{label:'补做日期'});
 const emit=defineEmits<{'update:modelValue':[date:string]}>();
-const starPicker=computed(()=>usesDesktopWorkspaceLayout()&&uiPreferences.theme==='stars');
+const inheritedTheme=useStarboundFields();
+const starPicker=computed(()=>inheritedTheme.value||((props.touch||props.workspaceTheme)&&uiPreferences.theme==='stars'));
 const id=useId(), calendar=ref<HTMLDialogElement>(), trigger=ref<HTMLButtonElement>();
 const today=()=>props.today||localDate();
 const active=ref(today()), isOpen=ref(false);
@@ -81,7 +82,7 @@ function gridKey(event:KeyboardEvent){
       <span :id="`${id}-value`">{{ modelValue || '请选择日期' }}</span>
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 4v4m8-4v4M4 10h16m-11 4h.01m4 0h.01m-4 3h.01"/></svg>
     </button>
-    <dialog :id="`${id}-calendar`" ref="calendar" class="schedule-calendar" :class="{ 'schedule-calendar--star':starPicker }" :aria-labelledby="`${id}-heading`" @cancel.prevent="close" @click.self="close">
+    <dialog :id="`${id}-calendar`" ref="calendar" class="schedule-calendar" :class="{ 'schedule-calendar--star':starPicker, 'schedule-calendar--touch':touch }" :aria-labelledby="`${id}-heading`" @cancel.prevent="close" @click.self="close">
       <section>
         <header>
           <h2 :id="`${id}-heading`">选择{{ label }}</h2>
@@ -111,6 +112,11 @@ function gridKey(event:KeyboardEvent){
 <style scoped>
 .calendar-label { display:block; margin-bottom:6px; color:var(--muted); font-size:.8rem; font-weight:650; }
 .calendar-trigger { display:flex; justify-content:space-between; gap:8px; align-items:center; width:100%; min-height:42px; padding:8px 11px; border:1px solid var(--line-strong); border-radius:7px; background:#fff; color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; text-align:left; cursor:pointer; }
+.calendar-trigger>span { white-space:nowrap; }
+@media(max-width:430px) {
+  .calendar-trigger { gap:4px; padding-inline:7px; font-size:.82rem; }
+  .calendar-trigger svg { flex:0 0 16px; width:16px; height:16px; }
+}
 .calendar-trigger:focus-visible,.calendar-day:focus-visible { outline:2px solid #002fa7; outline-offset:2px; }
 svg { width:16px; fill:none; stroke:#002fa7; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 .schedule-calendar { width:min(calc(100vw - 32px),345px); max-height:calc(100dvh - 32px); padding:0; color:var(--ink); border:1px solid var(--line-strong); border-radius:10px; background:#fff; }
@@ -157,4 +163,10 @@ svg { width:16px; fill:none; stroke:#002fa7; stroke-width:1.7; stroke-linecap:ro
 .schedule-date-control--star .calendar-trigger:focus-visible,.schedule-calendar--star button:focus-visible { z-index:1; outline:2px solid #2557bd; outline-offset:1px; }
 .schedule-calendar--star footer { padding-top:10px; border-top:1px solid #ece4f0; }
 .schedule-calendar--star footer .btn { min-height:36px; padding:6px 9px; color:#332344; border:1px solid #cdbbdb; border-radius:8px; background:#fff; }
+.schedule-calendar--touch { width:min(calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)),360px); max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow:auto; }
+.schedule-calendar--touch section { padding-inline:8px; }
+.schedule-calendar--touch.schedule-calendar--star header { margin-inline:-8px; }
+.schedule-calendar--touch td { padding:1px; }
+.schedule-calendar--touch :is(.picker-month .arrow,.calendar-day,footer .btn) { min-height:44px; }
+.schedule-calendar--touch .picker-month .arrow { min-width:44px; }
 </style>

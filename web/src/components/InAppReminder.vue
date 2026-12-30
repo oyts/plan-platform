@@ -8,6 +8,7 @@ import { localDate } from '@/todos';
 import { reminderCount, reminderDefaults, reminderDismissKey, type DailySummary } from '@/dailyExperience';
 import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
 import PcWorkNotice from './PcWorkNotice.vue';
+defineProps<{ workspaceNotice?: boolean }>();
 const settings = ref(reminderDefaults()); const summary = ref<DailySummary|null>(null); const dismissed = ref('');
 const owner = currentQueueOwner(), scope = serverScope();
 const key = reminderDismissKey(scope,owner ?? '');
@@ -39,7 +40,8 @@ onMounted(() => { void refresh(); timer=window.setInterval(refresh,5*60*1000); w
 onUnmounted(() => { active=false; window.clearInterval(timer); window.removeEventListener('online',refresh); document.removeEventListener('visibilitychange',refresh); window.removeEventListener('plan-platform:reminders-changed',refresh); window.removeEventListener('storage',storage); });
 </script>
 <template>
-  <PcWorkNotice v-if="visible&&usesDesktopWorkspaceLayout()" kind="reminder" :title="`有 ${count} 项未完成事项`" :message="scopeText">
+  <slot v-if="$slots.default" :visible="visible" :count="count" :description="scopeText" :dismiss="dismiss" />
+  <PcWorkNotice v-else-if="visible&&(workspaceNotice||usesDesktopWorkspaceLayout())" kind="reminder" :title="`有 ${count} 项未完成事项`" :message="scopeText">
     <router-link class="btn primary" to="/overview">查看事项</router-link><button type="button" class="btn notice-quiet" @click="dismiss">今天不再提示</button>
   </PcWorkNotice>
   <aside v-else-if="visible" class="in-app-reminder" aria-label="站内事项提醒">

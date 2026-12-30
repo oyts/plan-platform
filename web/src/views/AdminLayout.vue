@@ -4,15 +4,17 @@ import {useRouter} from 'vue-router';
 import {api,apiMessage,currentQueueOwner,serverScope} from '@/api/client';
 import {workspaceEntry} from '@/workspace';
 import {adminNavigation} from '@/adminCenter';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import { usesAdminWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import ThemeNavIcon from '@/ui-foundation/ThemeNavIcon.vue';
 import BrandMark from '@/components/BrandMark.vue';
 const router=useRouter(),ready=ref(false),allowed=ref(false),error=ref('');let active=true;
+const starSurfaces=provideStarboundFields(usesAdminWorkspaceLayout);
 async function verify(){ready.value=false;allowed.value=false;error.value='';const owner=currentQueueOwner(),scope=serverScope();try{const r=await api.get<{allowed:boolean}>('/admin/access');if(active&&owner===currentQueueOwner()&&scope===serverScope())allowed.value=r.data.allowed===true;}catch(e){if(active)error.value=apiMessage(e);}finally{if(active)ready.value=true;}}
 async function personal(){await router.push(await workspaceEntry());}
 onMounted(verify);onUnmounted(()=>{active=false;});
 </script>
-<template><div class="admin-shell" :class="{'pc-admin-shell':usesDesktopWorkspaceLayout()}"><header class="admin-header"><div><strong><BrandMark/>计划舱</strong><span>管理中心</span></div><button class="btn" @click="personal">返回个人工作区</button></header>
+<template><div class="admin-shell" :class="{'pc-admin-shell':usesAdminWorkspaceLayout(),'admin-shell--star':starSurfaces}"><header class="admin-header"><div><strong><BrandMark/>计划舱</strong><span>管理中心</span></div><button class="btn" @click="personal">返回个人工作区</button></header>
 <p v-if="!ready" class="admin-gate" role="status">正在联网核对管理权限…</p><section v-else-if="!allowed" class="admin-gate" role="alert"><h1>管理中心暂不可访问</h1><p>{{error||'当前账号没有管理权限。'}}</p><p>管理操作需要联网并经服务端验证；不会使用离线缓存或提交同步队列。</p><button class="btn" @click="verify">重新核对权限</button></section>
 <div v-else class="admin-body"><nav class="admin-nav" aria-label="管理导航"><router-link v-for="item in adminNavigation" :key="item.path" :to="item.path" :class="{selected:router.currentRoute.value.path===item.path}"><ThemeNavIcon :path="item.path"/><strong>{{item.label}}</strong><span>{{item.description}}</span></router-link></nav><section class="admin-content" aria-label="管理内容"><router-view/></section></div></div></template>
 <style scoped>
@@ -21,4 +23,15 @@ onMounted(verify);onUnmounted(()=>{active=false;});
 </style>
 <style scoped>
 @media(max-width:680px){.pc-admin-shell .admin-nav a{display:flex;align-items:center;gap:5px;min-height:38px;padding-block:5px}}
+.admin-shell--star .admin-nav .selected{border-inline-start-color:var(--blue);background:#efe4f7}
+.admin-shell--star .admin-nav a:not(.selected):hover{background:#f9f2fa}
+.pc-admin-shell .admin-nav a:focus-visible{outline-offset:-3px}
+@media(max-width:680px),(max-height:500px) and (pointer:coarse){
+  .pc-admin-shell .admin-header{padding:10px 12px;align-items:center;gap:8px}
+  .pc-admin-shell .admin-header>div{gap:2px}
+  .pc-admin-shell .admin-header span{font-size:1rem}
+  .pc-admin-shell .admin-header .btn{min-height:40px}
+  .pc-admin-shell .admin-nav a{min-height:44px}
+  .pc-admin-shell .admin-content :deep(.page){padding-inline:12px}
+}
 </style>

@@ -5,12 +5,13 @@ import {api,apiMessage} from '@/api/client';
 import {capabilityGuide,healthSummary} from '@/helpModel';
 import {getDesktopInfo,isNativeClient,isAndroid} from '@/desktop';
 import {useAuthStore} from '@/stores/auth';
-import {usesWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import {version} from '../../package.json';
 import ReleaseHistory from '@/components/ReleaseHistory.vue';
 const auth=useAuthStore(),health=ref<ReturnType<typeof healthSummary>|null>(null),error=ref(''),busy=ref(false),checked=ref(''),installed=ref(''),alive=ref(true);
-const desk=computed(usesWorkspaceLayout),route=useRoute(),reading=ref(false),deviceError=ref('');
+const desk=computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/help')),route=useRoute(),reading=ref(false),deviceError=ref('');
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/help') || usesWebPilotLayout('/help'));
 let historyFrame=0;
 function focusHistory(){
   cancelAnimationFrame(historyFrame);
@@ -39,7 +40,7 @@ onMounted(()=>{void readDevice();focusHistory();});
 async function check(){if(busy.value)return;busy.value=true;error.value='';health.value=null;checked.value='';try{const value=healthSummary((await api.get('/health',{timeout:5000})).data);if(alive.value){health.value=value;checked.value=new Date().toLocaleString('zh-CN');}}catch(e){if(alive.value)error.value=apiMessage(e);}finally{if(alive.value)busy.value=false;}}
 </script>
 <template>
-  <div class="page help-page" :class="{'pc-help-page':desk,'pc-help-page--star':usesStarboundFields()}">
+  <div class="page help-page" :class="{'pc-help-page':desk,'pc-help-page--star':starSurfaces}">
     <template v-if="desk">
       <header class="page-head">
         <h1>帮助与版本</h1>
@@ -50,13 +51,13 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
         <div class="help-start-grid">
           <div><router-link class="btn primary" :to="auth.user?'/learn':'/login'">{{auth.user?'打开使用教学':'登录后打开教学'}}</router-link><p>跟着步骤练习三种规划模式</p></div>
           <div><router-link class="btn" to="/help/demo">开始 3—5 分钟演示</router-link><p>使用示例，不改计划或扣 AI 次数</p></div>
-          <div><router-link class="btn" to="/help#release-history" @click="focusHistory">查看版本说明与历史</router-link><p>回看各版改动与使用说明</p></div>
+          <div><router-link class="btn" to="/help#release-history" @click="focusHistory">查看版本历史</router-link></div>
         </div>
       </section>
       <section class="help-card" aria-labelledby="pc-help-version">
         <h2 id="pc-help-version">设备与服务器</h2>
         <dl class="help-device-facts">
-          <div v-if="isNativeClient()"><dt>本机安装 · Windows</dt><dd><strong>{{installed|| (reading?'正在读取…':'暂未读取')}}</strong>
+          <div v-if="isNativeClient()"><dt>本机安装 · {{isAndroid()?'Android':'Windows'}}</dt><dd><strong>{{installed|| (reading?'正在读取…':'暂未读取')}}</strong>
             <p v-if="deviceError" class="helper-text" role="alert">{{deviceError}}</p>
             <button v-if="deviceError" class="btn" type="button" @click="readDevice">重新读取安装版本</button>
           </dd></div>
@@ -73,7 +74,7 @@ async function check(){if(busy.value)return;busy.value=true;error.value='';healt
       <ReleaseHistory compact/>
     </template>
     <template v-else>
-    <header class="page-head"><div><h1>帮助与版本</h1><p>从选一种规划方式开始。这里也说明数据保存、离线和更新的边界。</p></div><router-link class="btn" :to="auth.user?'/learn':'/login'">{{auth.user?'打开使用教学':'返回登录'}}</router-link></header>
+    <header class="page-head"><h1>帮助与版本</h1><router-link class="btn" :to="auth.user?'/learn':'/login'">{{auth.user?'打开使用教学':'返回登录'}}</router-link></header>
     <section class="help-start"><div class="help-number" aria-hidden="true">01</div><div><h2>先看一段本地演示</h2><p>用合成案例体验周期计划、目标路线和今日待办；AI 部分为固定示例，不调用接口、不扣次数，也不改变你的计划。</p><router-link class="btn primary" to="/help/demo">开始 3—5 分钟演示</router-link></div></section>
     <ReleaseHistory/>
     <section class="section" aria-labelledby="help-version"><header class="section-title"><h2 id="help-version">当前设备与服务器</h2><button class="btn" type="button" :disabled="busy" @click="check">{{busy?'检查中…':'检查服务器版本'}}</button></header><div class="help-version-grid"><div><span>页面资源</span><strong>{{version}}</strong><p>{{isNativeClient()?(isAndroid()?'Android':'Windows'):'Web / PWA'}} · {{isNativeClient()?`安装版本：${installed||'尚未读取'}`:'浏览器页面，没有原生安装版本'}}</p></div><div aria-live="polite"><span>服务器 API</span><strong>{{health?health.version:'尚未确认'}}</strong><p v-if="health">API {{health.apiVersion}} · 本次检查 {{checked}}</p><p v-else>只报告实际检查结果；未检查或离线不代表服务正常。</p><p v-if="error" class="error-text">{{error}}</p></div></div><p class="help-note">页面与安装包版本相同不代表服务器已升级。此处检查不下载更新、不更改连接，也不证明全部业务健康。原生客户端更新仍在“客户端”页面主动检查，自动下载默认关闭。</p><router-link v-if="isNativeClient()" class="btn help-client-link" to="/desktop">客户端连接与更新</router-link></section>

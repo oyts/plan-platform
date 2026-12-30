@@ -1,16 +1,23 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId, watch, type CSSProperties } from 'vue';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
+import AppSheet from './AppSheet.vue';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 import { uiPreferences } from '@/uiPreferences';
+import { isAndroid, isNativeClient } from '@/desktop';
+import { useMobileLayout } from '@/useMobileLayout';
 
-const props = defineProps<{ modelValue:string; label:string; options:readonly {value:string;label:string}[]; disabled?:boolean; placeholder?:string }>();
+const props = defineProps<{ modelValue:string; label:string; options:readonly {value:string;label:string}[]; disabled?:boolean; placeholder?:string; touch?:boolean; workspaceTheme?:boolean }>();
 const emit = defineEmits<{ 'update:modelValue':[value:string] }>();
 const id=useId();
 const open=ref(false), current=ref(0), list=ref<HTMLElement>();
 const trigger=ref<HTMLButtonElement>(), group=ref<HTMLElement>();
 const placement=ref<CSSProperties>();
 const selected=computed(()=>props.options.findIndex(option=>option.value===props.modelValue));
-const starSelect=computed(()=>usesDesktopWorkspaceLayout()&&uiPreferences.theme==='stars');
+const inheritedTheme=useStarboundFields();
+const mobile=useMobileLayout();
+const coarsePointer=window.matchMedia('(pointer: coarse)');
+const touchUI=computed(()=>props.touch||isAndroid()||(!isNativeClient()&&mobile.value&&coarsePointer.matches));
+const starSelect=computed(()=>inheritedTheme.value||((touchUI.value||props.workspaceTheme)&&uiPreferences.theme==='stars'));
 let lastKey=0, query='';
 const optionId=(i:number)=>`${id}-option-${i}`;
 function place(){
@@ -33,7 +40,7 @@ function place(){
   placement.value={top:upward?'auto':`${anchor.bottom-bounds.top+gap}px`,bottom:upward?`${bounds.bottom-anchor.top+gap}px`:'auto',maxHeight:`min(15rem, 38dvh, ${Math.max(0,Math.floor(upward?above:below))}px)`,boxSizing:'border-box'};
 }
 watch([open,starSelect],([shown,star],_,cleanup)=>{
-  if(!shown||!star){placement.value=undefined;return;}
+  if(!shown||!star||touchUI.value){placement.value=undefined;return;}
   const update=(event?:Event)=>{if(event?.target!==list.value)place();};
   place();void nextTick(()=>{update();});
   window.addEventListener('resize',update);window.addEventListener('scroll',update,true);
@@ -54,6 +61,7 @@ function close(){open.value=false;query='';}
 function show(){if(!props.disabled&&props.options.length){open.value=true;move(selected.value);}}
 function choose(i:number){const option=props.options[i];if(option)emit('update:modelValue',option.value);close();}
 watch(()=>props.disabled,disabled=>{if(disabled)close();});
+watch(touchUI,close);
 function key(event:KeyboardEvent) {
   switch(event.key) {
     case 'ArrowDown': case 'ArrowUp':
@@ -83,6 +91,22 @@ function key(event:KeyboardEvent) {
 <template>
   <div ref="group" class="schedule-select" :class="{ 'schedule-select--star':starSelect }">
     <span :id="`${id}-label`" class="select-label">{{ label }}</span>
+    <template v-if="touchUI">
+      <button class="select-trigger select-touch-trigger" type="button" aria-haspopup="dialog"
+        :aria-labelledby="`${id}-label ${id}-value`" :aria-expanded="open" :aria-controls="`${id}-dialog`"
+        :disabled="disabled || !options.length" @click="show">
+        <span :id="`${id}-value`">{{ options[selected]?.label ?? placeholder ?? '请选择' }}</span>
+        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4"/></svg>
+      </button>
+      <AppSheet :id="`${id}-dialog`" class="select-sheet" :open="open" :title="label" :title-id="`${id}-title`"
+        :initial-focus="selected<0 ? '.select-sheet-option' : '[aria-pressed=true]'" fit-web-viewport @close="close">
+        <div class="select-sheet-options" role="group" :aria-labelledby="`${id}-title`">
+          <button v-for="(option, index) in options" :key="option.value" class="select-sheet-option"
+            type="button" :aria-pressed="option.value===modelValue" @click="choose(index)">{{ option.label }}</button>
+        </div>
+      </AppSheet>
+    </template>
+    <template v-else>
     <button ref="trigger" class="select-trigger" type="button" role="combobox" :aria-labelledby="`${id}-label`" aria-haspopup="listbox"
       :aria-expanded="open" :aria-controls="`${id}-options`" :aria-activedescendant="open ? optionId(current) : undefined"
       :disabled="disabled || !options.length" @click="open ? close() : show()" @keydown="key" @blur="close">
@@ -94,6 +118,7 @@ function key(event:KeyboardEvent) {
         :aria-selected="option.value===modelValue" :class="{ 'select-option--active':current===index, 'select-option--empty':starSelect&&option.value==='' }" @pointermove="current=index"
         @mousedown.prevent @click="choose(index)">{{ option.label }}</li>
     </ul>
+    </template>
   </div>
 </template>
 
@@ -106,6 +131,30 @@ function key(event:KeyboardEvent) {
 .select-trigger[aria-expanded=true] { border-color:var(--blue); }
 .select-trigger:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
 .select-trigger:disabled { opacity:.55; cursor:not-allowed; }
+.select-touch-trigger { min-height:44px; }
+dialog.app-sheet.select-sheet[open], dialog.app-sheet.select-sheet.app-sheet--web-fit[open] {
+  inset:auto 0 var(--web-sheet-bottom,0px); width:min(100%,36rem); margin-inline:auto;
+  height:auto; max-height:min(28rem,calc(var(--web-sheet-height,100dvh) - env(safe-area-inset-top) - 12px));
+  border:0; border-radius:14px 14px 0 0; border-top:3px solid var(--blue);
+}
+.select-sheet :deep(.sheet-content) {
+  flex:0 1 auto; min-height:0; overflow:auto; padding-bottom:max(12px,env(safe-area-inset-bottom));
+}
+.select-sheet-options { display:grid; gap:6px; }
+.select-sheet-option {
+  position:relative; min-height:44px; width:100%; padding:10px 38px 10px 12px;
+  border:1px solid var(--line-strong); border-radius:8px; background:var(--paper,#fff);
+  color:var(--ink); cursor:pointer; text-align:start; overflow-wrap:anywhere;
+}
+.select-sheet-option[aria-pressed=true] { color:var(--blue); background:var(--blue-soft); font-weight:700; }
+.select-sheet-option[aria-pressed=true]::after {
+  content:""; position:absolute; top:50%; inset-inline-end:14px; width:12px; height:7px;
+  border-bottom:2px solid currentColor; border-left:2px solid currentColor; transform:translateY(-70%) rotate(-45deg);
+}
+.select-sheet-option:focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.schedule-select--star .select-sheet-option { border-color:#c9b5dc; }
+.schedule-select--star .select-sheet-option[aria-pressed=true] { color:#321d53; background:#eee6fa; border-color:#7650a2; }
+.schedule-select--star .select-sheet-option:focus-visible { outline-color:#2557bd; }
 .select-options { position:absolute; inset:auto 0; top:calc(100% + 5px); z-index:16; max-height:min(15rem,38dvh); overflow:auto; list-style:none; margin:0; padding:4px; border:1px solid var(--line-strong); border-radius:7px; background:var(--paper,#fff); box-shadow:0 4px 12px #14245115; }
 .select-options li { line-height:1.35; padding:8px 9px; border-radius:4px; cursor:pointer; overflow-wrap:anywhere; }
 .select-options li[aria-selected=true] { font-weight:700; color:var(--blue); }

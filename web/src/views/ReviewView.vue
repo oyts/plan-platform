@@ -5,14 +5,15 @@ import { api, apiMessage, currentQueueOwner, serverScope } from '@/api/client';
 import type { PageResponse, Plan, Reflection } from '@/types';
 import { downloadErrorMessage, downloadFile } from '@/download';
 import { validPlanDate } from '@/pcPlanFields';
-import { usesWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAndroidPilotLayout, usesWebPilotLayout, usesWorkspaceLayout } from '@/workspaceLayout';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import { localDate, shiftDate } from '@/todos';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 
-const desktop = computed(usesWorkspaceLayout);
+const desktop = computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/reviews'));
+const starSurfaces=provideStarboundFields(() => usesAndroidPilotLayout('/reviews') || usesWebPilotLayout('/reviews'));
 const plans = ref<Plan[]>([]);
 const planId = ref('');
 const reviewDate = ref('');
@@ -165,7 +166,7 @@ onUnmounted(() => { active = false; window.removeEventListener('beforeunload', b
 </script>
 
 <template>
-  <div v-if="desktop" class="page review-page pc-review" :class="{'pc-review--star':usesStarboundFields()}">
+  <div v-if="desktop" class="page review-page pc-review" :class="{'pc-review--star':starSurfaces}">
     <header class="page-head"><div><h1>每日复盘</h1><p>记录今天的进展，给明天留一件可以开始的事。</p></div></header>
     <p v-if="plansLoading" class="pc-review-card pc-review-muted" role="status">正在读取计划…</p>
     <div v-else-if="plansError" class="pc-review-card pc-review-state"><p class="error-text" role="alert">{{ plansError }}</p><button class="btn" type="button" @click="loadPlans">重新读取计划</button></div>

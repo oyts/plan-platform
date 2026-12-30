@@ -6,19 +6,21 @@ import {formatLedgerSeconds, scheduleCarryoverParams, schedulePages, scheduleWee
 import LocalBadge from '@/components/LocalBadge.vue';
 import AppSheet from '@/components/AppSheet.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { provideStarboundFields } from '@/ui-foundation/starboundFields';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import { useMobileLayout } from '@/useMobileLayout';
 import { requiresConnection } from '@/connectionState';
 import { isPlanRestDay, restDaySummary } from '@/restDays';
-import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
 import { localDate, shiftDate } from '@/todos';
 import type { Milestone, Plan, Progress, Task, PageResponse } from '@/types';
 
 const route = useRoute();
-const mobile = useMobileLayout();
+const narrow = useMobileLayout();
+const mobile = computed(() => narrow.value || usesAndroidPilotLayout(route.path));
 const router = useRouter();
-const desk = computed(usesWorkspaceLayout);
+const desk = computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout(route.path));
+const starSchedule = provideStarboundFields(() => usesWebPilotLayout(route.path) || usesAndroidPilotLayout(route.path));
 const plans = ref<Plan[]>([]);
 const planId = ref(typeof route.query.plan === 'string' ? route.query.plan : '');
 const anchor = ref(validScheduleDate(route.query.date) ? route.query.date : localDate());
@@ -246,10 +248,10 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
 </script>
 
 <template>
-  <div class="page schedule-page" :class="{ 'schedule-focus': desk, 'schedule-focus--star': usesStarboundFields() }">
+  <div class="page schedule-page" :class="{ 'schedule-focus': desk, 'schedule-focus--star': starSchedule }">
     <header class="page-head schedule-head">
       <div><p v-if="!desk" class="eyebrow">SCHEDULE / DATE RAIL</p><h1>执行日程</h1><p>{{ desk ? '一周内的计划任务与补做安排。' : '原计划、补做任务和实际用时在同一条日期轨道上查看。' }}</p><p v-if="activePlan" class="helper-text">{{ restDaySummary(activePlan.restDays) }} · <router-link :to="`/plans/${planId}`">编辑计划设置</router-link></p></div>
-      <ScheduleSelect v-if="desk" class="plan-picker" label="显示计划" :model-value="planId" :options="planOptions" :disabled="busy || !plans.length" @update:model-value="changePlan"/>
+      <ScheduleSelect v-if="desk" :touch="mobile && (usesWebWorkspaceLayout() || usesAndroidPilotLayout(route.path))" class="plan-picker" label="显示计划" :model-value="planId" :options="planOptions" :disabled="busy || !plans.length" @update:model-value="changePlan"/>
       <label v-else class="plan-picker">当前计划<select :value="planId" @change="changePlan(($event.target as HTMLSelectElement).value)"><option v-for="plan in plans" :key="plan.id" :value="plan.id">{{ plan.name }}</option></select></label>
     </header>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
@@ -283,7 +285,7 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
             <p v-else class="rail-empty">{{ desk && loading ? '读取中…' : desk && error ? '本日日程尚未读取。' : dayKind(date).startsWith('休息日') ? '休息日可安排补做' : '没有安排任务' }}</p>
           </article>
         </section>
-        <component :is="mobile ? AppSheet : 'aside'" ref="inspector" :class="{ 'schedule-inspector': !mobile }" :open="Boolean(selected)" :title="selected?.title || '任务详情'" title-id="schedule-task-title" :busy="busy" :fit-web-viewport="mobile&&usesWebWorkspaceLayout()" @close="selected = null">
+        <component :is="mobile ? AppSheet : 'aside'" ref="inspector" :class="{ 'schedule-inspector': !mobile }" :open="Boolean(selected)" :title="selected?.title || '任务详情'" title-id="schedule-task-title" :busy="busy" :fit-web-viewport="mobile && (usesWebWorkspaceLayout() || usesAndroidPilotLayout(route.path))" @close="selected = null">
           <div v-if="selected" :class="{ 'sheet-form': mobile }">
             <p v-if="!desk" class="eyebrow">TASK / INSPECTOR</p><span v-else class="inspector-plan">{{ planNames.get(selected.planId) }}</span><h2>{{ selected.title }}</h2><LocalBadge :state="selected.localState"/>
             <p class="inspector-meta">{{ selectedDay }} · {{ selected.tagName ?? selected.category }} · 计划 {{ selected.plannedMinutes }} 分钟</p>
@@ -296,7 +298,7 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
             <label v-else-if="selected.acceptance.length" class="inspector-label">验收标准
               <span v-for="(item, index) in selected.acceptance" :key="item" class="check acceptance-check"><input v-model="draft.acceptanceChecks[index]" type="checkbox" />{{ item }}</span>
             </label>
-            <ScheduleSelect v-if="desk" v-model="draft.status" label="执行状态" :options="stateOptions" :disabled="busy"/>
+            <ScheduleSelect v-if="desk" :touch="mobile && (usesWebWorkspaceLayout() || usesAndroidPilotLayout(route.path))" v-model="draft.status" label="执行状态" :options="stateOptions" :disabled="busy"/>
             <label v-else>执行状态<select v-model="draft.status"><option value="PENDING">待开始</option><option value="RUNNING">进行中</option><option value="PAUSED">已暂停</option><option value="PARTIAL">部分完成</option><option value="SKIPPED">已跳过</option><option value="COMPLETED">已完成</option></select></label>
             <div v-if="desk" class="inspector-note">
               <label for="schedule-note">执行备注 <span>选填</span></label>
@@ -305,7 +307,7 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
             <label v-else>执行备注<textarea v-model="draft.note" rows="3" placeholder="记录结果、阻塞或下次调整。" /></label>
             <div class="button-row"><button v-if="selected.progress.status !== 'RUNNING'" class="btn" :disabled="busy || requiresConnection()" @click="timer('start', selected.progress)">开始计时</button><button v-else class="btn" :disabled="busy || requiresConnection()" @click="timer('pause', selected.progress)">暂停计时</button><button class="btn primary" :disabled="busy || requiresConnection()" @click="saveState">保存状态</button></div>
             <div class="inspector-rule" />
-            <ScheduleDatePicker v-if="desk" v-model="draft.deferTo" :min="selected.date" :disabled="busy"/>
+            <ScheduleDatePicker v-if="desk" :touch="mobile && (usesWebWorkspaceLayout() || usesAndroidPilotLayout(route.path))" v-model="draft.deferTo" :min="selected.date" :disabled="busy"/>
             <label v-else>补做日期<input v-model="draft.deferTo" type="date" :min="selected.date" /></label>
             <button class="btn" :disabled="busy || !draft.deferTo || requiresConnection() || (desk && selected.progress.status==='RUNNING')" @click="deferTask">安排补做</button>
             <p class="helper-text">{{ desk ? '补做可安排在休息日，任务仍会保留原安排日期。' : '补做可以安排在休息日；原计划会标记为已延期，不会重复计入当天任务。' }}</p>
@@ -330,6 +332,14 @@ onMounted(async () => { loading.value=true;try { await loadPlans(); ready.value=
 <style scoped>
 .schedule-focus .plan-picker { flex:0 1 16rem; min-width:min(100%,13rem); }
 .schedule-focus .schedule-controls { align-items:center; padding:10px 13px; gap:8px; }
+@media(max-width:700px),(max-height:500px) and (pointer:coarse) {
+  .schedule-focus .schedule-controls {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px;
+  }
+  .schedule-focus .schedule-controls>.week-readout { grid-column:1/-1; }
+  .schedule-focus .schedule-controls>.btn { min-width:0; min-height:44px; padding-inline:5px; white-space:nowrap; }
+  .schedule-focus--star .schedule-controls>.btn.primary::before { display:none; }
+}
 .week-readout { flex:1 0 auto; display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 13px; padding-inline:4px; }
 .week-readout b { color:#002fa7; }
 .schedule-focus .week-readout span { display:inline; margin:0; color:var(--muted); font-size:.84rem; font-variant-numeric:tabular-nums; }

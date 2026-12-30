@@ -9,8 +9,10 @@ import './mobile.css';
 import './ui-foundation/product-stars.css';
 import './ui-foundation/modern.css';
 import './ui-foundation/character.css';
+import './workspace-pilot.css';
 import { setupPwa } from './pwa';
-import { initializeDesktop, isNativeClient as isDesktop, isAndroid } from './desktop';
+import { initializeDesktop, isNativeClient as isDesktop, isAndroid, nativeInvoke } from './desktop';
+import { usesAndroidPilotLayout } from './workspaceLayout';
 import { initializeClientUpdates, checkClientUpdate } from './clientUpdates';
 import { workspace, workspaceEntry } from './workspace';
 import { workspaceHome } from './workspaceModel';
@@ -37,10 +39,16 @@ async function bootstrap(): Promise<void> {
     const openReminder=async()=>{if(!auth.user)return;const {nativeInvoke}=await import('./desktop');const path=await nativeInvoke<unknown>('reminder_take_path');if(validReminderPath(path))await router.push(path);};
     await androidApp.addListener('appStateChange',({isActive})=>{if(isActive){void openReminder();void checkClientUpdate('automatic');}});
     window.addEventListener('plan-platform:reminder-ready',()=>{void openReminder();});
-    await androidApp.addListener('backButton', ({ canGoBack }) => {
-      const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
-      if (dialog) { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
+    await androidApp.addListener('backButton', async ({ canGoBack }) => {
       const path = router.currentRoute.value.path;
+      const pilot = usesAndroidPilotLayout(path);
+      if (pilot && await nativeInvoke<boolean>('dismiss_soft_keyboard').catch(() => false)) return;
+      if (path !== router.currentRoute.value.path) return;
+      const dialogs = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+      const dialog = dialogs[pilot ? dialogs.length - 1 : 0];
+      const colorEditor = (dialog ?? document).querySelector<HTMLElement>('[data-inline-color-editor]');
+      if (colorEditor?.getClientRects().length) { colorEditor.dispatchEvent(new Event('cancel-inline-color')); return; }
+      if (dialog) { dialog.dispatchEvent(new Event('cancel', { cancelable: true })); return; }
       if (['/', '/routes', '/todos', '/login'].includes(path)) {
         if (window.confirm('退出计划舱？正在运行的计时不会因此停止。')) void androidApp.exitApp();
       } else if (canGoBack) router.back();

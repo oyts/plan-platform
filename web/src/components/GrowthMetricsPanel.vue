@@ -4,7 +4,7 @@ import ScheduleDatePicker from './ScheduleDatePicker.vue';
 import {validScheduleDate} from '@/scheduleWindow';
 import {usesWorkspaceLayout} from '@/workspaceLayout';
 const props=defineProps<{compact?:boolean}>();
-const useCalendar=usesWorkspaceLayout;
+const useCalendar=()=>props.compact===true||usesWorkspaceLayout();
 const range=ref(metricRange()),growth=ref<GrowthReport|null>(null),website=ref<WebsiteReport|null>(null),busy=ref(false),error=ref('');
 const allowed=ref(metricRange(90));
 const presets=[{days:0,label:'昨日'},{days:7,label:'近7日'},{days:30,label:'近30日'}];

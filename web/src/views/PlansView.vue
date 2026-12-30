@@ -7,8 +7,8 @@ import RestDaysPicker from '@/components/RestDaysPicker.vue';
 import { restDaySummary } from '@/restDays';
 import { useAuthStore } from '@/stores/auth';
 import { validPlanDate } from '@/pcPlanFields';
-import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
-import {usesStarboundFields} from '@/ui-foundation/starboundFields';
+import {usesAndroidPilotLayout,usesWebPilotLayout,usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanTagColor from '@/components/PlanTagColor.vue';
@@ -20,8 +20,8 @@ const draft=reactive({name:'',description:'',startDate:today,endDate:today,overa
 const auth = useAuthStore();
 const showCreate = ref(false);
 const loading = ref(true), loaded = ref(false), loadError = ref('');
-const desk = computed(usesWorkspaceLayout);
-const starSurfaces = computed(usesStarboundFields);
+const desk = computed(() => usesWorkspaceLayout() || usesAndroidPilotLayout('/plans'));
+const starSurfaces = provideStarboundFields(() => usesWebPilotLayout('/plans') || usesAndroidPilotLayout('/plans'));
 const palette=ref(defaultTagPalette()),overallColorValid=ref(true);
 watch([showCreate,desk],([open,simple])=>{
   if(!open||!simple)return;
@@ -66,9 +66,9 @@ onMounted(load);
           <div><strong>{{plan.name}}</strong><p v-if="desk" class="plan-date-range"><time :datetime="plan.startDate">{{plan.startDate}}</time><span>至</span><time :datetime="plan.endDate">{{plan.endDate}}</time></p><p v-else>{{plan.startDate}}—{{plan.endDate}}</p><p class="helper-text">{{ restDaySummary(plan.restDays) }}</p><LocalBadge :state="plan.localState"/><p v-if="plan.localOnly" class="helper-text">本地新计划，同步成功后可进入并添加任务。</p></div>
           <div class="plan-progress"><span>{{plan.completedCount}}/{{plan.taskCount}}</span><i><b :style="{width:plan.taskCount?`${plan.completedCount/plan.taskCount*100}%`:'0%'}"/></i></div>
         </article>
-        <p v-if="loaded && !loading && !loadError && !plans.length" class="empty">创建第一个计划后，它会显示在这里。</p>
+        <p v-if="loaded && !loading && !loadError && !plans.length" class="empty">暂无计划。</p>
       </section>
-      <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" :open="showCreate" title="新建计划" title-id="create-plan-title" :busy="busy" @close="showCreate=false">
+      <AppSheet :fit-web-viewport="usesWebWorkspaceLayout() || usesAndroidPilotLayout('/plans')" :open="showCreate" title="新建计划" title-id="create-plan-title" :busy="busy" @close="showCreate=false">
       <form class="plan-create-form" @submit.prevent="create">
         <p v-if="error" class="error-text" role="alert">{{error}}</p>
         <router-link class="btn" to="/ai?mode=PLAN">使用 AI 构建周期计划</router-link>

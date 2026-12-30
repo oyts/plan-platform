@@ -10,17 +10,19 @@ import ScheduleDatePicker from '@/components/ScheduleDatePicker.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import PlanGrowText from '@/components/PlanGrowText.vue';
 import PlanConfirm from '@/components/PlanConfirm.vue';
-import {usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
+import {useCompactWorkspacePilot,usesWebPilotLayout,usesWorkspaceLayout,usesWebWorkspaceLayout} from '@/workspaceLayout';
 import { validScheduleDate } from '@/scheduleWindow';
 import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { uiPreferences } from '@/uiPreferences';
 
 const route=useRoute();
 function dateLink() { return typeof route.query.date==='string' && validScheduleDate(route.query.date) ? route.query.date : ''; }
 const date = ref(dateLink() || localDate()); const filter = ref('OPEN'); const query = ref('');
 const rows = ref<Todo[]>([]); const loading = ref(false); const busy = ref(false); const error = ref('');
 const quickTitle = ref(''); const page = ref(0); const pageSize = 10;
-const desk = computed(usesWorkspaceLayout);
-const starField = computed(usesStarboundFields);
+const compactWorkspace = useCompactWorkspacePilot(() => '/todos');
+const desk = computed(() => usesWorkspaceLayout() || compactWorkspace.value);
+const starField = computed(() => usesStarboundFields() || ((usesWebPilotLayout('/todos') || compactWorkspace.value) && uiPreferences.theme === 'stars'));
 const selectedRange = ref<string>();
 const range = computed({
   get:() => selectedRange.value ?? (dateLink() ? 'DAY' : (desk.value || typeof route.query.focus === 'string' ? 'INBOX' : 'DAY')),
@@ -34,10 +36,12 @@ const rangeOptions = [
   { value:'RECENT', label:'截至此日的近 31 天' },
   { value:'TRASH', label:'回收站' },
 ];
+const rangeLabel = computed(() => rangeOptions.find(option => option.value === range.value)?.label ?? '');
 const groupPageSize = 6, groupPages = reactive<Record<'open' | 'done' | 'trash', number>>({ open:0, done:0, trash:0 });
 const editorOpen = ref(false); const editing = ref<Todo | null>(null);
 const trashTarget = ref<Todo | null>(null), trashConfirmError = ref('');
 const draft = reactive({ title: '', note: '', dueDate: localDate(), done: false });
+const saveDisabled = computed(() => busy.value || !draft.title.trim() || (desk.value && !!draft.dueDate && !validScheduleDate(draft.dueDate)));
 let requestNumber = 0;
 let pendingFocus = typeof route.query.focus==='string' ? route.query.focus : '';
 const period = computed(() => ({
@@ -156,27 +160,38 @@ async function confirmTrash() {
   } else trashConfirmError.value=error.value||'无法移入回收站，请刷新后再试。';
 }
 </script>
-<template><div class="page todos-page" :class="{'pc-todos':desk,'pc-todos--star':desk&&starField}">
+<template><div class="page todos-page" :class="{'pc-todos':desk,'pc-todos--star':desk&&starField,'compact-todos-page':compactWorkspace}">
   <template v-if="desk">
     <header class="pc-todo-head">
-      <div><h1>今日待办</h1><p>随手记一件事，日期和备注都可以以后再补。</p></div>
-      <nav aria-label="待办工具">
+      <div><h1>今日待办</h1><p v-if="!compactWorkspace">随手记一件事，日期和备注都可以以后再补。</p></div>
+      <button v-if="compactWorkspace && range !== 'TRASH'" class="btn todo-add" type="button" :disabled="busy" @click="openEditor()">添加待办</button>
+      <component :is="compactWorkspace ? 'details' : 'nav'" :class="{'todo-tools':compactWorkspace}" aria-label="待办工具">
+        <summary v-if="compactWorkspace" class="todo-menu-trigger" aria-label="更多待办工具">更多</summary>
+        <div v-if="compactWorkspace" class="todo-menu-items">
+          <router-link class="btn" to="/organize">查询更早的待办历史</router-link>
+          <router-link class="btn" to="/ai?mode=TODO">使用 AI 构建今日待办</router-link>
+        </div>
+        <template v-else>
         <router-link class="btn" to="/organize">查询更早的待办历史</router-link>
         <router-link class="btn" to="/ai?mode=TODO">使用 AI 构建今日待办</router-link>
-      </nav>
+        </template>
+      </component>
     </header>
     <section class="pc-todo-workspace" aria-label="记录和筛选待办">
-      <form v-if="range !== 'TRASH'" class="pc-todo-quick" :class="{ 'pc-todo-quick--star':starField }" @submit.prevent="quickAdd">
-        <label :class="{ 'starbound-field':starField }">快速记录<input v-model="quickTitle" maxlength="180" placeholder="输入待办标题" :disabled="busy" required/></label>
+      <form v-if="range !== 'TRASH'" class="pc-todo-quick" :class="{ 'pc-todo-quick--star':starField }" :data-mobile-quick-record="compactWorkspace ? '' : undefined" @submit.prevent="quickAdd">
+        <label :class="{ 'starbound-field':starField }"><span :class="{'todo-hidden-label':compactWorkspace}">快速记录</span><input v-model="quickTitle" maxlength="180" :placeholder="compactWorkspace ? '快速记录待办' : '输入待办标题'" :disabled="busy" required/></label>
         <button class="btn primary" :disabled="busy || !quickTitle.trim()">记一件事</button>
-        <button class="btn" type="button" :disabled="busy" @click="openEditor()">添加待办</button>
+        <button v-if="!compactWorkspace" class="btn" type="button" :disabled="busy" @click="openEditor()">添加待办</button>
       </form>
-      <div class="pc-todo-controls" :class="{'pc-todo-controls--no-date':range==='INBOX' || range==='TRASH'}">
-        <ScheduleSelect v-model="range" label="日期范围" :options="rangeOptions" :disabled="busy"/>
-        <ScheduleDatePicker v-if="range === 'DAY' || range === 'RECENT'" v-model="date" label="查看日期" :disabled="busy" required/>
+      <component :is="compactWorkspace ? 'details' : 'div'" :class="{'todo-filters':compactWorkspace}">
+        <summary v-if="compactWorkspace"><strong>筛选</strong><span>{{ rangeLabel }}<template v-if="query.trim()"> · 有搜索条件</template></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
+        <div class="pc-todo-controls" :class="{'pc-todo-controls--no-date':range==='INBOX' || range==='TRASH'}">
+        <ScheduleSelect v-model="range" label="日期范围" :options="rangeOptions" :disabled="busy" :touch="compactWorkspace" :workspace-theme="usesWebPilotLayout('/todos')"/>
+        <ScheduleDatePicker v-if="range === 'DAY' || range === 'RECENT'" v-model="date" label="查看日期" :disabled="busy" :touch="compactWorkspace" :workspace-theme="usesWebPilotLayout('/todos')" required/>
         <label :class="{ 'starbound-field':starField }">搜索<input v-model="query" type="search" placeholder="标题或备注"/></label>
-      </div>
-      <p v-if="range === 'RECENT'" class="pc-todo-scope">{{period.from}} 至 {{period.to}}</p>
+        </div>
+        <p v-if="range === 'RECENT'" class="pc-todo-scope">{{period.from}} 至 {{period.to}}</p>
+      </component>
     </section>
     <div ref="pcList" class="pc-todo-lists">
       <p v-if="error && !editorOpen" class="error-text" role="alert">{{ error }}</p>
@@ -196,7 +211,7 @@ async function confirmTrash() {
                 {{status.title}} <span>{{status.count}} 项</span>
               </button>
             </div>
-            <nav v-if="pcGroup.pages > 1" :aria-label="`${pcGroup.title}分页`">
+            <nav v-if="!compactWorkspace && pcGroup.pages > 1" :aria-label="`${pcGroup.title}分页`">
               <button class="btn" type="button" :disabled="pcGroup.page === 0 || loading" @click="groupPages[pcGroup.id]=pcGroup.page-1">上一页</button>
               <span role="status">{{pcGroup.page+1}} / {{pcGroup.pages}} 页</span>
               <button class="btn" type="button" :disabled="pcGroup.page+1 >= pcGroup.pages || loading" @click="groupPages[pcGroup.id]=pcGroup.page+1">下一页</button>
@@ -206,20 +221,31 @@ async function confirmTrash() {
             <article v-for="row in pcGroup.visible" :key="row.id" class="pc-todo-item" :class="{'pc-todo-item--done':row.done,'pc-todo-item--deleted':row.deleted}">
               <input v-if="!row.deleted" type="checkbox" :checked="row.done" :aria-label="`${row.done ? '重新打开' : '完成'} ${row.title}`" :disabled="busy || row.localOnly || !!row.localState" @change="toggle(row,$event)"/>
               <div class="pc-todo-copy">
-                <h3>{{row.title}}</h3><small>{{row.dueDate ?? '未安排日期'}}</small><LocalBadge :state="row.localState"/>
-                <details v-if="row.note"><summary>备注</summary><p>{{row.note}}</p></details>
+                <button v-if="compactWorkspace && !row.deleted && !busy && !row.localOnly && !row.localState" type="button" class="todo-row-editor" :aria-label="`编辑 ${row.title}`" @click="openEditor(row)">
+                  <strong>{{row.title}}</strong><small>{{row.dueDate ?? '未安排日期'}}</small>
+                </button>
+                <template v-else><h3>{{row.title}}</h3><small>{{row.dueDate ?? '未安排日期'}}</small></template><LocalBadge :state="row.localState"/>
+                <details v-if="row.note && (!compactWorkspace || row.deleted || row.localOnly || row.localState)"><summary>备注</summary><p>{{row.note}}</p></details>
               </div>
-              <div class="pc-todo-actions">
+              <component v-if="!compactWorkspace || row.deleted || (!row.localOnly && !row.localState)" :is="compactWorkspace && !row.deleted ? 'details' : 'div'" class="pc-todo-actions" :class="{'todo-item-menu':compactWorkspace && !row.deleted}" :name="compactWorkspace && !row.deleted ? 'todo-item-options' : undefined">
+                <summary v-if="compactWorkspace && !row.deleted" class="todo-menu-trigger" :aria-label="`操作 ${row.title}`">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="16" cy="10" r="1.5"/></svg>
+                </summary>
                 <template v-if="!row.deleted">
-                  <button class="btn" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="openEditor(row)">编辑</button>
+                  <button v-if="!compactWorkspace" class="btn" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="openEditor(row)">编辑</button>
                   <router-link v-if="row.dueDate && !row.done && !row.localOnly && !row.localState" class="btn" :to="{path:'/ai',query:{mode:'TODO',target:row.id}}">AI 调整</router-link>
                   <button class="btn danger" type="button" :disabled="busy || row.localOnly || !!row.localState" @click="askTrash(row)">移入回收站</button>
                 </template>
                 <button v-else class="btn" type="button" :disabled="busy || !!row.localState" @click="update(row,{deleted:false})">恢复待办</button>
-              </div>
+              </component>
             </article>
             <p v-if="!pcGroup.count" class="pc-todo-empty">{{query.trim() ? '没有匹配的待办。' : pcGroup.id === 'trash' ? '回收站为空。' : pcGroup.id === 'done' ? '还没有已完成的待办。' : '没有待完成的待办。'}}</p>
           </div>
+          <nav v-if="compactWorkspace && pcGroup.pages > 1" class="todo-page-footer" :aria-label="`${pcGroup.title}分页`">
+            <button class="btn" type="button" :disabled="pcGroup.page === 0 || loading" @click="groupPages[pcGroup.id]=pcGroup.page-1">上一页</button>
+            <span role="status">{{pcGroup.page+1}} / {{pcGroup.pages}} 页</span>
+            <button class="btn" type="button" :disabled="pcGroup.page+1 >= pcGroup.pages || loading" @click="groupPages[pcGroup.id]=pcGroup.page+1">下一页</button>
+          </nav>
         </section>
       </template>
     </div>
@@ -242,7 +268,31 @@ async function confirmTrash() {
     <div v-if="filtered.length" class="pagination-bar" aria-label="待办分页"><span><template v-if="pages>1">{{ page + 1 }} / {{ pages }} 页 · </template>{{ filtered.length }} 项</span><div v-if="pages>1" class="button-row"><button class="btn" :disabled="page === 0" @click="page--">上一页</button><button class="btn" :disabled="page + 1 >= pages" @click="page++">下一页</button></div></div>
   </section>
   </template>
-  <AppSheet :fit-web-viewport="usesWebWorkspaceLayout()" :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="desk ? '[data-todo-title]' : undefined" @close="editorOpen = false"><form class="sheet-form" :class="{'pc-todo-editor':desk,'pc-todo-editor--star':starField}" @submit.prevent="save"><p v-if="error" class="error-text" role="alert">{{ error }}</p><label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label><div v-if="desk" class="pc-todo-date-editor"><ScheduleDatePicker v-model="draft.dueDate" label="安排日期（选填）" :disabled="busy"/><button v-if="draft.dueDate" type="button" class="btn" :disabled="busy" @click="draft.dueDate=''">清除日期</button><p v-if="editing && !draft.dueDate && !editing.done" class="helper-text">待办无需日期；如要使用 AI 调整，请先安排日期。</p></div><label v-else>安排日期<input v-model="draft.dueDate" type="date" :required="!editing || editing.dueDate !== null"/></label><PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy"/><label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label><label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label><div class="button-row sheet-actions"><button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button><button class="btn primary" :disabled="busy || !draft.title.trim() || (desk && !!draft.dueDate && !validScheduleDate(draft.dueDate))">{{ busy ? '保存中…' : '保存待办' }}</button></div></form></AppSheet>
+  <AppSheet :class="{'compact-todo-sheet':compactWorkspace}" :fit-web-viewport="usesWebWorkspaceLayout() || compactWorkspace" :open="editorOpen" :title="editing ? '编辑待办' : '添加待办'" title-id="todo-editor-title" :busy="busy" :initial-focus="compactWorkspace ? '#todo-editor-title' : desk ? '[data-todo-title]' : undefined" @close="editorOpen = false">
+    <form id="todo-editor-form" class="sheet-form" :class="{'pc-todo-editor':desk,'pc-todo-editor--star':starField}" @submit.prevent="save">
+      <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+      <label>待办标题<input v-model="draft.title" data-todo-title :disabled="desk && busy" required maxlength="180"/></label>
+      <div v-if="desk" class="pc-todo-date-editor">
+        <ScheduleDatePicker v-model="draft.dueDate" label="安排日期（选填）" :disabled="busy" :touch="compactWorkspace" :workspace-theme="usesWebPilotLayout('/todos')"/>
+        <button v-if="draft.dueDate" type="button" class="btn" :disabled="busy" @click="draft.dueDate=''">清除日期</button>
+        <p v-if="editing && !draft.dueDate && !editing.done" class="helper-text">待办无需日期；如要使用 AI 调整，请先安排日期。</p>
+      </div>
+      <label v-else>安排日期<input v-model="draft.dueDate" type="date" :required="!editing || editing.dueDate !== null"/></label>
+      <PlanGrowText v-if="desk" v-model="draft.note" label="备注" :maxlength="2000" :disabled="busy" :touch="compactWorkspace" :workspace-theme="usesWebPilotLayout('/todos')"/>
+      <label v-else>备注<textarea v-model="draft.note" maxlength="2000" rows="4"/></label>
+      <label v-if="editing" class="check"><input v-model="draft.done" type="checkbox" :disabled="desk && busy"/>已完成</label>
+      <div v-if="!compactWorkspace" class="button-row sheet-actions">
+        <button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button>
+        <button class="btn primary" :disabled="saveDisabled">{{ busy ? '保存中…' : '保存待办' }}</button>
+      </div>
+    </form>
+    <template v-if="compactWorkspace" #footer>
+      <div class="button-row compact-todo-editor-actions">
+        <button type="button" class="btn" :disabled="busy" @click="editorOpen = false">取消</button>
+        <button type="submit" form="todo-editor-form" class="btn primary" :disabled="saveDisabled">{{ busy ? '保存中…' : '保存待办' }}</button>
+      </div>
+    </template>
+  </AppSheet>
   <PlanConfirm v-if="desk" :open="!!trashTarget" title="移入待办回收站？" :message="`「${trashTarget?.title??''}」可从待办回收站恢复。`" action="移入回收站" :busy="busy" :error="trashConfirmError" @close="trashTarget=null" @confirm="confirmTrash"/>
 </div></template>
 <style scoped>
@@ -295,6 +345,13 @@ async function confirmTrash() {
 .pc-todo-date-editor p{grid-column:1/-1;margin:0}
 .pc-todo-editor--star .pc-todo-date-editor>.btn{min-height:42px}
 .pc-todo-editor .sheet-actions{justify-content:flex-end}
+.compact-todos-page .btn,.compact-todos-page .pc-todo-workspace :deep(.calendar-trigger),.compact-todos-page .pc-todo-workspace :deep(.select-trigger),.compact-todos-page .pc-todo-workspace input{min-height:44px}
+.compact-todo-editor-actions{justify-content:flex-end;padding:8px 16px max(10px,env(safe-area-inset-bottom))}
+.compact-todos-page .pc-todo-item>input{width:24px;height:36px;min-height:36px;margin:0}
+.compact-todos-page .pc-todo-copy summary{min-height:32px;width:fit-content;padding-block:6px}
+@media(max-width:420px){
+  .compact-todos-page :is(.pc-todo-controls,.pc-todo-controls--no-date){grid-template-columns:minmax(0,1fr)}
+}
 @media(max-width:680px){
   .pc-todo-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
   .pc-todo-controls>label{grid-column:1/-1}
@@ -342,4 +399,36 @@ async function confirmTrash() {
 .pc-todos--star .pc-todo-item+.pc-todo-item{border-color:var(--todo-star-border)}
 .pc-todos--star .pc-todo-item:focus-within{background:var(--todo-star-band)}
 .pc-todos--star :is(a.btn,button.btn,summary,.pc-todo-item>input):focus-visible{outline:2px solid #2557bd;outline-offset:2px}
+.compact-todos-page .pc-todo-head { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:5px; padding:4px 8px; margin-bottom:6px; }
+.compact-todos-page .pc-todo-head h1 { font-size:1.25rem; }
+.compact-todos-page .todo-add { font-size:.8rem; padding-inline:6px; }
+.todo-tools { position:relative; }
+.todo-menu-trigger { display:grid; place-items:center; min-width:44px; min-height:44px; list-style:none; color:var(--blue); cursor:pointer; font-size:.8rem; font-weight:650; }
+.todo-menu-trigger::-webkit-details-marker,.todo-filters summary::-webkit-details-marker { display:none; }
+.todo-menu-trigger svg { width:20px; height:20px; fill:currentColor; }
+.todo-menu-items { position:absolute; z-index:17; inset-block-start:100%; inset-inline-end:0; min-width:190px; display:grid; gap:4px; padding:6px; border:1px solid var(--line-strong); border-radius:8px; background:var(--paper); box-shadow:0 4px 18px #21103522; }
+.todo-menu-items .btn { justify-content:flex-start; }
+.compact-todos-page .pc-todo-workspace { padding:0 8px; }
+.compact-todos-page .pc-todo-quick { grid-template-columns:minmax(0,1fr) auto; gap:6px; padding:6px 0; margin:0; border:0; background:transparent; }
+.compact-todos-page .pc-todo-quick label { grid-column:auto; }
+.todo-hidden-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.todo-filters { border-top:1px solid var(--line); }
+.todo-filters:first-child { border-top:0; }
+.todo-filters summary { min-height:44px; display:flex; align-items:center; gap:8px; cursor:pointer; list-style:none; font-size:.8rem; color:var(--muted); }
+.todo-filters summary strong { flex:none; color:var(--blue); }
+.todo-filters summary span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.todo-filters summary svg { width:16px; flex:none; margin-inline-start:auto; fill:none; stroke:var(--blue); stroke-width:1.5; }
+.todo-filters[open] summary svg { transform:rotate(180deg); }
+.todo-filters[open] { padding-bottom:8px; }
+.compact-todos-page .pc-todo-lists { margin-top:6px; gap:4px; }
+.compact-todos-page .pc-todo-group-head { padding:4px 8px; }
+.compact-todos-page .pc-todo-item:not(.pc-todo-item--deleted) { grid-template-columns:28px minmax(0,1fr) minmax(44px,auto); gap:5px; align-items:center; padding:4px 8px; }
+.compact-todos-page .pc-todo-item:not(.pc-todo-item--deleted) .pc-todo-actions { grid-column:3; }
+.compact-todos-page .pc-todo-item>input { justify-self:center; }
+.todo-row-editor { display:grid; justify-items:start; width:100%; min-height:44px; padding:3px 0; border:0; background:transparent; color:var(--ink); text-align:start; overflow-wrap:anywhere; cursor:pointer; }
+.todo-row-editor strong { max-width:100%; font-size:.94rem; }
+.pc-todo-item--done .todo-row-editor strong { color:var(--muted); }
+.todo-item-menu { display:block; position:relative; text-align:end; }
+.todo-item-menu[open] .btn { display:flex; margin:2px 0; }
+.todo-page-footer { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px; padding:6px; border-top:1px solid var(--line); color:var(--muted); font-size:.8rem; }
 </style>

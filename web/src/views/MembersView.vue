@@ -9,12 +9,13 @@ import PlanTagPill from '@/components/PlanTagPill.vue';
 import ScheduleSelect from '@/components/ScheduleSelect.vue';
 import OperationsView from '@/views/OperationsView.vue';
 import {invitationState,invitationWait} from '@/adminCenter';
-import { usesDesktopWorkspaceLayout } from '@/workspaceLayout';
-import { usesStarboundFields } from '@/ui-foundation/starboundFields';
+import { usesAdminWorkspaceLayout } from '@/workspaceLayout';
+import { useStarboundFields } from '@/ui-foundation/starboundFields';
 
 const rows = ref<Invitation[]>([]); const error = ref(''); const message = ref(''); const busy = ref(false); const oneTimeLink = ref(''); const draft = reactive({ email: '', expiresInHours: 168 });
 const creating = ref(false); const loading = ref(true);
-const desk=computed(usesDesktopWorkspaceLayout),panel=ref<'INVITES'|'MEMBERS'|'AUDIT'>('INVITES'),visited=ref(false);
+const desk=computed(usesAdminWorkspaceLayout),panel=ref<'INVITES'|'MEMBERS'|'AUDIT'>('INVITES'),visited=ref(false);
+const starSurfaces=useStarboundFields();
 const listError=ref(''),filter=ref(''),page=ref(0),revokeTarget=ref<Invitation|null>(null),revokeError=ref(''),linkView=ref(false),renewing=ref(false);
 const PAGE_SIZE=6, sectionTabs=[{key:'INVITES',label:'邀请记录'},{key:'MEMBERS',label:'成员状态'},{key:'AUDIT',label:'操作记录'}] as const;
 const colors={'有效':'#047857','已接受':'#002FA7','已过期':'#98610A','已撤销':'#64748B'} as const;
@@ -43,7 +44,7 @@ onMounted(readList);
 onMounted(()=>{timer=setInterval(()=>now.value=Date.now(),1000);});onUnmounted(()=>clearInterval(timer));
 </script>
 <template>
-  <div class="page members-page" :class="{'pc-members':desk,'pc-members--star':usesStarboundFields()}">
+  <div class="page members-page" :class="{'pc-members':desk,'pc-members--star':starSurfaces}">
     <template v-if="desk">
       <header class="members-heading"><div><h1>成员与邀请</h1><p>管理注册链接、成员登录状态和变更记录。</p></div><button class="btn primary" type="button" :disabled="busy" @click="createInvite">{{uncertain?'核对上次邀请':'创建邀请'}}</button></header>
       <nav class="members-tabs" aria-label="成员与邀请功能"><button v-for="item in sectionTabs" :key="item.key" class="btn" type="button" :aria-pressed="panel===item.key" @click="showPanel(item.key)">{{item.label}}</button></nav>
