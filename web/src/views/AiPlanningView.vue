@@ -26,6 +26,7 @@ import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import '@/components/pcAi.css';
 import { modeExamples, type WorkspaceContent } from '@/aiWorkbench';
 import { useAuthStore } from '@/stores/auth';
+import { isDesktop } from '@/desktop';
 const route = useRoute(), router = useRouter();
 const auth = useAuthStore();
 const shelf = ref<InstanceType<typeof AiWorkspaceShelf>>();
@@ -121,7 +122,7 @@ function assistant(turnId?: string) {
 function onscreen(element: HTMLElement) {
   const bounds = element.getBoundingClientRect();
   const transcript = chatScroll.value?.getBoundingClientRect();
-  if (!transcript || !bounds.height || document.visibilityState !== 'visible') return false;
+  if (!transcript || !bounds.height || document.visibilityState !== 'visible' || (isDesktop() && !document.hasFocus())) return false;
   const heading = element.querySelector('strong');
   const title = heading?.getBoundingClientRect();
   const top = Math.max(transcript.top, desktopHeaderOffset.value);
@@ -246,7 +247,7 @@ watch(() => [session.value?.id, latestTurn.value?.id, latestTurn.value?.state] a
   const previous = assistant(oldLatest);
   const follows = id === oldId && previous && (onscreen(previous) || nearTranscriptEnd());
   await nextTick();
-  if (document.visibilityState === 'visible' && follows && !routeReply.value && !activeReplyJump) goToReply(latest);
+  if (document.visibilityState === 'visible' && (!isDesktop() || document.hasFocus()) && follows && !routeReply.value && !activeReplyJump) goToReply(latest);
   scheduleRead();
 });
 watch(activeUnread, scheduleRead, {flush:'post'});
@@ -539,12 +540,13 @@ watch([routeReply,()=>session.value?.id,linkedTurnExists], ([target,id,found]) =
 onMounted(async () => {
   window.addEventListener('beforeunload',beforeUnload);
   window.addEventListener('scroll',scheduleRead,true);
+  window.addEventListener('focus',scheduleRead);
   document.addEventListener('visibilitychange',scheduleRead);
   updateViewport();bindHeaderOffset();window.visualViewport?.addEventListener('resize',updateViewport);
   try { capability.value = (await api.get('/ai/capabilities')).data; await Promise.all([loadQuota(), loadSummary()]); if (isAdjustment.value) await checkQueue(); }
   catch (reason) { error.value = apiMessage(reason); } finally { loading.value = false; }
 });
-onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlightTimer); cancelAnimationFrame(scrollFrame); stopQueueWatch();headerObserver?.disconnect();tabsObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('scroll',scheduleRead,true);document.removeEventListener('visibilitychange',scheduleRead);window.visualViewport?.removeEventListener('resize',updateViewport); });
+onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlightTimer); cancelAnimationFrame(scrollFrame); stopQueueWatch();headerObserver?.disconnect();tabsObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('scroll',scheduleRead,true);window.removeEventListener('focus',scheduleRead);document.removeEventListener('visibilitychange',scheduleRead);window.visualViewport?.removeEventListener('resize',updateViewport); });
 </script>
 <template>
   <div class="page ai-page" :style="{...workspaceStyle,'--ai-header':`${desktopHeaderOffset}px`,'--ai-reply-inset':`${replyInset}px`}" :class="{'ai-keyboard-open':keyboardOpen,'ai-desktop':desk,'ai-desktop--star':desk&&starSurfaces}">

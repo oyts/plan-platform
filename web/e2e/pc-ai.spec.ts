@@ -217,6 +217,45 @@ test('AI natural reply keeps the history position and reports completion after s
  await expectReplyHeadingHit(focusedReply);
 });
 
+test('Windows AI completion requests native window gating while WebView stays visible',async({page})=>{
+ const mock=await fixture(page,{existing:true,natural:true});
+ await ai(page,true);
+ await page.evaluate(({server,user})=>{
+  const w=window as typeof window&{__TAURI_INTERNALS__:{invoke:(cmd:string,args:unknown)=>Promise<unknown>};desktopAiProbe:{minimized:boolean;focused:boolean;probed:string[];posted:string[]}};
+  const probe=w.desktopAiProbe={minimized:true,focused:false,probed:[],posted:[]};
+  localStorage.setItem('plan-cabin:ai-activity:'+JSON.stringify([server,user])+':notifications','enabled');
+  Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>probe.focused});
+  Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'visible'});
+  const former=w.__TAURI_INTERNALS__.invoke;
+  w.__TAURI_INTERNALS__.invoke=async(cmd,args)=>{
+   if(cmd!=='ai_result_notification')return former(cmd,args);
+   const turnId=(args as {turnId:string}).turnId;
+   probe.probed.push(turnId);
+   if(probe.minimized)probe.posted.push(turnId);
+   return probe.minimized;
+  };
+ },{server,user:owner});
+ const input=page.getByRole('textbox',{name:'你的目标或修改要求'});
+ const send=page.getByRole('button',{name:'发送给 AI',exact:true});
+ await input.fill('合成的最小化完成回归');
+ await send.click();
+ await expect.poll(()=>mock.current()?.turns.at(-1)?.state).toBe('RUNNING');
+ const minimized=mock.current()!.turns.at(-1)!;
+ minimized.state='SUCCEEDED';minimized.reply='测试结果一。';
+ const probe=()=>page.evaluate(()=>(window as typeof window&{desktopAiProbe:{minimized:boolean;focused:boolean;probed:string[];posted:string[]}}).desktopAiProbe);
+ await expect.poll(async()=>(await probe()).posted).toEqual([minimized.id]);
+ await expect(page.locator('.ai-unread-badge').first()).toHaveText('1');
+ await expect(page.getByRole('button',{name:'AI 规划有新回复 · 查看'})).toBeVisible();
+ await page.evaluate(()=>{(window as typeof window&{desktopAiProbe:{minimized:boolean}}).desktopAiProbe.minimized=false;});
+ await input.fill('合成的非最小化回归');
+ await send.click();
+ await expect.poll(()=>mock.current()?.turns.at(-1)?.state).toBe('RUNNING');
+ const visible=mock.current()!.turns.at(-1)!;
+ visible.state='SUCCEEDED';visible.reply='测试结果二。';
+ await expect.poll(async()=>(await probe()).probed).toEqual([minimized.id,visible.id]);
+ expect((await probe()).posted).toEqual([minimized.id]);
+});
+
 test('mobile AI banner opens the chosen turn and preserves another unread reply',async({page})=>{
  await fixture(page,{theme:'stars',existing:true,native:false,natural:true});
  await page.setViewportSize({width:375,height:812});

@@ -90,7 +90,12 @@ async fn clear_native_session(state: State<'_, Mutex<DesktopState>>) -> Result<(
 #[tauri::command]
 fn reminder_status()->reminders::Status{reminders::status()}
 #[tauri::command]
-fn ai_result_notification(turn_id:String,state:String)->Result<bool,String>{reminders::show_ai_result(&turn_id,&state)}
+fn ai_result_notification(window:tauri::WebviewWindow,turn_id:String,state:String)->Result<bool,String>{
+    if !window.is_minimized().map_err(|_|"无法读取 Windows 窗口状态。".to_string())? {
+        return Ok(false);
+    }
+    reminders::show_ai_result(&turn_id,&state)
+}
 #[tauri::command]
 fn ai_result_clear(turn_id:String){reminders::clear_ai_result(&turn_id);}
 #[tauri::command]

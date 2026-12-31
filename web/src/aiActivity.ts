@@ -1,7 +1,7 @@
 import { computed, shallowRef } from 'vue';
 import { api, watchAndroidAiResult } from '@/api/client';
 import type { AiSession } from '@/aiPlanning';
-import { isAndroid, isNativeClient, nativeInvoke } from '@/desktop';
+import { isAndroid, isDesktop, isNativeClient, nativeInvoke } from '@/desktop';
 
 type Turn = AiSession['turns'][number];
 type Terminal = 'SUCCEEDED' | 'FAILED' | 'UNKNOWN' | 'CANCELLED';
@@ -103,7 +103,7 @@ export function observeAiTurns(sessionId: string, turns: Turn[], longPlan?: AiSe
   });
   if (!changed.length) return;
   persist(next);
-  if (document.visibilityState === 'hidden') {
+  if (isDesktop() || document.visibilityState === 'hidden') {
     for (const item of changed) void notify(item);
   }
 }
@@ -134,7 +134,7 @@ async function poll() {
   inFlight = true;
   try {
     syncStorage();
-    const current = document.visibilityState === 'visible' ? activeSession() : null;
+    const current = document.visibilityState === 'visible' && (!isDesktop() || document.hasFocus()) ? activeSession() : null;
     const ids = [...new Set(state.value.filter(item => item.state === 'pending' && item.sessionId !== current).map(item => item.sessionId))];
     for (const id of ids) {
       if (originalScope !== scope) return;
@@ -193,6 +193,8 @@ async function notify(activity: Activity) {
   const title = aiActivityText(activity);
   try {
     if (isNativeClient()) {
+      // Windows decides from the actual window state, which WebView2 can report as visible while minimized.
+      if (owner !== scope || !state.value.some(item => item.sessionId === activity.sessionId && item.turnId === activity.turnId && item.unread)) return;
       await nativeInvoke('ai_result_notification',{turnId:activity.turnId,state:activity.state});
       return;
     }
