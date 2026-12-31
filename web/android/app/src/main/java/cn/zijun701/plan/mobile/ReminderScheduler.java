@@ -109,4 +109,9 @@ final class ReminderScheduler {
     static void clearAiResult(Context context,String turnId) {
         if(aiTurnId(turnId))NotificationManagerCompat.from(context).cancel(turnId,AI_NOTIFICATION_ID);
     }
+    static void clearAiResults(Context context) {
+        for (var item : context.getSystemService(NotificationManager.class).getActiveNotifications()) {
+            if (item.getId() == AI_NOTIFICATION_ID) NotificationManagerCompat.from(context).cancel(item.getTag(),item.getId());
+        }
+    }
 }

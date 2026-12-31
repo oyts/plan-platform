@@ -99,10 +99,20 @@ const coverageActionsDisabled = computed(() => !canReply.value || dirty.value ||
 watch(() => session.value?.id, () => { insertedAnswer.value = ''; });
 const latestTurn = computed(() => session.value?.turns.at(-1));
 const activeUnread = computed(() => aiUnread.value.filter(item => item.sessionId === session.value?.id).at(-1) ?? aiUnread.value.at(-1));
+type ReplyDestination = { sessionId: string; turnId: string };
+const queryId = (value: unknown) => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null;
+const routeSessionId = computed(() => route.path === '/ai' ? queryId(route.query.session) : null);
+const routeReply = computed<ReplyDestination | null>(() => {
+  const sessionId = routeSessionId.value, turnId = queryId(route.query.turnId);
+  return sessionId && turnId ? { sessionId, turnId } : null;
+});
+const sameReply = (a: ReplyDestination | null, b: ReplyDestination) => a?.sessionId === b.sessionId && a.turnId === b.turnId;
 const highlightedTurn = ref('');
 const notificationState = ref(aiNotificationState());
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 let scrollFrame = 0;
+let replyJumpSequence = 0;
+let activeReplyJump: (ReplyDestination & { consumingRoute: boolean }) | null = null;
 function assistant(turnId?: string) {
   if (!turnId) return;
   return [...(chatScroll.value?.querySelectorAll<HTMLElement>(':scope > li > [data-ai-assistant-turn]') ?? [])]
@@ -122,6 +132,18 @@ function onscreen(element: HTMLElement) {
 function readVisibleTurn() {
   const id = session.value?.id;
   if (!id) return;
+  const requested = routeReply.value, jump = activeReplyJump;
+  if (requested || jump) {
+    if (!jump || jump.sessionId !== id || (requested && !sameReply(requested,jump))) return;
+    const target = assistant(jump.turnId);
+    if (!target || !onscreen(target)) return;
+    markAiRead(id,jump.turnId);
+    if (requested && !jump.consumingRoute) {
+      jump.consumingRoute = true;
+      void dismissReplyLink();
+    }
+    return;
+  }
   for (const item of aiUnread.value) {
     if (item.sessionId !== id) continue;
     const target = assistant(item.turnId);
@@ -143,30 +165,49 @@ function nearTranscriptEnd(){
 function goToReply(turnId: string | undefined, highlight = false) {
   const turn = assistant(turnId);
   if (!turn) return;
-  turn.scrollIntoView({block:'start', inline:'nearest', behavior:'instant'});
-  if (highlight && turnId) {
+  if (highlight && turnId && session.value) {
+    activeReplyJump = { sessionId:session.value.id, turnId, consumingRoute:false };
     clearTimeout(highlightTimer);
     highlightedTurn.value = turnId;
-    highlightTimer = setTimeout(() => { highlightedTurn.value = ''; }, 1700);
+    highlightTimer = setTimeout(() => {
+      highlightedTurn.value = '';
+      if (!activeReplyJump || !sameReply(routeReply.value,activeReplyJump)) activeReplyJump = null;
+    }, 1700);
+  }
+  turn.scrollIntoView({block:'start', inline:'nearest', behavior:'instant'});
+  if (highlight) {
     turn.focus({preventScroll:true});
   }
   scheduleRead();
 }
-async function jumpToLatest() {
+async function dismissReplyLink() {
+  if (route.path !== '/ai' || !route.query.turnId) return;
+  const query = { ...route.query };
+  delete query.turnId;
+  await router.replace({path:'/ai', query});
+}
+async function revealReply(target: ReplyDestination, fromRoute = false) {
+  const expected = ++replyJumpSequence;
   choosePanel('chat');
   mobilePanel.value = 'chat';
   await nextTick();
-  goToReply(latestTurn.value?.id, true);
+  updateReplyInset();
+  await nextTick();
+  if (disposed || expected !== replyJumpSequence || session.value?.id !== target.sessionId
+    || (fromRoute && !sameReply(routeReply.value,target))) return;
+  goToReply(target.turnId, true);
+}
+async function jumpToLatest() {
+  const id = session.value?.id, turnId = latestTurn.value?.id;
+  if (!id || !turnId) return;
+  if (routeReply.value) await dismissReplyLink();
+  await revealReply({sessionId:id,turnId});
 }
 async function jumpToUnread() {
   const target = activeUnread.value;
   if (!target) return;
-  if (session.value?.id !== target.sessionId) await open(target.sessionId);
-  if (session.value?.id !== target.sessionId) return;
-  choosePanel('chat');
-  mobilePanel.value = 'chat';
-  await nextTick();
-  goToReply(target.turnId, true);
+  if (sameReply(routeReply.value,target) && session.value?.id === target.sessionId) await revealReply(target,true);
+  else await router.replace({path:'/ai', query:{session:target.sessionId,turnId:target.turnId}});
 }
 async function allowNotifications() { notificationState.value = await requestAiNotifications(); }
 function turnStatus(turn:AiSession['turns'][number]){
@@ -205,7 +246,7 @@ watch(() => [session.value?.id, latestTurn.value?.id, latestTurn.value?.state] a
   const previous = assistant(oldLatest);
   const follows = id === oldId && previous && (onscreen(previous) || nearTranscriptEnd());
   await nextTick();
-  if (document.visibilityState === 'visible' && follows) goToReply(latest);
+  if (document.visibilityState === 'visible' && follows && !routeReply.value && !activeReplyJump) goToReply(latest);
   scheduleRead();
 });
 watch(activeUnread, scheduleRead, {flush:'post'});
@@ -300,12 +341,20 @@ async function refresh(manual = true) {
   catch (reason) { pollFailures++;error.value = apiMessage(reason); }
   finally { schedule(); }
 }
-async function open(id: string) {
+async function open(id: string, fromRoute = false) {
+  const current = () => !disposed && (!fromRoute || routeSessionId.value === id);
   if(shelf.value && !(await shelf.value.saveNow()) && !window.confirm('本机保存失败，切换可能丢失编辑，仍要继续？'))return;
+  if (!current()) return;
   if (unsaved.value && !window.confirm('切换会放弃尚未保存的草稿修改或尚未发送的文字，是否继续？')) return;
   busy.value = true; error.value = ''; clearTimeout(timer); const expected = ++generation;
-  try { const data = (await api.get<AiSession>(`/ai/sessions/${id}`)).data; if (expected !== generation || disposed) return; accept(data);message.value='';importJson.value='';collaboration.value={instructions:'',source:''};consent.value = true; await router.replace({ path: '/ai', query: { session: id } }); }
-  catch (reason) { error.value = apiMessage(reason); } finally { busy.value = false; schedule(); }
+  try {
+    const {data} = await api.get<AiSession>(`/ai/sessions/${encodeURIComponent(id)}`);
+    if (expected !== generation || !current()) return;
+    if (data.id !== id || !Array.isArray(data.turns)) throw new Error('找不到该对话。');
+    accept(data);message.value='';importJson.value='';collaboration.value={instructions:'',source:''};consent.value = true;
+    if (!fromRoute) await router.replace({ path: '/ai', query: { session: id } });
+  }
+  catch (reason) { if (current()) error.value = apiMessage(reason); } finally { busy.value = false; schedule(); }
 }
 async function create() {
   if (!consent.value) throw new Error('请先阅读并勾选对话处理说明。');
@@ -471,13 +520,28 @@ async function readImportFile(file:File){
 async function copyFormat() { if (!mode.value) return; try { await navigator.clipboard.writeText(externalFormat.value); notice.value = '格式说明已复制，可发给外部 AI。'; } catch { error.value = '无法自动复制，请在下方格式说明中手动选择并复制。'; } }
 function beforeUnload(event:BeforeUnloadEvent){if(unsaved.value){event.preventDefault();event.returnValue='';}}
 onBeforeRouteLeave(async () => {await shelf.value?.saveNow();return !unsaved.value || window.confirm('本机保存未成功，离开可能丢失输入，仍要离开吗？');});
-watch(() => route.query.session, id => { if (typeof id === 'string' && id !== session.value?.id && !busy.value) void open(id); });
+let attemptedRouteOpen = false;
+watch([routeSessionId,routeReply,loading,busy], ([id,target,isLoading,isBusy],[previousId,previousTarget]) => {
+  if (id !== previousId || target?.turnId !== previousTarget?.turnId) attemptedRouteOpen = false;
+  if (!id || id === session.value?.id || isLoading || isBusy || attemptedRouteOpen) return;
+  attemptedRouteOpen = true;
+  void open(id,true);
+},{flush:'post'});
+const linkedTurnExists = computed(() => !!routeReply.value && !!session.value?.turns.some(turn=>turn.id===routeReply.value?.turnId));
+watch([routeReply,()=>session.value?.id,linkedTurnExists], ([target,id,found]) => {
+  if (!target || target.sessionId !== id) return;
+  if (found) void revealReply(target,true);
+  else {
+    notice.value = '这条回复在当前对话中已不可查看。';
+    void dismissReplyLink();
+  }
+},{flush:'post'});
 onMounted(async () => {
   window.addEventListener('beforeunload',beforeUnload);
   window.addEventListener('scroll',scheduleRead,true);
   document.addEventListener('visibilitychange',scheduleRead);
   updateViewport();bindHeaderOffset();window.visualViewport?.addEventListener('resize',updateViewport);
-  try { capability.value = (await api.get('/ai/capabilities')).data; await Promise.all([loadQuota(), loadSummary()]); if (typeof route.query.session === 'string') await open(route.query.session); if (isAdjustment.value) await checkQueue(); }
+  try { capability.value = (await api.get('/ai/capabilities')).data; await Promise.all([loadQuota(), loadSummary()]); if (isAdjustment.value) await checkQueue(); }
   catch (reason) { error.value = apiMessage(reason); } finally { loading.value = false; }
 });
 onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlightTimer); cancelAnimationFrame(scrollFrame); stopQueueWatch();headerObserver?.disconnect();tabsObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('scroll',scheduleRead,true);document.removeEventListener('visibilitychange',scheduleRead);window.visualViewport?.removeEventListener('resize',updateViewport); });
@@ -548,11 +612,12 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlight
     <div class="ai-layout" :data-panel="desk ? undefined : mobilePanel">
       <section v-show="!desk||workspacePanel==='chat'" id="ai-pane-chat" class="section ai-chat" :role="desk?'tabpanel':undefined" :aria-labelledby="desk?'ai-tab-chat':'ai-chat-title'" :tabindex="desk?0:undefined"><header class="section-title"><h2 id="ai-chat-title"><span v-if="!desk">01</span> 对话</h2><strong v-if="session?.mode">{{ aiModeNames[session.mode] }}</strong><div v-if="session?.turns.length" class="button-row ai-thread-actions"><button class="btn" type="button" @click="jumpToLatest">跳到最新回复</button><button v-if="!session.applied" class="btn" type="button" @click="focusComposer">继续输入</button></div></header>
         <div class="ai-chat-body">
-          <div v-if="activeUnread" class="ai-unread-float" role="status"><button type="button" class="btn primary" @click="jumpToUnread">{{ aiActivityText(activeUnread) }} · 查看</button></div>
           <ScheduleSelect v-if="desk && !session" :model-value="mode" label="创建方式" :options="modeOptions" :disabled="!!requestedTarget||busy||detached" @update:model-value="setMode"/>
           <label v-else-if="!session">创建方式<select v-model="mode" :disabled="!!requestedTarget"><option v-for="item in modeOptions" :key="item.value" :value="item.value">{{ item.label }}</option></select></label>
           <p v-if="!session?.turns.length" class="ai-empty">{{ isAdjustment ? '告诉我哪里太紧、哪里需要增加练习，或希望怎样调整。已有执行历史的事项会保留，不会重新创建另一份计划。' : '告诉我你想做什么、每次能投入多久，以及是否有截止日期。没有固定时间的长期目标，也可以慢慢推进。' }}</p>
-          <ol ref="chatScroll" class="ai-turns" aria-label="对话记录" tabindex="0">
+          <div class="ai-reply-log">
+            <div class="ai-unread-float"><button v-if="activeUnread" type="button" class="btn primary" @click="jumpToUnread">{{ aiActivityText(activeUnread) }} · 查看</button></div>
+            <ol ref="chatScroll" class="ai-turns" aria-label="对话记录" tabindex="0">
             <li v-for="turn in session?.turns" :key="turn.id">
               <article class="ai-user-message"><strong>你</strong><p>{{turn.message}}</p></article>
               <article class="ai-assistant-message" :data-ai-assistant-turn="turn.id" :class="{'ai-assistant-highlighted': highlightedTurn === turn.id}" tabindex="-1">
@@ -575,7 +640,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlight
                 <p v-if="turn.followUp && turn.id!==latestTurn?.id" class="ai-previous-question">{{turn.followUp.question}}</p>
               </article>
             </li>
-          </ol>
+            </ol>
+          </div>
           <section v-if="session && !session.mode" class="ai-mode-choice" aria-labelledby="ai-mode-choice-label">
             <p id="ai-mode-choice-label" v-if="session.recommendedMode">推荐<strong>{{ aiModeNames[session.recommendedMode] }}</strong>。你可以确认，也可以继续讨论。</p>
             <p id="ai-mode-choice-label" v-else>选择规划模式后可以生成草稿。</p>
@@ -707,7 +773,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlight
 .ai-thread-actions { flex-wrap: wrap; gap: 6px; }
 .ai-assistant-message { scroll-margin-top: calc(var(--ai-reply-inset, var(--ai-header, 0px)) + 8px); }
 .ai-assistant-message.ai-assistant-highlighted { outline: 2px solid var(--ai-star-accent, var(--blue)); outline-offset: -2px; }
-.ai-unread-float { position: sticky; top: calc(var(--ai-reply-inset, 0px) + 4px); z-index: 3; display: flex; justify-content: flex-end; min-width: 0; pointer-events: none; }
+.ai-reply-log { min-width: 0; }
+.ai-unread-float { position: sticky; top: calc(var(--ai-reply-inset, 0px) + 4px); z-index: 3; display: flex; justify-content: flex-end; align-items: flex-start; min-width: 0; height: 0; pointer-events: none; }
 .ai-unread-float .btn { pointer-events: auto; white-space: normal; }
 .ai-mode-choice,
 .ai-follow-up {

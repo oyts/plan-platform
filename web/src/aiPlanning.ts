@@ -1,3 +1,5 @@
+import { restDaySummary } from '@/restDays';
+
 export type AiMode = 'PLAN' | 'ROUTE' | 'TODO';
 export type AiIntent = 'AUTO' | 'DIALOGUE' | 'CONVERSATION' | 'GENERATE' | 'REVISE' | 'OUTLINE' | 'BATCH';
 export interface AiDiagnostic { requestId:string; reason:string|null; attempts:number; repairing:boolean; replyOnly:boolean; details?:{number:number;state:string;reason:string|null;inputChars:number|null;outputChars:number|null;inputTokens:number|null;outputTokens:number|null;durationMs:number|null;validationHint?:string|null;fieldPath?:string|null}[] }
@@ -9,8 +11,9 @@ export function aiNativeResumePath(hash: string): string | null {
   try {
     const url = new URL(hash.slice(1), 'https://native.invalid');
     if (url.origin !== 'https://native.invalid' || url.pathname !== '/ai' || url.hash) return null;
-    for (const key of url.searchParams.keys()) if (!['session', 'mode', 'target'].includes(key) || url.searchParams.getAll(key).length !== 1) return null;
-    for (const key of ['session', 'target']) if (url.searchParams.has(key) && !/^[a-f0-9-]{36}$/.test(url.searchParams.get(key)!)) return null;
+    for (const key of url.searchParams.keys()) if (!['session', 'mode', 'target', 'turnId'].includes(key) || url.searchParams.getAll(key).length !== 1) return null;
+    for (const key of ['session', 'target', 'turnId']) if (url.searchParams.has(key) && !/^[a-f0-9-]{36}$/.test(url.searchParams.get(key)!)) return null;
+    if (url.searchParams.has('turnId') && !url.searchParams.has('session')) return null;
     if (url.searchParams.has('mode') && !['PLAN', 'ROUTE', 'TODO'].includes(url.searchParams.get('mode')!)) return null;
     if (url.searchParams.has('target') && !url.searchParams.has('mode')) return null;
     return '/ai' + url.search;
@@ -44,6 +47,17 @@ export interface AiSession { id: string; title?: string; mode: AiMode | null; re
   planOverview?: AiPlanOverview|null; conversationFacts?: AiConversationFacts|null;
 }
 export interface AiSummary { id: string; title?: string; mode: AiMode | null; version: number; createdAt: string; expiresAt: string; applied: boolean; adjustment?: boolean; processing?: boolean }
+export function aiOutlineCoverage(draft: AiDraft, rule?: AiCoverageRule | null): string {
+  const lines = [`《${draft.title}》的大纲包含 ${draft.items.length} 项。`];
+  if (draft.mode === 'PLAN' && draft.startDate && draft.endDate) {
+    lines.push(`周期为 ${draft.startDate} 至 ${draft.endDate}。`);
+    if (rule?.frequency === 'WORKDAYS') lines.push('每个工作日安排。');
+    if (rule?.frequency === 'WEEKLY' && rule.weeklyDays) lines.push(`每周安排 ${rule.weeklyDays} 天。`);
+    if (rule?.dailyMinutes) lines.push(`每天最多 ${rule.dailyMinutes} 分钟。`);
+    lines.push(`${restDaySummary(rule?.restDays ?? draft.restDays)}。`);
+  }
+  return lines.join('');
+}
 export interface AiDifference { id: string; title: string; kind: 'ADD' | 'MODIFY'; fields: { label: string; before: string; after: string }[] }
 export function aiDifferences(original: AiDraft, proposed: AiDraft): AiDifference[] {
   const result: AiDifference[] = [];

@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import ThemeStatusIcon from '@/ui-foundation/ThemeStatusIcon.vue';
-import {computed,ref} from 'vue';
-import type {AiDraft,AiSession} from '@/aiPlanning';
+import {computed,ref,watch} from 'vue';
+import {aiOutlineCoverage,type AiDraft,type AiSession} from '@/aiPlanning';
 import PlanGrowText from './PlanGrowText.vue';
 const props=defineProps<{session:AiSession;draft:AiDraft;disabled:boolean;dirty:boolean;canCall:boolean;desktopSimple?:boolean;automatic?:boolean;automationBusy?:boolean}>();
 const emit=defineEmits<{start:[string];send:[];manual:[];change:[];automation:[boolean]}>();
-const coverage=ref(''),confirmed=ref(false),autoConfirmed=ref(false);
+const coverageEdit=ref<string|null>(null),confirmed=ref(false),autoConfirmed=ref(false);
+const suggestedCoverage=computed(()=>props.session.outlineOnly?aiOutlineCoverage(props.draft,props.session.coverage):'');
+const coverage=computed({get:()=>coverageEdit.value??suggestedCoverage.value,set:(value:string)=>{coverageEdit.value=value;}});
+watch(()=>props.session.id,()=>{coverageEdit.value=null;confirmed.value=false;autoConfirmed.value=false;});
+watch(coverage,()=>{confirmed.value=false;});
 const next=computed(()=>props.session.longPlan?.batches.find(b=>!b.complete));
 const items=computed(()=>props.draft.items.filter(i=>next.value?.itemIds.includes(i.localId)));
 const plannedDates=computed(()=>new Set(props.draft.items.map(i=>i.dueDate).filter(Boolean)).size);
@@ -22,7 +26,7 @@ function startAutomation() {
 <section class="long-plan" aria-label="长规划分批细化">
 <h3>长规划 · 大纲与分批细化</h3><p>{{draft.items.length}} / 100项 · {{draft.stages.length}} / 30阶段<span v-if="draft.mode==='PLAN'"> · {{draft.startDate}} 至 {{draft.endDate}} · 有事项的日期 {{plannedDates}} 天（不是整个周期的覆盖证明）</span></p>
 <template v-if="!session.longPlan">
-  <p>先核对大纲的日期、内容、阶段和依赖。最多 100 项，每批细化最多 10 项。细化时可改标题、说明和参考时长。</p>
+  <p>当前是待细化的大纲。先核对日期、内容、阶段和依赖。最多 100 项，每批细化最多 10 项。细化时可改标题、说明和参考时长。</p>
   <div class="outline-confirmation">
     <PlanGrowText v-if="desktopSimple" v-model="coverage" label="我确认的大纲覆盖范围" :maxlength="1000" :disabled="disabled" placeholder="例如：覆盖 10 月到 11 月的 Java 基础学习，周日休息。"/>
     <label v-else>我确认的大纲覆盖范围<textarea v-model="coverage" maxlength="1000" rows="3" :disabled="disabled" placeholder="例如：覆盖 10 月到 11 月的 Java 基础学习，周日休息。"/></label>

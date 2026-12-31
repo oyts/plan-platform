@@ -1,5 +1,5 @@
 import { computed, shallowRef } from 'vue';
-import { api } from '@/api/client';
+import { api, watchAndroidAiResult } from '@/api/client';
 import type { AiSession } from '@/aiPlanning';
 import { isAndroid, isNativeClient, nativeInvoke } from '@/desktop';
 
@@ -51,6 +51,7 @@ export function bindAiActivity(server: string, owner: string | null, onAiSession
   available = canPoll;
   const key = owner ? prefix + JSON.stringify([server, owner]) : null;
   if (scope === key) return;
+  if (scope && isAndroid()) void nativeInvoke('ai_result_stop').catch(() => undefined);
   scope = key;
   state.value = read() ?? [];
   schedule(0);
@@ -74,6 +75,7 @@ export function watchAiTurn(sessionId: string, turnId: string) {
   if (!state.value.some(item => item.turnId === turnId && item.sessionId === sessionId)) {
     persist([...state.value, { sessionId, turnId, state: 'pending', unread: false, updatedAt: Date.now() }]);
   }
+  if (notificationEnabled()) watchAndroidAiResult(sessionId, turnId);
   schedule();
 }
 export function watchAiAutomation(sessionId: string, version: number) {
@@ -81,6 +83,7 @@ export function watchAiAutomation(sessionId: string, version: number) {
   syncStorage();
   if (state.value.some(item => item.automation && item.sessionId === sessionId && item.state === 'pending')) return;
   persist([...state.value, { sessionId, turnId: 'automation-' + version, automation: true, state: 'pending', unread: false, updatedAt: Date.now() }]);
+  if (notificationEnabled()) watchAndroidAiResult(sessionId, 'automation-' + version);
   schedule();
 }
 export function observeAiTurns(sessionId: string, turns: Turn[], longPlan?: AiSession['longPlan']) {
@@ -162,6 +165,7 @@ function notificationEnabled() {
 }
 export function disableAiNotifications() {
   if(scope) try { localStorage.removeItem(scope + ':notifications'); } catch { /* Storage may be disabled */ }
+  if (isAndroid()) void nativeInvoke('ai_result_stop').catch(() => undefined);
   return aiNotificationState();
 }
 export async function requestAiNotifications() {
@@ -175,12 +179,15 @@ export async function requestAiNotifications() {
     } else {
       permission=Notification.permission==='granted' ? 'granted' : await Notification.requestPermission();
     }
-    if (permission==='granted' && owner && owner===scope) localStorage.setItem(owner + ':notifications','enabled');
+    if (permission==='granted' && owner && owner===scope) {
+      localStorage.setItem(owner + ':notifications','enabled');
+      for (const item of state.value.filter(item => item.state === 'pending').slice(-1)) watchAndroidAiResult(item.sessionId, item.turnId);
+    }
     return permission;
   } catch { return 'unsupported'; }
 }
 async function notify(activity: Activity) {
-  if (!notificationEnabled()) return;
+  if (!notificationEnabled() || isAndroid()) return;
   const owner = scope;
   const tag = 'plan-cabin-ai-' + activity.turnId;
   const title = aiActivityText(activity);

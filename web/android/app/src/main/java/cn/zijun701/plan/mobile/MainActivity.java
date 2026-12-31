@@ -5,6 +5,14 @@ import android.os.Bundle;
 import android.content.Intent;
 
 public class MainActivity extends BridgeActivity {
+    @Override public void onStart() {
+        super.onStart();
+        AiResultMonitor.visible(true);
+    }
+    @Override public void onStop() {
+        AiResultMonitor.visible(false);
+        super.onStop();
+    }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}
     @Override public void onCreate(Bundle state) {
         registerPlugin(PlanNativePlugin.class);

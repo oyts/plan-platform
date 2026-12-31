@@ -135,6 +135,12 @@ async function ai(page:Page,existing=false){await onPath(page,existing?`/ai?sess
 async function openDraftGroup(page:Page, name?:RegExp) {
   await page.getByRole('button',{name:name??/^查看明细 ·/}).first().click();
 }
+async function expectReplyHeadingHit(reply:Locator) {
+  await expect.poll(()=>reply.locator('strong').evaluate(heading=>{
+    const rect=heading.getBoundingClientRect();
+    return document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)?.closest('[data-ai-assistant-turn]')===heading.closest('[data-ai-assistant-turn]');
+  })).toBe(true);
+}
 
 for (const theme of ['simple','stars']) {
  test(`AI latest assistant anchor ignores nested diagnostics in ${theme}`,async({page})=>{
@@ -154,6 +160,7 @@ for (const theme of ['simple','stars']) {
    const container=heading.closest('ol')!.getBoundingClientRect();
    return bounds.top>=Math.max(0,container.top)-2&&bounds.bottom<=Math.min(innerHeight,container.bottom);
   })).toBe(true);
+  await expectReplyHeadingHit(latest);
  });
  test(`AI latest assistant heading stays clear of sticky tabs in mobile Web ${theme}`,async({page})=>{
   const mock=await fixture(page,{theme,existing:true,native:false,natural:true});
@@ -167,10 +174,7 @@ for (const theme of ['simple','stars']) {
   await page.getByRole('button',{name:'跳到最新回复'}).click();
   const last=page.locator('[data-ai-assistant-turn]').last();
   await expect(last).toBeFocused();
-  await expect.poll(()=>last.locator('strong').evaluate(heading=>{
-   const rect=heading.getBoundingClientRect();
-   return document.elementFromPoint(rect.left+rect.width/2,rect.top+rect.height/2)?.closest('[data-ai-assistant-turn]')===heading.closest('[data-ai-assistant-turn]');
-  })).toBe(true);
+  await expectReplyHeadingHit(last);
   await expect(page.getByRole('button',{name:'发送给 AI',exact:true})).toBeVisible();
  });
 }
@@ -193,6 +197,7 @@ test('AI natural reply keeps the history position and reports completion after s
  await page.getByRole('button',{name:'AI 规划有新回复 · 查看'}).click();
  await expect(page.locator('[data-ai-assistant-turn]').last()).toBeFocused();
  await expect(page.getByRole('button',{name:'AI 规划有新回复 · 查看'})).toHaveCount(0);
+ await expectReplyHeadingHit(page.locator('[data-ai-assistant-turn]').last());
  await box.fill('下一轮也只使用本机模拟回应。');
  await page.getByRole('button',{name:'发送给 AI',exact:true}).click();
  await expect.poll(()=>active.turns.at(-1)?.state).toBe('RUNNING');
@@ -206,9 +211,36 @@ test('AI natural reply keeps the history position and reports completion after s
    .filter(([key])=>key.startsWith('plan-cabin:ai-activity:'))
    .map(([,value])=>value).join(''))).not.toContain('下一轮也只使用本机模拟回应');
  await banner.getByRole('link',{name:'查看回复'}).click();
- await expect(page.getByRole('button',{name:'AI 规划需要处理 · 查看'})).toBeVisible();
- await page.getByRole('button',{name:'AI 规划需要处理 · 查看'}).click();
+ const focusedReply=page.locator(`[data-ai-assistant-turn="${next.id}"]`);
+ await expect(focusedReply).toBeFocused();
  await expect(page.locator('.ai-unread-badge').first()).toHaveCount(0);
+ await expectReplyHeadingHit(focusedReply);
+});
+
+test('mobile AI banner opens the chosen turn and preserves another unread reply',async({page})=>{
+ await fixture(page,{theme:'stars',existing:true,native:false,natural:true});
+ await page.setViewportSize({width:375,height:812});
+ await page.evaluate(({sessionId,owner})=>{
+   const key='plan-cabin:ai-activity:'+JSON.stringify(['web:/api',owner]), updatedAt=Date.now();
+   const data=['turn-0','turn-10'].map(turnId=>({sessionId,turnId,state:'SUCCEEDED',unread:true,updatedAt}));
+   localStorage.setItem(key,JSON.stringify(data));
+   window.dispatchEvent(new StorageEvent('storage',{key}));
+ },{sessionId:sid,owner});
+ const banner=page.locator('.ai-activity-notice').getByRole('link',{name:'查看回复'});
+ await expect(banner).toHaveAttribute('href',/turnId=turn-10/);
+ await banner.click();
+ const selected=page.locator('[data-ai-assistant-turn="turn-10"]');
+ await expect(selected).toBeFocused();
+ await expect.poll(()=>new URL(page.url()).searchParams.get('turnId')).toBeNull();
+ await expectReplyHeadingHit(selected);
+ const unread=await page.evaluate(({owner})=>{
+   const key='plan-cabin:ai-activity:'+JSON.stringify(['web:/api',owner]);
+   return JSON.parse(localStorage.getItem(key)??'[]').filter((item:{unread:boolean})=>item.unread).map((item:{turnId:string})=>item.turnId);
+ },{owner});
+ expect(unread).toEqual(['turn-0']);
+ await page.goto(`/ai?session=${sid}&turnId=missing-turn`);
+ await expect(page.getByText('这条回复在当前对话中已不可查看。')).toBeVisible();
+ await expect(page.locator('[data-ai-assistant-turn]:focus')).toHaveCount(0);
 });
 
 test('AI long automation confirms quota, pauses and resumes without manual batch calls',async({page})=>{

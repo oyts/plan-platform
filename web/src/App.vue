@@ -100,7 +100,7 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
     <LearningPrompt v-if="auth.user && !productPage && !adminPage && !compactWorkspace" :workspace-notice="desktopNotices"/>
     <aside v-if="auth.user && !productPage && currentPath() !== '/ai' && latestAiUnread && !requiredClientUpdate()" class="ai-activity-notice" role="status">
       <strong>{{ aiActivityText(latestAiUnread) }}</strong>
-      <router-link class="btn" :to="{ path: '/ai', query: { session: latestAiUnread.sessionId } }">查看回复</router-link>
+      <router-link class="btn" :to="{ path: '/ai', query: { session: latestAiUnread.sessionId, turnId: latestAiUnread.turnId } }">查看回复</router-link>
     </aside>
     <aside v-if="offerTheme" class="theme-welcome" aria-label="首次主题选择">
       <h2>选择适合你的界面</h2><p>不影响计划和数据，可随时在设置中修改。</p>
