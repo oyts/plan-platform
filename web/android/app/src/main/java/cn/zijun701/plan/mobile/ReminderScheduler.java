@@ -96,6 +96,8 @@ final class ReminderScheduler {
             NotificationChannel channel=new NotificationChannel(AI_CHANNEL,"AI 规划结果",NotificationManager.IMPORTANCE_DEFAULT);
             channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
             manager.createNotificationChannel(channel);
+            NotificationChannel registered=manager.getNotificationChannel(AI_CHANNEL);
+            if(registered==null||registered.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
         }
         Intent open=new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent launch=PendingIntent.getActivity(context,AI_NOTIFICATION_ID,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);

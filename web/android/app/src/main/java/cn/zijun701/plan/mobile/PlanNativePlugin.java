@@ -74,6 +74,9 @@ public class PlanNativePlugin extends Plugin {
                     case "ai_result_watch": result=AiResultMonitor.watch(getContext(),server,args.getString("owner"),args.getString("sessionId"),args.getString("turnId"),args.getString("accessToken"));break;
                     case "ai_result_stop": AiResultMonitor.stopWatching(getContext());result=true;break;
                     case "ai_result_clear": AiResultMonitor.dismiss(getContext(),args.getString("turnId"));result=true;break;
+                    case "ai_result_diagnostics":
+                        if (!AiResultMonitor.diagnosticAllowed(getContext())) throw new IllegalArgumentException("Unsupported command");
+                        result=AiResultMonitor.diagnostics(getContext());break;
                     case "reminder_status": result=ReminderScheduler.status(getContext());break;
                     case "reminder_enable": ReminderScheduler.enable(getContext(),server,args.getString("owner"),args.getJSONObject("registration"));result=ReminderScheduler.status(getContext());break;
                     case "reminder_clear": ReminderScheduler.clear(getContext());result=true;break;
