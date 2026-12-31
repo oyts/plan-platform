@@ -1,6 +1,6 @@
 export type AiMode = 'PLAN' | 'ROUTE' | 'TODO';
-export type AiIntent = 'AUTO' | 'DIALOGUE' | 'GENERATE' | 'REVISE' | 'OUTLINE' | 'BATCH';
-export interface AiDiagnostic { requestId:string; reason:string|null; attempts:number; repairing:boolean; replyOnly:boolean; details?:{number:number;state:string;reason:string|null;inputChars:number|null;outputChars:number|null;inputTokens:number|null;outputTokens:number|null;durationMs:number|null}[] }
+export type AiIntent = 'AUTO' | 'DIALOGUE' | 'CONVERSATION' | 'GENERATE' | 'REVISE' | 'OUTLINE' | 'BATCH';
+export interface AiDiagnostic { requestId:string; reason:string|null; attempts:number; repairing:boolean; replyOnly:boolean; details?:{number:number;state:string;reason:string|null;inputChars:number|null;outputChars:number|null;inputTokens:number|null;outputTokens:number|null;durationMs:number|null;validationHint?:string|null;fieldPath?:string|null}[] }
 export const aiModeNames: Record<AiMode, string> = { PLAN: '周期计划', ROUTE: '目标路线', TODO: '今日待办' };
 // Native auth restores after the router mounts so offline connection settings
 // remain reachable. Preserve only a validated AI deep link across that redirect.
@@ -19,9 +19,31 @@ export function aiNativeResumePath(hash: string): string | null {
 export interface AiItem { localId: string; title: string; note: string; dueDate: string | null; plannedMinutes: number; stageId: string | null; prerequisites: string[] }
 export interface AiDraft { schemaVersion: 1; mode: AiMode; revision: number; title: string; startDate: string | null; endDate: string | null; restDays: number[]; stages: { localId: string; title: string }[]; items: AiItem[] }
 export interface AiAdjustment { original: AiDraft; protectedItems: string[]; path: string }
-export interface AiLongPlan { coverage:string; batches:{number:number;itemIds:string[];complete:boolean;lastState:string|null}[]; submissions:number;maxSubmissions:number;reservedCalls:number;maxCalls:number;reservedInputTokens:number;maxInputTokens:number;reservedOutputTokens:number;maxOutputTokens:number;reservedComputeSeconds:number;maxComputeSeconds:number;expiresAt:string;complete:boolean }
-export interface AiSession { id: string; mode: AiMode | null; recommendedMode: AiMode | null; version: number; draft: AiDraft | null; applied: { mode: AiMode; path: string; count: number } | null; expiresAt: string; requirementsText?:string; longPlan?:AiLongPlan|null;outlineOnly?:boolean;turns: { id: string; state: string; message: string; reply: string | null; error: string | null; createdAt: string; diagnostic?:AiDiagnostic }[]; adjustment?: AiAdjustment | null }
-export interface AiSummary { id: string; mode: AiMode | null; version: number; createdAt: string; expiresAt: string; applied: boolean; adjustment?: boolean; processing?: boolean }
+export interface AiLongPlan { coverage:string; batches:{number:number;itemIds:string[];complete:boolean;lastState:string|null}[]; submissions:number;maxSubmissions:number;reservedCalls:number;maxCalls:number;reservedInputTokens:number;maxInputTokens:number;reservedOutputTokens:number;maxOutputTokens:number;reservedComputeSeconds:number;maxComputeSeconds:number;expiresAt:string;complete:boolean;autoState?:'RUNNING'|'PAUSED'|null }
+export interface AiFollowUp { question: string; options: string[] }
+export interface AiCoverageRule {
+  frequency: 'WORKDAYS' | 'WEEKLY'; startDate: string; endDate: string; restDays: number[];
+  weeklyDays: number | null; dailyMinutes: number;
+}
+export interface AiCoverageReport {
+  complete: boolean; scheduledDays: number; expectedDays: number; calendarChanged: boolean;
+  missingDates: string[]; weeks: { weekStart: string; scheduled: number; expected: number }[];
+  restDates: string[]; outsideDates: string[]; overLimit: { date: string; minutes: number }[];
+}
+export interface AiPlanOverview {
+  approach: string;
+  phases: { title: string; focus: string; outcome: string; itemIds: string[] }[];
+}
+export interface AiConversationFacts {
+  goal: string | null; start: string | null; end: string | null; approximateDeadline: string | null;
+  durationWeeks: number | null; durationMonths: number | null; weeklyDays: number | null;
+  dailyMinutes: number | null; restDays: number[] | null; openEnded: boolean; clarifications: number;
+}
+export interface AiSession { id: string; title?: string; mode: AiMode | null; recommendedMode: AiMode | null; version: number; draft: AiDraft | null; applied: { mode: AiMode; path: string; count: number } | null; expiresAt: string; requirementsText?:string; longPlan?:AiLongPlan|null;outlineOnly?:boolean;turns: { id: string; state: string; message: string; reply: string | null; error: string | null; createdAt: string; diagnostic?:AiDiagnostic; followUp?: AiFollowUp | null }[]; adjustment?: AiAdjustment | null;
+  coverage?: AiCoverageRule|null; draftCoverage?: AiCoverageReport|null; coverageIssue?: { intent: AiIntent; report: AiCoverageReport }|null;
+  planOverview?: AiPlanOverview|null; conversationFacts?: AiConversationFacts|null;
+}
+export interface AiSummary { id: string; title?: string; mode: AiMode | null; version: number; createdAt: string; expiresAt: string; applied: boolean; adjustment?: boolean; processing?: boolean }
 export interface AiDifference { id: string; title: string; kind: 'ADD' | 'MODIFY'; fields: { label: string; before: string; after: string }[] }
 export function aiDifferences(original: AiDraft, proposed: AiDraft): AiDifference[] {
   const result: AiDifference[] = [];

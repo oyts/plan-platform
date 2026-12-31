@@ -71,6 +71,8 @@ public class PlanNativePlugin extends Plugin {
                 JSObject args = call.getObject("args", new JSObject());
                 Object result;
                 switch (command) {
+                    case "ai_result_notification": result=ReminderScheduler.showAiResult(getContext(),args.getString("turnId"),args.getString("state"));break;
+                    case "ai_result_clear": ReminderScheduler.clearAiResult(getContext(),args.getString("turnId"));result=true;break;
                     case "reminder_status": result=ReminderScheduler.status(getContext());break;
                     case "reminder_enable": ReminderScheduler.enable(getContext(),server,args.getString("owner"),args.getJSONObject("registration"));result=ReminderScheduler.status(getContext());break;
                     case "reminder_clear": ReminderScheduler.clear(getContext());result=true;break;

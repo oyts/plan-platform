@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 /** Native bounded alarm wake; authenticated live check, never cached conditional claims. */
 final class ReminderScheduler {
     static final String CHANNEL="plan-reminders-v1",VAULT="PlanCabin.ReminderDevice.v1";
+    private static final String AI_CHANNEL="plan-ai-results-v1";
+    private static final int AI_NOTIFICATION_ID=1702;
     static final Object LOCK=new Object();
     static volatile long testWake;static volatile String testResult="NOT_RUN";static volatile int testHttp;
     static boolean permission(Context c){return NotificationManagerCompat.from(c).areNotificationsEnabled()&&(Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED);}
@@ -78,4 +80,33 @@ final class ReminderScheduler {
     }
     private static final class UriForReminder{static android.net.Uri key(String key){return android.net.Uri.parse("plan-reminder://notice/"+key);}}
     static boolean validPath(String path){return ReminderRoutes.valid(path);}
+    private static boolean aiTurnId(String id){return id!=null&&id.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");}
+    static boolean showAiResult(Context context,String turnId,String state) {
+        if(!aiTurnId(turnId)||state==null||!permission(context))return false;
+        String title=switch(state){
+            case "SUCCEEDED" -> "AI 规划有新回复";
+            case "FAILED" -> "AI 规划需要处理";
+            case "UNKNOWN" -> "AI 规划结果待核实";
+            case "CANCELLED" -> "AI 规划已停止";
+            default -> null;
+        };
+        if(title==null)return false;
+        NotificationManager manager=context.getSystemService(NotificationManager.class);
+        if(Build.VERSION.SDK_INT>=26){
+            NotificationChannel channel=new NotificationChannel(AI_CHANNEL,"AI 规划结果",NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+            manager.createNotificationChannel(channel);
+        }
+        Intent open=new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent launch=PendingIntent.getActivity(context,AI_NOTIFICATION_ID,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        NotificationCompat.Builder notification=new NotificationCompat.Builder(context,AI_CHANNEL)
+            .setSmallIcon(R.drawable.plan_notification_icon).setContentTitle(title).setContentText("打开计划舱查看。")
+            .setContentIntent(launch).setOnlyAlertOnce(true).setAutoCancel(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setTimeoutAfter(300000);
+        NotificationManagerCompat.from(context).notify(turnId,AI_NOTIFICATION_ID,notification.build());
+        return true;
+    }
+    static void clearAiResult(Context context,String turnId) {
+        if(aiTurnId(turnId))NotificationManagerCompat.from(context).cancel(turnId,AI_NOTIFICATION_ID);
+    }
 }

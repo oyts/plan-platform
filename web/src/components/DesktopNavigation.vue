@@ -11,6 +11,7 @@ import {requiredClientUpdate,updateRouteAllowed} from '@/clientUpdates';
 import AppSheet from './AppSheet.vue';
 import ThemeNavIcon from '@/ui-foundation/ThemeNavIcon.vue';
 import NavigationGroups from './NavigationGroups.vue';
+import AiUnreadBadge from './AiUnreadBadge.vue';
 const auth=useAuthStore(),route=useRoute(),open=ref(false);
 const groups=computed(()=>navigationGroups(workspace.mode,auth.user?.role==='ADMIN',isNativeClient(),usesDesktopWorkspaceLayout()));
 const primary=computed(()=>[...primaryNavigation(workspace.mode),{path:'/ai',label:'AI 规划'},{path:'/sync',label:'同步'},...(usesDesktopWorkspaceLayout()?[{path:'/reflection',label:'跨工作区复盘'}]:[])]);
@@ -25,7 +26,7 @@ const moreActive=computed(()=>usesDesktopWorkspaceLayout()||usesWebWorkspaceLayo
 <template>
   <nav class="desktop-navigation" aria-label="主导航">
     <span class="nav-section-label">工作区</span>
-    <template v-for="item in primary" :key="item.path"><router-link v-if="allowed(item.path)" :to="item.path" :class="{ 'is-current':active(item.path) }"><ThemeNavIcon :path="item.path"/><span>{{item.label}}</span></router-link><span v-else class="unavailable-link" aria-disabled="true">{{item.label}}</span></template>
+    <template v-for="item in primary" :key="item.path"><router-link v-if="allowed(item.path)" :to="item.path" :class="{ 'is-current':active(item.path) }"><ThemeNavIcon :path="item.path"/><span>{{item.label}}<AiUnreadBadge v-if="item.path==='/ai'"/></span></router-link><span v-else class="unavailable-link" aria-disabled="true">{{item.label}}</span></template>
     <span class="nav-section-label">工具与偏好</span>
     <template v-for="item in utilities" :key="item.path"><router-link v-if="allowed(item.path)" :to="item.path" :class="{ 'is-current':active(item.path) }"><ThemeNavIcon :path="item.path"/><span>{{item.label}}</span></router-link></template>
     <button type="button" class="more-button" :class="{active:moreActive}" aria-haspopup="dialog" :aria-expanded="open" @click="open=true"><ThemeNavIcon path="more"/><span>更多</span></button>

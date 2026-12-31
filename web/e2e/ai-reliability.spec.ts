@@ -45,10 +45,12 @@ test('requirements unsaved edit blocks send and survives refresh; save preserves
   if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();
   await expect(page.getByLabel('任务标题',{exact:true})).toHaveValue('不能丢失的手改标题');
 });
-test('known rejected draft keeps readable prose, safe diagnostic and manual paths',async({page,isMobile},info)=>{
+test('known rejected draft shows one result with safe expandable diagnostics',async({page,isMobile},info)=>{
   await setup(page);await page.getByLabel('你的目标或修改要求').fill('[invalid-always] 合成无效输出');await page.getByRole('button',{name:'生成规划草稿',exact:true}).click();
   await expect(page.locator('.ai-assistant-message')).toContainText('本次额度已退回',{timeout:15000});
-  await expect(page.locator('.ai-assistant-message')).toContainText('文字仅供参考');await expect(page.locator('.ai-assistant-message')).toContainText('已尝试 2 次');
+  await expect(page.locator('.ai-assistant-message').getByRole('status')).toHaveCount(1);
+  await page.getByText('请求诊断',{exact:true}).click();
+  await expect(page.locator('.ai-assistant-message')).toContainText('2 次尝试');
   await expect(page.locator('.ai-assistant-message')).not.toContainText('可补充更明确的日期');
   await page.screenshot({path:info.outputPath('reliability-failure.png'),fullPage:true});
   if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();await expect(page.locator('.ai-preview .ai-empty')).toBeVisible();

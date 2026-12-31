@@ -29,10 +29,18 @@ import { workspace, bindWorkspaceContext, resetWorkspaceContext } from '@/worksp
 import { workspaceHome } from '@/workspaceModel';
 import { checkClientUpdate, requiredClientUpdate, updateRouteAllowed } from '@/clientUpdates';
 import { isAndroid, isNativeClient } from '@/desktop';
+import { aiActivityText, bindAiActivity, latestAiUnread, startAiActivity, stopAiActivity, wake } from '@/aiActivity';
+import { requiresConnection } from '@/connectionState';
 const auth = useAuthStore(); const router = useRouter();
 const productPage = computed(() => router.currentRoute.value.meta.landing || (router.currentRoute.value.path === '/' && !auth.user));
 const adminPage = computed(()=>router.currentRoute.value.meta.admin===true);
 const currentPath = () => router.currentRoute.value.path;
+watch(() => [auth.user?.id, serverScope()] as const, ([id, server]) => {
+  bindAiActivity(server, id ?? null, () => currentPath() === '/ai' ? router.currentRoute.value.query.session : null, () => !requiresConnection());
+}, { immediate: true });
+watch(currentPath, wake);
+onMounted(startAiActivity);
+onUnmounted(stopAiActivity);
 const compactLayout = useCompactWorkspacePilot(currentPath);
 const compactWorkspace = computed(() => !!auth.user && compactLayout.value);
 const touchWorkspace = computed(() => compactWorkspace.value && (isAndroid() || window.matchMedia('(pointer: coarse)').matches) && !requiredClientUpdate());
@@ -90,6 +98,10 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
     <ReflectionGuide v-if="auth.user && !productPage && !adminPage" :key="`reflection:${auth.user.id}:${serverScope()}`"/>
     <OperationsNotice v-if="auth.user?.role==='ADMIN'&&auth.operationsAvailable&&adminPage" :key="`${auth.user.id}:${serverScope()}`"/>
     <LearningPrompt v-if="auth.user && !productPage && !adminPage && !compactWorkspace" :workspace-notice="desktopNotices"/>
+    <aside v-if="auth.user && !productPage && currentPath() !== '/ai' && latestAiUnread && !requiredClientUpdate()" class="ai-activity-notice" role="status">
+      <strong>{{ aiActivityText(latestAiUnread) }}</strong>
+      <router-link class="btn" :to="{ path: '/ai', query: { session: latestAiUnread.sessionId } }">查看回复</router-link>
+    </aside>
     <aside v-if="offerTheme" class="theme-welcome" aria-label="首次主题选择">
       <h2>选择适合你的界面</h2><p>不影响计划和数据，可随时在设置中修改。</p>
       <ThemePreferences :theme="uiPreferences.theme" @update:theme="changeUiPreference({ theme: $event })"/>
@@ -106,4 +118,5 @@ onUnmounted(() => { window.removeEventListener('plan-platform:offline-queued', s
 <style scoped>
 :is(.pc-simple-landmark,.compact-workspace-shell) > #main-content[tabindex="-1"]:focus-visible{outline:none}
 .workspace-duo-trails{display:block;width:clamp(96px,11vw,144px);height:auto;flex:none;pointer-events:none}
+.ai-activity-notice{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:8px clamp(12px,2vw,24px);padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font-size:.875rem}
 </style>

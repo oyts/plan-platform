@@ -12,6 +12,7 @@ import AppIcon from './AppIcon.vue';
 import ThemeNavIcon from '@/ui-foundation/ThemeNavIcon.vue';
 import AppSheet from './AppSheet.vue';
 import PwaControl from './PwaControl.vue';
+import AiUnreadBadge from './AiUnreadBadge.vue';
 const emit = defineEmits<{ logout: [] }>();
 const auth = useAuthStore(); const route = useRoute(); const open = ref(false);
 const primary = computed(() => primaryNavigation(workspace.mode));
@@ -31,7 +32,7 @@ function logout() { open.value = false; emit('logout'); }
       <router-link v-if="allowed(item.path)" :to="item.path" :class="{active:usesWebWorkspaceLayout()?exactOrChild(item.path):item.path==='/'?route.path==='/':route.path.startsWith(item.path)}"><ThemeNavIcon :path="item.path"/><span>{{ item.label }}</span></router-link>
       <button v-else disabled type="button"><AppIcon :name="item.icon"/><span>{{ item.label }}</span></button>
     </template>
-    <button type="button" :class="{ active: moreActive || open }" :aria-expanded="open" aria-haspopup="dialog" @click="open = true"><AppIcon name="more"/><span>更多</span></button>
+    <button type="button" :class="{ active: moreActive || open }" :aria-expanded="open" aria-haspopup="dialog" @click="open = true"><AppIcon name="more"/><span>更多<AiUnreadBadge/></span></button>
   </nav>
   <AppSheet :open="open" title="更多功能" title-id="mobile-menu-title" @close="open = false">
     <p class="mobile-account-name">{{ auth.user?.displayName }}</p>

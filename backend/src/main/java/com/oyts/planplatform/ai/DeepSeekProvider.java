@@ -45,14 +45,17 @@ final class DeepSeekProvider implements AiProvider {
                 || usage.path("prompt_tokens").longValue()<0 || usage.path("completion_tokens").longValue()<0
                 || usage.path("prompt_tokens").longValue()>1000000 || usage.path("completion_tokens").longValue()>8192)
                 throw new AiFailure(AiFailure.Code.INVALID_OUTPUT,false,AiFailure.Reason.USAGE_MISSING,null);
-            if(!choice.path("message").path("content").isTextual())throw new AiFailure(AiFailure.Code.INVALID_OUTPUT);
+            if(!choice.path("message").path("content").isTextual())throw AiFailure.validation(
+                AiFailure.Reason.UPSTREAM_RESPONSE,"$.choices[0].message.content","模型服务没有返回可用的回复内容。");
             var result=new Result(choice.path("message").path("content").textValue(),usage.path("prompt_tokens").longValue(),usage.path("completion_tokens").longValue());
             if(!"stop".equals(choice.path("finish_reason").asText()))throw new AiFailure(AiFailure.Code.INVALID_OUTPUT,false,
-                "length".equals(choice.path("finish_reason").asText())?AiFailure.Reason.OUTPUT_TRUNCATED:AiFailure.Reason.OUTPUT_INVALID,result);
+                "length".equals(choice.path("finish_reason").asText())?AiFailure.Reason.OUTPUT_TRUNCATED:AiFailure.Reason.UPSTREAM_FINISH,result);
             return result;
         } catch (AiFailure safe) { throw safe; }
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new AiFailure(AiFailure.Code.UPSTREAM_UNAVAILABLE,true); }
-        catch (com.fasterxml.jackson.core.JsonProcessingException invalid) { throw new AiFailure(AiFailure.Code.INVALID_OUTPUT); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {
+            throw AiFailure.validation(AiFailure.Reason.UPSTREAM_RESPONSE,"$","模型服务返回的响应无法读取。");
+        }
         catch (Exception transport) { throw new AiFailure(AiFailure.Code.UPSTREAM_UNAVAILABLE,true); }
     }
     static final class LimitedBody implements HttpResponse.BodySubscriber<byte[]> {
@@ -63,7 +66,8 @@ final class DeepSeekProvider implements AiProvider {
         public void onSubscribe(Flow.Subscription value) { subscription=value; value.request(1); }
         public void onNext(List<ByteBuffer> buffers) {
             for(var buffer:buffers) {
-                if (buffer.remaining()>limit-output.size()) { subscription.cancel(); result.completeExceptionally(new AiFailure(AiFailure.Code.INVALID_OUTPUT));return; }
+                if (buffer.remaining()>limit-output.size()) { subscription.cancel(); result.completeExceptionally(AiFailure.validation(
+                    AiFailure.Reason.UPSTREAM_RESPONSE,"$","模型服务返回的响应超出读取上限。"));return; }
                 byte[] bytes=new byte[buffer.remaining()];buffer.get(bytes);output.writeBytes(bytes);
             }
             subscription.request(1);

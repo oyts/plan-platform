@@ -48,6 +48,40 @@ class AiLongPlanningIntegrationTest {
         s=batch(s,bad);assertEquals("FAILED",s.turns().getLast().state());assertEquals(saved,s.draft());assertFalse(s.longPlan().complete());assertEquals(2,s.longPlan().submissions());assertEquals(2,s.turns().getLast().diagnostic().attempts());
         s=batch(s,partial(s));assertTrue(s.longPlan().complete());assertEquals(3,s.longPlan().submissions());
     }
+    @Test void consentedAutomationPausesAndRetriesOnlyTheUnfinishedBatch()throws Exception{
+        var initial=prepared(AiDrafts.Mode.ROUTE,11);
+        String id=initial.id();
+        assertThrows(IllegalArgumentException.class,()->ai.automateLongPlan(owner,id,initial.version(),true,false));
+        assertThrows(NotFoundException.class,()->ai.automateLongPlan(other,id,initial.version(),true,true));
+        ai.queueAutomaticBatch();
+        assertNull(ai.claim());
+        var current=ai.automateLongPlan(owner,id,initial.version(),true,true);
+        when(provider.generate(any())).thenReturn(new AiProvider.Result(reply(partial(current)),100,200));
+        ai.queueAutomaticBatch();
+        ai.queueAutomaticBatch();
+        run(ai.claim());
+        var first=ai.read(owner,id);
+        assertTrue(first.longPlan().batches().getFirst().complete());
+        assertEquals(1,first.longPlan().submissions());
+        when(provider.generate(any())).thenReturn(new AiProvider.Result(reply(json.createObjectNode()),100,200));
+        ai.queueAutomaticBatch();
+        run(ai.claim());
+        var failed=ai.read(owner,id);
+        assertEquals("PAUSED",failed.longPlan().autoState());
+        assertEquals(first.draft(),failed.draft());
+        assertEquals(1,quotas.usage(owner).used());
+        ai.queueAutomaticBatch();
+        assertNull(ai.claim());
+        var retry=ai.automateLongPlan(owner,id,failed.version(),true,true);
+        when(provider.generate(any())).thenReturn(new AiProvider.Result(reply(partial(retry)),100,200));
+        ai.queueAutomaticBatch();
+        run(ai.claim());
+        var done=ai.read(owner,id);
+        assertTrue(done.longPlan().complete());
+        assertEquals(3,done.longPlan().submissions());
+        assertEquals(2,quotas.usage(owner).used());
+        assertThrows(IllegalArgumentException.class,()->ai.apply(owner,id,done.version(),false));
+    }
     @Test void workflowBudgetSurvivesReadsAndCannotBeResetOrAutomaticallyFanOut()throws Exception{
         var s=prepared(AiDrafts.Mode.TODO,1);String id=s.id();
         for(int i=0;i<12;i++)s=batch(s,json.createObjectNode());
