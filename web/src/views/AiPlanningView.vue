@@ -26,7 +26,7 @@ import {provideStarboundFields} from '@/ui-foundation/starboundFields';
 import '@/components/pcAi.css';
 import { modeExamples, type WorkspaceContent } from '@/aiWorkbench';
 import { useAuthStore } from '@/stores/auth';
-import { isDesktop } from '@/desktop';
+import { isAndroid, isDesktop } from '@/desktop';
 const route = useRoute(), router = useRouter();
 const auth = useAuthStore();
 const shelf = ref<InstanceType<typeof AiWorkspaceShelf>>();
@@ -93,6 +93,7 @@ const busy = ref(false), loading = ref(true), draft = ref<AiDraft | null>(null),
 const importFile=ref(''),readingFile=ref(false);
 watch(importJson,()=>{importFile.value='';},{flush:'sync'});
 const pending = computed(() => aiPending(session.value) || session.value?.longPlan?.autoState === 'RUNNING');
+const androidClient = isAndroid();
 const coverageIntent = ref<'GENERATE'|'REVISE'|'OUTLINE'|null>(null);
 const coverageInitial = computed(() => aiCoverageRequirements(session.value, draft.value, message.value));
 const coverageResult = computed(() => session.value?.coverageIssue?.report ?? session.value?.draftCoverage);
@@ -521,6 +522,9 @@ async function readImportFile(file:File){
 async function copyFormat() { if (!mode.value) return; try { await navigator.clipboard.writeText(externalFormat.value); notice.value = '格式说明已复制，可发给外部 AI。'; } catch { error.value = '无法自动复制，请在下方格式说明中手动选择并复制。'; } }
 function beforeUnload(event:BeforeUnloadEvent){if(unsaved.value){event.preventDefault();event.returnValue='';}}
 onBeforeRouteLeave(async () => {await shelf.value?.saveNow();return !unsaved.value || window.confirm('本机保存未成功，离开可能丢失输入，仍要离开吗？');});
+function refreshAfterAndroidResume() {
+  if (session.value && pending.value && !busy.value) void refresh(false);
+}
 let attemptedRouteOpen = false;
 watch([routeSessionId,routeReply,loading,busy], ([id,target,isLoading,isBusy],[previousId,previousTarget]) => {
   if (id !== previousId || target?.turnId !== previousTarget?.turnId) attemptedRouteOpen = false;
@@ -541,12 +545,13 @@ onMounted(async () => {
   window.addEventListener('beforeunload',beforeUnload);
   window.addEventListener('scroll',scheduleRead,true);
   window.addEventListener('focus',scheduleRead);
+  window.addEventListener('plan-cabin:ai-resume',refreshAfterAndroidResume);
   document.addEventListener('visibilitychange',scheduleRead);
   updateViewport();bindHeaderOffset();window.visualViewport?.addEventListener('resize',updateViewport);
   try { capability.value = (await api.get('/ai/capabilities')).data; await Promise.all([loadQuota(), loadSummary()]); if (isAdjustment.value) await checkQueue(); }
   catch (reason) { error.value = apiMessage(reason); } finally { loading.value = false; }
 });
-onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlightTimer); cancelAnimationFrame(scrollFrame); stopQueueWatch();headerObserver?.disconnect();tabsObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('scroll',scheduleRead,true);window.removeEventListener('focus',scheduleRead);document.removeEventListener('visibilitychange',scheduleRead);window.visualViewport?.removeEventListener('resize',updateViewport); });
+onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlightTimer); cancelAnimationFrame(scrollFrame); stopQueueWatch();headerObserver?.disconnect();tabsObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('scroll',scheduleRead,true);window.removeEventListener('focus',scheduleRead);window.removeEventListener('plan-cabin:ai-resume',refreshAfterAndroidResume);document.removeEventListener('visibilitychange',scheduleRead);window.visualViewport?.removeEventListener('resize',updateViewport); });
 </script>
 <template>
   <div class="page ai-page" :style="{...workspaceStyle,'--ai-header':`${desktopHeaderOffset}px`,'--ai-reply-inset':`${replyInset}px`}" :class="{'ai-keyboard-open':keyboardOpen,'ai-desktop':desk,'ai-desktop--star':desk&&starSurfaces}">
@@ -664,6 +669,7 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlight
             <button class="btn ai-custom-reply" type="button" :disabled="!canReply" @click="replyToFollowUp()">自定义输入</button>
           </section>
           <form v-if="!session?.applied" ref="messageForm" class="ai-message-form" @submit.prevent="send(composerIntent)">
+            <p v-if="androidClient" class="helper-text">系统限制后台运行时，完成通知可能延迟。回到计划舱会立即同步结果。</p>
             <PlanGrowText v-if="desk" v-model="message" label="你的目标或修改要求" :maxlength="capability.maxInputChars" :disabled="busy || pending" :placeholder="isAdjustment ? '例如：分两周安排，每次 15 分钟。' : '例如：学吉他，每次 30 分钟，无固定期限。'" required/>
             <label v-else>你的目标或修改要求<textarea v-model="message" rows="3" :maxlength="capability.maxInputChars" :disabled="busy || pending" :placeholder="isAdjustment ? '例如：分两周安排，每次 15 分钟。' : '例如：学吉他，每次 30 分钟，无固定期限。'" required /></label>
             <label v-if="!session && !detached" class="ai-consent"><input v-model="consent" type="checkbox" /><span>{{ isAdjustment ? '我同意将所选对象的事项、阶段及必要内容和本次对话发给 DeepSeek 处理；不发送其他计划、账号或执行备注。' : '我同意将本次对话和草稿发给 DeepSeek 处理；请勿输入密码、身份信息等敏感内容。' }}</span></label>

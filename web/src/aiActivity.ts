@@ -69,6 +69,10 @@ export function stopAiActivity() {
   clearTimeout(timer);
 }
 export function wake() { schedule(0); }
+export function resumeAndroidAiActivity() {
+  wake();
+  window.dispatchEvent(new Event('plan-cabin:ai-resume'));
+}
 export function watchAiTurn(sessionId: string, turnId: string) {
   if (!scope || !sessionId || !turnId) return;
   syncStorage();
