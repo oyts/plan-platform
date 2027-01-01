@@ -127,13 +127,13 @@ test('Starbound plan surfaces preserve list navigation, business colors and task
  await page.screenshot({path:info.outputPath('star-plan-detail-narrow.png')});
 });
 
-for(const [native,theme] of [[true,'simple'],[false,'stars']] as const) test(`Starbound plan surfaces stay off ${native?'Windows simple':'ordinary star Web'}`,async({page})=>{
+for(const [native,theme] of [[true,'simple'],[false,'stars']] as const) test(`Plan surfaces respect the theme on ${native?'Windows simple':'Starbound Web'}`,async({page})=>{
  await setup(page,{native,theme,planSurfaces:true});await navigate(page,'/plans',native);
  const card=page.getByRole('link',{name:/厨房实验室/});
  await expect(card.locator('.plan-progress')).toHaveText('1/2');
- await expect(card.locator('.plan-progress b')).toHaveCSS('background-image','none');
+ await expect(card.locator('.plan-progress b')).toHaveCSS('background-image',theme==='stars'?/linear-gradient/:'none');
  await card.click();await expect(page.getByRole('heading',{name:/厨房实验室/})).toBeVisible();
- await expect(page.locator('.pc-plan--star,.task-state[data-progress]')).toHaveCount(0);
+ await expect(page.locator('.pc-plan--star')).toHaveCount(theme==='stars'?1:0);
 });
 
 test('PC plan list, toolbar and label editor stay aligned and save the five-color palette only on success',async({page},info)=>{
@@ -265,8 +265,8 @@ for(const native of [true,false]) test(`Starbound plan date preserves required I
  const dialog=page.getByRole('dialog',{name:'选择日期'}),day=(iso:string)=>dialog.locator(`[data-day="${iso}"]`);
  await expect(dialog.getByText(`可选范围：${start} 至 ${end}。`)).toBeVisible();
  await expect(dialog.getByRole('button',{name:'清除选择'})).toHaveCount(0);
- await expect(dialog.locator('.star-date-mark')).toHaveCount(native?1:0);
- await expect(dialog.locator('header')).toHaveCSS('background-image',native?/linear-gradient/:'none');
+ await expect(dialog.locator('.star-date-mark')).toHaveCount(1);
+ await expect(dialog.locator('header')).toHaveCSS('background-image',/linear-gradient/);
  await expect(day(start)).toBeFocused();
  await expect(day(start)).toHaveAttribute('aria-current','date');
  await expect(day(start).locator('..')).toHaveAttribute('aria-selected','true');
@@ -292,7 +292,7 @@ for(const native of [true,false]) test(`Starbound plan date preserves required I
 
 for(const [native,theme] of [[true,'stars'],[true,'simple'],[false,'stars']] as const) test(`Starbound select plan filter ${native?'Windows':'Web'} ${theme}`,async({page})=>{
  await setup(page,{native,theme});await navigate(page,'/plans/alpha',native);
- const select=page.getByRole('combobox',{name:'任务状态'}),list=page.getByRole('listbox',{name:'任务状态'}),star=native&&theme==='stars';
+ const select=page.getByRole('combobox',{name:'任务状态'}),list=page.getByRole('listbox',{name:'任务状态'}),star=theme==='stars';
  await select.press('ArrowDown');
  const selected=list.getByRole('option',{name:'全部任务'}),last=list.getByRole('option',{name:'已完成'});
  await expect(selected).toHaveAttribute('aria-selected','true');await expect(select).toBeFocused();
@@ -365,7 +365,7 @@ test('Starbound alignment reaches milestones and preserves the other task checkl
   try{
    await setup(other,{native,theme});await navigate(other,'/plans/alpha',native);
    await other.getByRole('button',{name:'添加任务'}).click();
-   await expect(other.getByRole('dialog',{name:'添加任务'}).locator('.plan-checklist--star')).toHaveCount(0);
+   await expect(other.getByRole('dialog',{name:'添加任务'}).locator('.plan-checklist--star')).toHaveCount(theme==='stars'?1:0);
   }finally{await other.close();}
  }
 });
@@ -475,7 +475,7 @@ for(const [native,theme] of [[true,'stars'],[true,'simple'],[false,'stars']] as 
  const create=page.getByRole('button',{name:'新建计划',exact:true});await create.click();
  const sheet=page.getByRole('dialog',{name:'新建计划'}),week=sheet.getByRole('group',{name:'每周休息日'});
  const boxes=week.getByRole('checkbox'),day=(name:string)=>week.getByRole('checkbox',{name:`星期${name}`,exact:true});
- const stars=native&&theme==='stars';
+ const stars=theme==='stars';
  await expect(boxes).toHaveCount(7);
  await expect(week.locator('label>span')).toHaveText(['周一','周二','周三','周四','周五','周六','周日']);
  await expect(week.locator('input:checked')).toHaveCount(0);
@@ -577,9 +577,15 @@ for(const [native,theme] of [[true,'simple'],[false,'stars']] as const) test(`St
  await page.getByRole('button',{name:'新建计划',exact:true}).click();
  const sheet=page.getByRole('dialog',{name:'新建计划'}),colors=sheet.getByRole('group',{name:'标签颜色',exact:true});
  const swatch=colors.getByRole('group',{name:'基础颜色'}).getByRole('button',{name:'使用 #002FA7'});
- await expect(swatch).toHaveAttribute('aria-pressed','true');await expect(colors).not.toHaveClass(/tag-colors--star/);
- expect(await swatch.evaluate(el=>getComputedStyle(el,'::after').maskImage)).toBe('none');
- await expect(sheet.locator('.plan-tag-pill')).not.toHaveClass(/plan-tag-pill--star/);
+ await expect(swatch).toHaveAttribute('aria-pressed','true');if(theme==='stars'){
+  await expect(colors).toHaveClass(/tag-colors--star/);
+  expect(await swatch.evaluate(el=>getComputedStyle(el,'::after').maskImage)).toMatch(/^url\(/);
+  await expect(sheet.locator('.plan-tag-pill')).toHaveClass(/plan-tag-pill--star/);
+ }else{
+  await expect(colors).not.toHaveClass(/tag-colors--star/);
+  expect(await swatch.evaluate(el=>getComputedStyle(el,'::after').maskImage)).toBe('none');
+  await expect(sheet.locator('.plan-tag-pill')).not.toHaveClass(/plan-tag-pill--star/);
+ }
 });
 
 test('Starbound tag colors also preserve the saved business accent on existing plan labels',async({page})=>{
@@ -609,7 +615,7 @@ test('PC organize preserves copy and batch previews, dates and route and todo fi
  expect(f.writes.find(x=>x.path==='/api/organize/copy/apply')?.body).toMatchObject({request:{sourceId:'alpha',restDaysMask:68},checksum:'synthetic-checksum',confirmed:true,operationKey:expect.any(String)});
  await pick('复制模式','目标路线');await expect(page.getByRole('button',{name:'预览结构复制'})).toBeDisabled();await pick('来源','合成长期路线');await page.getByRole('button',{name:'预览结构复制'}).click();await expect(pane).toBeVisible();
  expect(f.writes.at(-1)?.body).toMatchObject({kind:'ROUTE',sourceId:'route-a',startDate:null,endDate:null});
- await page.getByRole('button',{name:'未来批量调整'}).click();await pick('选择计划','厨房实验室：一周备菜');
+ await page.getByRole('navigation',{name:'编排功能'}).getByRole('button',{name:'批量调整',exact:true}).click();await pick('选择计划','厨房实验室：一周备菜');
  await pick('重复批次','周末备菜 · 4 项');await page.getByRole('checkbox',{name:'同时替换标签'}).check();await pick('目标标签','料理准备');
  const batchDate=page.getByRole('button',{name:/^从此日期起/});await batchDate.click();const calendar=page.getByRole('dialog',{name:'选择从此日期起'});await expect(calendar.locator('[data-day="2026-11-21"]')).toBeDisabled();await calendar.locator('[data-day="2026-11-25"]').click();
  await page.getByLabel('统一平移天数').fill('2');await page.getByRole('button',{name:'预览批量差异'}).click();await expect(pane).toBeVisible();
@@ -619,11 +625,11 @@ test('PC organize preserves copy and batch previews, dates and route and todo fi
  expect(f.writes.at(-1)?.body).toMatchObject({planId:'beta',recurrenceId:'batch-beta',tagId:null});
  await pane.getByRole('checkbox').check();await pane.getByRole('button',{name:'确认应用批量调整'}).click();await expect(page.getByRole('status').filter({hasText:'已调整 2 项未来实例'})).toBeVisible();
  expect(f.reads.filter(x=>x.path==='/api/plans/alpha/recurrences')).toHaveLength(1);expect(f.reads.filter(x=>x.path==='/api/plans/beta/recurrences')).toHaveLength(1);
- await page.getByRole('button',{name:'长路线查询',exact:true}).click();await pick('路线状态','暂停中');await page.getByLabel('搜索路线').fill('合成');await page.getByRole('button',{name:'查询路线'}).click();
+ await page.getByRole('navigation',{name:'编排功能'}).getByRole('button',{name:'历史查询',exact:true}).click();await pick('路线状态','暂停中');await page.getByLabel('搜索路线').fill('合成');await page.getByRole('button',{name:'查询路线'}).click();
  await expect.poll(()=>Object.fromEntries(f.reads.filter(x=>x.path==='/api/organize/routes').at(-1)?.query??[])).toMatchObject({page:'0',size:'10',state:'PAUSED',search:'合成'});
  await page.getByRole('button',{name:'查看步骤'}).click();await pick('步骤状态','已完成');await page.getByRole('checkbox',{name:'只看已删除步骤'}).check();await page.getByLabel('搜索步骤').fill('步骤名');await page.getByRole('button',{name:'查询步骤'}).click();
  await expect.poll(()=>Object.fromEntries(f.reads.filter(x=>x.path==='/api/mainlines/route-a/steps/page').at(-1)?.query??[])).toMatchObject({page:'0',size:'10',status:'COMPLETED',deleted:'true',search:'步骤名'});
- await page.getByRole('button',{name:'待办历史',exact:true}).click();await date(page.getByRole('button',{name:/^历史结束日期/}),'历史结束日期','2026-11-25');
+ await page.getByRole('navigation',{name:'历史分类'}).getByRole('button',{name:'待办',exact:true}).click();await date(page.getByRole('button',{name:/^历史结束日期/}),'历史结束日期','2026-11-25');
  await page.getByRole('button',{name:/^历史开始日期/}).click();const from=page.getByRole('dialog',{name:'选择历史开始日期'});await from.getByRole('button',{name:'今天'}).click();
  await pick('历史状态','已完成');await page.getByLabel('历史关键词').fill('备菜');await page.getByRole('checkbox',{name:'只看待办回收站'}).check();await page.getByRole('button',{name:'查询待办历史'}).click();await expect(page.getByText('合成历史待办')).toBeVisible();
  expect(Object.fromEntries(f.reads.filter(x=>x.path==='/api/todos/page').at(-1)!.query)).toMatchObject({page:'0',size:'10',status:'DONE',deleted:'true',search:'备菜',from:'2026-11-21',to:'2026-11-25'});
@@ -682,13 +688,13 @@ test('Starbound studio keeps milestone modes, template selection and the real in
  await work.getByRole('region',{name:'创建任务实例'}).screenshot({path:info.outputPath('star-studio-instance-410.png')});
 });
 
-test('Starbound studio stays off Windows simple and ordinary star Web',async({page,context})=>{
+test('Studio applies Starbound to Web and preserves Windows simple',async({page,context})=>{
  await setup(page);await navigate(page,'/plans/alpha/studio');
  await expect(page.getByRole('region',{name:'创建任务实例'})).toBeVisible();
  await expect(page.locator('.pc-studio--star')).toHaveCount(0);
  const web=await context.newPage();await setup(web,{native:false,theme:'stars'});await navigate(web,'/plans/alpha/studio',false);
  await expect(web.getByRole('region',{name:'创建任务实例'})).toBeVisible();
- await expect(web.locator('.pc-studio--star')).toHaveCount(0);await web.close();
+ await expect(web.locator('.pc-studio--star')).toHaveCount(1);await web.close();
 });
 
 test('template and instance share one workspace; selected summary uses real details and does not alter batches',async({page},info)=>{
@@ -707,14 +713,21 @@ test('template and instance share one workspace; selected summary uses real deta
  expect((await form.boundingBox())!.y).toBeGreaterThan((await template.boundingBox())!.y);expect(f.writes).toHaveLength(0);
 });
 
-test('narrow PC fits and star web preserves the original controls',async({page})=>{
+test('narrow PC and mobile Starbound Web show usable plan controls',async({page})=>{
  await setup(page);await page.setViewportSize({width:900,height:600});await navigate(page,'/plans/alpha');
  await expect(page.getByRole('heading',{name:'计划标签'})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
  await page.getByRole('button',{name:'添加标签'}).click();const sheet=page.getByRole('dialog',{name:'添加标签'});await expect(sheet.getByRole('button',{name:'保存标签'})).toBeVisible();
- const star=await page.context().newPage();await setup(star,{theme:'stars'});await navigate(star,'/plans/alpha');await expect(star.locator('.pc-plan')).toHaveCount(0);await expect(star.getByRole('region',{name:'计划标签'}).locator('.color-picker')).toBeVisible();await star.close();
- const phone=await page.context().newPage();await phone.setViewportSize({width:390,height:740});const mobile=await setup(phone,{native:false,theme:'stars'});await navigate(phone,'/plans/alpha/studio',false);await expect(phone.locator('.pc-plan')).toHaveCount(0);await expect(phone.getByText('选择模板并创建任务')).toBeVisible();
- await navigate(phone,'/organize',false);await expect(phone.locator('select[aria-label="来源"]')).toBeVisible();await expect(phone.locator('input[type=date]')).toHaveCount(2);
+ const star=await page.context().newPage();await setup(star,{native:false,theme:'stars'});await navigate(star,'/plans/alpha',false);
+ await expect(star.locator('.pc-plan--star')).toHaveCount(1);
+ await star.getByRole('region',{name:'计划标签'}).getByRole('button',{name:'添加标签'}).click();
+ const starSheet=star.getByRole('dialog',{name:'添加标签'});
+ await expect(starSheet.getByRole('group',{name:'标签颜色',exact:true})).toHaveClass(/tag-colors--star/);
+ await expect(starSheet.getByRole('button',{name:'保存标签'})).toBeVisible();await star.close();
+ const phone=await page.context().newPage();await phone.setViewportSize({width:390,height:740});const mobile=await setup(phone,{native:false,theme:'stars'});await navigate(phone,'/plans/alpha/studio',false);await expect(phone.locator('.pc-studio--star')).toHaveCount(1);await expect(phone.getByRole('region',{name:'创建任务实例'})).toBeVisible();
+ await navigate(phone,'/organize',false);await expect(phone.getByRole('combobox',{name:'来源',exact:true})).toBeVisible();await expect(phone.getByRole('button',{name:/^副本(开始|结束)日期/})).toHaveCount(2);
+ await phone.getByRole('navigation',{name:'编排功能'}).getByRole('button',{name:'历史查询',exact:true}).click();
+ await expect(phone.getByRole('button',{name:'查询路线',exact:true})).toBeVisible();
  await expect.poll(()=>mobile.reads.some(x=>x.path==='/api/organize/routes')).toBeTruthy();await phone.close();
  await page.keyboard.press('Escape');await page.setViewportSize({width:390,height:740});await navigate(page,'/plans');await page.getByRole('button',{name:'新建计划',exact:true}).click();
  const week=page.getByRole('group',{name:'每周休息日'});await expect(week.getByRole('checkbox')).toHaveCount(7);
