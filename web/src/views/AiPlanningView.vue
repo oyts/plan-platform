@@ -345,11 +345,12 @@ async function refresh(manual = true) {
 }
 async function open(id: string, fromRoute = false) {
   const current = () => !disposed && (!fromRoute || routeSessionId.value === id);
-  if(shelf.value && !(await shelf.value.saveNow()) && !window.confirm('本机保存失败，切换可能丢失编辑，仍要继续？'))return;
-  if (!current()) return;
-  if (unsaved.value && !window.confirm('切换会放弃尚未保存的草稿修改或尚未发送的文字，是否继续？')) return;
-  busy.value = true; error.value = ''; clearTimeout(timer); const expected = ++generation;
+  busy.value = true;
   try {
+    if(shelf.value && unsaved.value && !(await shelf.value.saveNow()) && !window.confirm('本机保存失败，切换可能丢失编辑，仍要继续？'))return;
+    if (!current()) return;
+    if (unsaved.value && !window.confirm('切换会放弃尚未保存的草稿修改或尚未发送的文字，是否继续？')) return;
+    error.value = ''; clearTimeout(timer); const expected = ++generation;
     const {data} = await api.get<AiSession>(`/ai/sessions/${encodeURIComponent(id)}`);
     if (expected !== generation || !current()) return;
     if (data.id !== id || !Array.isArray(data.turns)) throw new Error('找不到该对话。');
@@ -521,7 +522,7 @@ async function readImportFile(file:File){
 }
 async function copyFormat() { if (!mode.value) return; try { await navigator.clipboard.writeText(externalFormat.value); notice.value = '格式说明已复制，可发给外部 AI。'; } catch { error.value = '无法自动复制，请在下方格式说明中手动选择并复制。'; } }
 function beforeUnload(event:BeforeUnloadEvent){if(unsaved.value){event.preventDefault();event.returnValue='';}}
-onBeforeRouteLeave(async () => {await shelf.value?.saveNow();return !unsaved.value || window.confirm('本机保存未成功，离开可能丢失输入，仍要离开吗？');});
+onBeforeRouteLeave(async () => {if(unsaved.value)await shelf.value?.saveNow();return !unsaved.value || window.confirm('本机保存未成功，离开可能丢失输入，仍要离开吗？');});
 function refreshAfterAndroidResume() {
   if (session.value && pending.value && !busy.value) void refresh(false);
 }
@@ -549,7 +550,13 @@ onMounted(async () => {
   document.addEventListener('visibilitychange',scheduleRead);
   updateViewport();bindHeaderOffset();window.visualViewport?.addEventListener('resize',updateViewport);
   try { capability.value = (await api.get('/ai/capabilities')).data; await Promise.all([loadQuota(), loadSummary()]); if (isAdjustment.value) await checkQueue(); }
-  catch (reason) { error.value = apiMessage(reason); } finally { loading.value = false; }
+  catch (reason) { error.value = apiMessage(reason); }
+  const initialSession = routeSessionId.value;
+  if (!disposed && initialSession && initialSession !== session.value?.id) {
+    attemptedRouteOpen = true;
+    await open(initialSession,true);
+  }
+  loading.value = false;
 });
 onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlightTimer); cancelAnimationFrame(scrollFrame); stopQueueWatch();headerObserver?.disconnect();tabsObserver?.disconnect();window.removeEventListener('beforeunload',beforeUnload);window.removeEventListener('scroll',scheduleRead,true);window.removeEventListener('focus',scheduleRead);window.removeEventListener('plan-cabin:ai-resume',refreshAfterAndroidResume);document.removeEventListener('visibilitychange',scheduleRead);window.visualViewport?.removeEventListener('resize',updateViewport); });
 </script>
@@ -670,8 +677,8 @@ onUnmounted(() => { disposed = true; clearTimeout(timer); clearTimeout(highlight
           </section>
           <form v-if="!session?.applied" ref="messageForm" class="ai-message-form" @submit.prevent="send(composerIntent)">
             <p v-if="androidClient" class="helper-text">系统限制后台运行时，完成通知可能延迟。回到计划舱会立即同步结果。</p>
-            <PlanGrowText v-if="desk" v-model="message" label="你的目标或修改要求" :maxlength="capability.maxInputChars" :disabled="busy || pending" :placeholder="isAdjustment ? '例如：分两周安排，每次 15 分钟。' : '例如：学吉他，每次 30 分钟，无固定期限。'" required/>
-            <label v-else>你的目标或修改要求<textarea v-model="message" rows="3" :maxlength="capability.maxInputChars" :disabled="busy || pending" :placeholder="isAdjustment ? '例如：分两周安排，每次 15 分钟。' : '例如：学吉他，每次 30 分钟，无固定期限。'" required /></label>
+            <PlanGrowText v-if="desk" v-model="message" label="你的目标或修改要求" :maxlength="capability.maxInputChars" :disabled="loading || busy || pending" :placeholder="isAdjustment ? '例如：分两周安排，每次 15 分钟。' : '例如：学吉他，每次 30 分钟，无固定期限。'" required/>
+            <label v-else>你的目标或修改要求<textarea v-model="message" rows="3" :maxlength="capability.maxInputChars" :disabled="loading || busy || pending" :placeholder="isAdjustment ? '例如：分两周安排，每次 15 分钟。' : '例如：学吉他，每次 30 分钟，无固定期限。'" required /></label>
             <label v-if="!session && !detached" class="ai-consent"><input v-model="consent" type="checkbox" /><span>{{ isAdjustment ? '我同意将所选对象的事项、阶段及必要内容和本次对话发给 DeepSeek 处理；不发送其他计划、账号或执行备注。' : '我同意将本次对话和草稿发给 DeepSeek 处理；请勿输入密码、身份信息等敏感内容。' }}</span></label>
             <details class="ai-message-privacy"><summary>处理范围与保留期限</summary><p class="helper-text">对话保存 30 天，可主动删除；独立保存草稿不随对话到期删除。{{ isAdjustment ? '仅使用所选对象，执行历史受到保护。' : '只发送本次对话与草稿，不读取已有私人计划。' }}每次成功回复计 1 次。</p><button v-if="notificationState==='default'" type="button" class="btn" @click="allowNotifications">允许 AI 完成通知</button><button v-else-if="notificationState==='granted'" type="button" class="btn" @click="notificationState=disableAiNotifications()">关闭 AI 系统通知</button><p v-else class="helper-text">AI 结果会在应用内提醒。</p></details>
             <button v-if="requestedTarget && !session && !detached" class="btn" type="button" :disabled="busy || !consent || !capability.adjustmentEnabled || queued !== 0" @click="loadSelection">载入所选内容（不调用 AI）</button>

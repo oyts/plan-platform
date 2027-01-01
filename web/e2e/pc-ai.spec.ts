@@ -739,6 +739,43 @@ test('polish: star web recovery uses the shared compact layout and gives both ac
  await restore.click();await expect(message).toHaveValue('星主题合成本机草稿');expect(calls.filter(x=>x.path.startsWith('/api/ai/'))).toHaveLength(0);
 });
 
+for (const theme of ['simple','stars']) test(`local recovery waits for the active conversation in ${theme}`, async ({page}) => {
+ const {calls}=await fixture(page,{existing:true,native:false,theme});
+ await page.goto(`/ai?session=${sid}`);
+ const message=page.getByRole('textbox',{name:'你的目标或修改要求'});
+ const draftShelf=page.getByRole('region',{name:'规划草稿箱'});
+ const restore=draftShelf.getByRole('button',{name:'恢复本机草稿'});
+ await expect(page.getByText('历史要求 18',{exact:true})).toBeVisible();
+ await message.fill('从慢速对话恢复的本机文字');
+ await draftShelf.getByRole('button',{name:'保存到本机',exact:true}).click();
+ await expect(draftShelf.getByRole('status').first()).toHaveText('已存本机');
+ let release!:()=>void, requested!:()=>void;
+ const hold=new Promise<void>(resolve=>{release=resolve;});
+ const requestStarted=new Promise<void>(resolve=>{requested=resolve;});
+ await page.clock.install();
+ await page.route(`**/api/ai/sessions/${sid}`,async route=>{
+   requested();
+   await hold;
+   await route.fallback();
+ },{times:1});
+ await page.reload();
+ try{
+   await requestStarted;
+   await expect(message).toBeDisabled();
+   await expect(restore).not.toBeVisible();
+ }finally{release();}
+ await expect(page.getByText('历史要求 18',{exact:true})).toBeVisible();
+ await draftShelf.getByRole('button',{name:'暂不恢复',exact:true}).click();
+ await expect(message).toHaveValue('');
+ await page.clock.runFor(600);
+ await expect(draftShelf).toContainText(/本机\s*1/);
+ await page.reload();
+ await restore.click();
+ await expect(message).toHaveValue('从慢速对话恢复的本机文字');
+ await expect(page.getByRole('status').filter({hasText:'已恢复本机内容'})).toBeVisible();
+ expect(calls.filter(x=>x.path.startsWith('/api/ai/'))).toHaveLength(0);
+});
+
 async function expectReleaseHistoryInView(page:Page){
  const region=page.getByRole('region',{name:'版本说明与历史',exact:true});
  await expect(region).toBeFocused();
