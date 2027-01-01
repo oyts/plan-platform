@@ -24,7 +24,10 @@ async function localSave() {
 async function reloadLocal() { if(store) locals.value = await store.list(); }
 async function saveNow() { await autosave.cancel(); try { await localSave(); error.value = '';return true; } catch(e) { status.value = '保存失败'; error.value = apiMessage(e); emit('protected', false);return false; } }
 watch(() => [props.content, name.value], () => {
-  if (!props.ready || !store || recovery.value || disposed || (!hasContent.value&&!active.value)) return;
+  if (!props.ready || !store || recovery.value || disposed) return;
+  // A remotely loaded draft does not represent a local edit. Save it only when requested.
+  if (!props.modified && active.value?.context !== props.context) return;
+  if (!hasContent.value && !active.value) return;
   status.value = '正在保存本机…'; emit('protected', false);
   autosave.schedule(localSave, e => { if(e) { status.value='保存失败';error.value=apiMessage(e);emit('protected',false); } });
 }, { deep: true });

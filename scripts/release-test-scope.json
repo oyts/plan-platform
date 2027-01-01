@@ -1,5 +1,11 @@
 {
-  "version": "0.1.35",
+  "version": "0.1.36",
+  "release0136": {
+    "baseline": {"web":"0.1.35","windows":"0.1.35","android":"0.1.35/39","api":"0.1.33","flyway":"V35"},
+    "candidate": {"web":"0.1.36","windows":"0.1.36","android":"0.1.36/40","api":"0.1.36","flyway":"V42"},
+    "sourceEvidence": "81a99c3 R6",
+    "affected": ["AI intent, memory, draft validation and automatic batching", "requirements and draft recovery", "reply anchor, unread and native results", "V35 to V42 migrations and existing clients", "formal optional downloads and signing"]
+  },
   "release0135": {
     "baseline": {
       "web": "0.1.34",
@@ -457,8 +463,8 @@
       "signed release and production confirmation"
     ]
   },
-  "reason": "Verified R5 controls, format and layout across Windows, Android and Web, plus signed 0.1.35 client update interoperability with the unchanged V35 API.",
-  "frontendUnit": ["src/clockTime.test.ts","src/colors.test.ts","src/releaseNotes.test.ts","src/clientUpdates.test.ts","src/pwa.test.ts","src/api/nativeOffline.test.ts","src/api/offlineClient.test.ts","src/syncComparison.test.ts"],
+  "reason": "Plan Cabin 0.1.36 AI planning from accepted R6; upgrade API 0.1.33 / Flyway V35 to API 0.1.36 / V42 with all clients.",
+  "frontendUnit": ["src/aiPlanning.test.ts","src/aiExperience.test.ts","src/aiCoverageRequirements.test.ts","src/releaseNotes.test.ts","src/clientUpdates.test.ts","src/api/client.test.ts"],
   "personalTemplateLibrary": {
     "status":"unreleased-stage5-on-0.1.18-baseline",
     "reason":"Private whole-structure PLAN/ROUTE and saved new-AI-draft templates; common copy writer, strict nested whitelist, V28, schema4 backup, manual pending replay. Typed task-time reads/writes affect structural copies directly. No unrelated full regression.",
@@ -493,11 +499,11 @@
     "mysqlFollowup":"V25 to V27 plus prior-start backfill, 47-table restore and actual 0.1.17 read compatibility passed in reflectionWorkspace; production unchanged",
     "details":"docs/native-reminders-progress.md"
   },
-  "browser": ["e2e/pc-plan.spec.ts","e2e/pc-system-reminders.spec.ts","e2e/reflection.spec.ts","e2e/pc-sync.spec.ts","e2e/client-updates.spec.ts"],
-  "browserConfig": "playwright.web-simple-core.config.ts",
+  "browser": ["e2e/pc-ai.spec.ts","e2e/pc-plan.spec.ts","e2e/ai-planning.spec.ts","e2e/ai-workbench.spec.ts","e2e/ai-adjustment.spec.ts","e2e/learning-ai.spec.ts","e2e/ai-reliability.spec.ts"],
+  "browserConfig": "playwright.pc-ai.config.ts",
   "windowsRustTests": ["update_policy","update_tls"],
-  "backend": ["AndroidUpdateIntegrationTest"],
-  "android": ["cn.zijun701.plan.mobile.UpdateRulesTest","cn.zijun701.plan.mobile.TransportRulesTest"],
+  "backend": ["AiIntentIntegrationTest","AiLongPlanningIntegrationTest","AndroidUpdateIntegrationTest","ApiContractTest","ApiErrorContractTest"],
+  "android": [],
   "dailyExperience": {
     "status": "released-0.1.14",
     "results": {"frontendUnitPassed": 32, "backendPassed": 12, "browserDistinctPassed": 20},

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { aiDetails, aiPanel, aiPlanningInfo } from './aiWorkspaceControls';
 import type { AiMode, AiDraft, AiSession } from '../src/aiPlanning';
 function draft(mode: AiMode): AiDraft {
   return { schemaVersion: 1, mode, revision: 0, title: '吉他入门草稿（测试）', startDate: mode === 'PLAN' ? '2026-10-15' : null, endDate: mode === 'PLAN' ? '2026-10-31' : null, restDays: mode === 'PLAN' ? [7] : [], stages: mode === 'ROUTE' ? [{ localId: 'base', title: '基础知识' }] : [], items: [{ localId: 'one', title: '认识吉他', note: '练习十分钟，再回顾记录。', dueDate: mode === 'ROUTE' ? null : '2026-10-15', plannedMinutes: 30, stageId: mode === 'ROUTE' ? 'base' : null, prerequisites: [] }] };
@@ -31,48 +32,54 @@ async function fixture(page: Page, available = true) {
   });
   return counts;
 }
-test('conversation resumes after reload, asks for mode, supports editing and requires explicit apply', async ({ page, isMobile }, info) => {
+test('conversation resumes after reload, asks for mode, supports editing and requires explicit apply', async ({ page }, info) => {
   const counts = await fixture(page); await page.goto('/ai');
   await page.getByLabel('你的目标或修改要求').fill('我想学吉他，空闲才练习，没有固定结束日。');
   await expect(page.getByRole('button', { name: '发送给 AI', includeHidden:true })).toBeDisabled();
   await page.getByRole('checkbox', { name: /我同意将本次对话/ }).check(); await page.getByRole('button', { name: '发送给 AI' }).click();
   await expect(page).toHaveURL(/session=ai-session-fixture/); await page.reload();
-  await expect(page.locator('.ai-mode-choice')).toContainText('AI 建议使用');
+  await expect(page.locator('.ai-mode-choice')).toContainText('推荐目标路线');
   await page.getByRole('button', { name: '选择目标路线', exact: true }).click();
   await page.getByLabel('你的目标或修改要求').fill('每次半小时，从基础开始，请分阶段。'); await page.getByRole('button', { name: '发送给 AI' }).click();
-  if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();
+  await aiPanel(page,'草稿预览');
+  await aiPlanningInfo(page);
   await expect(page.getByLabel('规划名称')).toHaveValue('吉他入门草稿（测试）'); expect(counts.creates).toBe(1); expect(counts.jobs).toBe(2); expect(counts.applies).toBe(0);
   await expect(page.getByRole('button', { name: '确认生成', exact: true })).toBeDisabled();
+  await page.getByRole('button',{name:'返回规划概览'}).click();await aiDetails(page);
   await page.getByLabel('任务标题', { exact: true }).fill('认识吉他－手工调整');
   await expect(page.getByRole('button', { name: '发送给 AI', includeHidden:true })).toBeDisabled();
   await page.getByRole('button', { name: '保存草稿修改' }).click();
+  await aiDetails(page);
   await expect(page.getByLabel('任务标题', { exact: true })).toHaveValue('认识吉他－手工调整');
   await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: info.outputPath('ai-conversation-and-preview.png'), fullPage: true });
   await page.getByRole('checkbox', { name: /我已核对/ }).check(); await page.getByRole('button', { name: '确认生成', exact: true }).click();
   await expect(page.locator('.ai-applied')).toContainText('已生成 1 项内容'); expect(counts.applies).toBe(1);
-  await page.reload();if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click(); await expect(page.locator('.ai-applied')).toContainText('已生成'); expect(counts.applies).toBe(1);
+  await page.reload();await aiPanel(page,'草稿预览'); await expect(page.locator('.ai-applied')).toContainText('已生成'); expect(counts.applies).toBe(1);
 });
 test('provider unavailable still permits validated import and keeps three entry modes', async ({ page, isMobile }, info) => {
   const counts = await fixture(page, false);
   for (const [path, name, mode] of [['/plans', '使用 AI 构建周期计划', 'PLAN'], ['/mainlines', '使用 AI 构建目标路线', 'ROUTE'], ['/todos', '使用 AI 构建今日待办', 'TODO']]) {
     await page.goto(path);
     if(mode==='PLAN')await page.getByRole('button',{name:'新建计划',exact:true}).click();
-    await page.getByRole('link', { name }).click(); await expect(page.getByLabel('创建方式')).toHaveValue(mode!);
+    await page.getByRole('link', { name }).click(); await expect(page.getByRole('combobox',{name:'创建方式',exact:true})).toHaveText(mode==='PLAN'?'周期计划':mode==='ROUTE'?'目标路线':'今日待办');
   }
   await expect(page.getByRole('button', { name: '发送给 AI' })).toBeDisabled();
+  await aiPanel(page,'导入与协作');
   await page.getByText('给外部 AI 的格式说明', { exact: true }).click(); await expect(page.getByLabel('外部 AI 格式说明', { exact: true })).toHaveValue(/"mode": "TODO"/); await page.getByText('给外部 AI 的格式说明', { exact: true }).click();
-  await page.getByRole('checkbox', { name: /我同意将本次对话/ }).check();
-  if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();
-  await page.getByText('导入外部 AI 草稿', { exact: true }).click(); await page.getByLabel('草稿 JSON', { exact: true }).fill(JSON.stringify(draft('TODO')));
+  await page.getByRole('checkbox', { name: /同意上方对话处理说明/ }).check();
+  await page.getByLabel('草稿 JSON', { exact: true }).fill(JSON.stringify(draft('TODO')));
   await page.getByRole('button', { name: '导入并校验草稿' }).click();
+  await aiPanel(page,'草稿预览');
+  await aiPlanningInfo(page);
   await expect(page.getByLabel('规划名称')).toHaveValue('吉他入门草稿（测试）'); expect(counts.jobs).toBe(0); expect(counts.applies).toBe(0);
   if (isMobile) for (const width of [320, 390, 430, 844]) { await page.setViewportSize({ width, height: width === 844 ? 390 : 844 }); expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1); }
   await page.screenshot({ path: info.outputPath('ai-unavailable-manual-import.png'), fullPage: true });
 });
-test('stale save preserves local draft and never enables apply', async ({ page, isMobile }) => {
-  await fixture(page, false); await page.goto('/ai?mode=TODO'); await page.getByRole('checkbox', { name: /我同意将本次对话/ }).check();
-  if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();
-  await page.getByText('导入外部 AI 草稿', { exact: true }).click(); await page.getByLabel('草稿 JSON', { exact: true }).fill(JSON.stringify(draft('TODO'))); await page.getByRole('button', { name: '导入并校验草稿' }).click();
+test('stale save preserves local draft and never enables apply', async ({ page }) => {
+  await fixture(page, false); await page.goto('/ai?mode=TODO');
+  await aiPanel(page,'导入与协作');
+  await page.getByRole('checkbox',{name:/同意上方对话处理说明/}).check(); await page.getByLabel('草稿 JSON', { exact: true }).fill(JSON.stringify(draft('TODO'))); await page.getByRole('button', { name: '导入并校验草稿' }).click();
+  await aiPanel(page,'草稿预览');await aiDetails(page);
   await page.getByLabel('任务标题', { exact: true }).fill('不能丢失的手工修改');
   await page.route('**/api/ai/sessions/*/draft', route => route.fulfill({ status: 409, json: { message: '草稿已变化，请刷新。' } }));
   await page.getByRole('button', { name: '保存草稿修改' }).click(); await expect(page.getByRole('alert')).toContainText('草稿已变化');

@@ -115,7 +115,7 @@
 .ai-page.ai-desktop.ai-desktop--star :is(.page-head,.ai-conversation-finder,.ai-shelf,.ai-help,.ai-layout) .btn:not(.primary,.danger):not(:disabled){
   color:var(--ai-star-ink);border-color:var(--ai-star-border);
 }
-.ai-page.ai-desktop.ai-desktop--star :is(.page-head,.ai-conversation-finder,.ai-shelf,.ai-help,.ai-layout) .btn:not(.primary,.danger):hover:not(:disabled){
+.ai-page.ai-desktop.ai-desktop--star :is(.page-head,.ai-conversation-finder,.ai-shelf,.ai-help,.ai-layout) .btn:not(.primary,.danger,[aria-pressed=true]):hover:not(:disabled){
   background:var(--ai-star-band);border-color:var(--ai-star-ink);
 }
 .ai-page.ai-desktop.ai-desktop--star .ai-layout .btn.primary:not(:disabled){

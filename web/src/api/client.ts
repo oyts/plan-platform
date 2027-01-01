@@ -4,7 +4,7 @@ import { enqueueOperation, listOperations, type OfflineOperation } from '@/offli
 import { cacheable, cachedIdentity, cacheResponse, clearResponses, forgetScope, readResponse, rememberIdentity, cachedRecordBase } from '@/offlineCache';
 import { projectPending } from '@/offlineProjection';
 import { connectionState, markConnected, markDisconnected, requiresConnection } from '@/connectionState';
-import { isNativeClient as isDesktop, desktopScope } from '@/desktop';
+import { isAndroid, isNativeClient as isDesktop, desktopScope, nativeInvoke } from '@/desktop';
 import { desktopAdapter } from './desktopAdapter';
 import { requiredClientUpdate, bindClientUpdateOwner } from '@/clientUpdates';
 import { rememberFeedbackFailure, clearFeedbackFailure, rememberFeedbackServer } from '@/feedbackDiagnostics';
@@ -125,6 +125,11 @@ export async function nativeUpdateAuthorization(): Promise<Record<string, unknow
   return { accessToken, ownerId: owner, serverUrl: desktopScope() };
 }
 export function hasToken(): boolean { return Boolean(accessToken && currentQueueOwner()); }
+export function watchAndroidAiResult(sessionId: string, turnId: string): void {
+  if (!isAndroid() || !accessToken || !queueOwnerId || authenticatedScope !== serverScope()) return;
+  // The native monitor receives the current short-lived token in memory only.
+  void nativeInvoke('ai_result_watch', { sessionId, turnId, owner: queueOwnerId, accessToken }).catch(() => undefined);
+}
 export function hasSession(): boolean { return Boolean(currentQueueOwner()); }
 export function currentQueueOwner(): string | null { return queueOwnerId && authenticatedScope === serverScope() ? (isDesktop() ? `${authenticatedScope}|${queueOwnerId}` : queueOwnerId) : null; }
 export async function replayOfflineOperation(operation: OfflineOperation): Promise<void> {

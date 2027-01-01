@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { WEEKDAYS } from '@/restDays';
 import { useStarboundFields } from '@/ui-foundation/starboundFields';
-defineProps<{ disabled?: boolean; wide?: boolean }>();
+defineProps<{ disabled?: boolean; wide?: boolean; hint?: string }>();
 const days = defineModel<number[]>({ required: true });
 const starLayout = useStarboundFields();
 </script>
@@ -9,7 +9,7 @@ const starLayout = useStarboundFields();
   <fieldset class="rest-days" :class="{'rest-days--wide':wide,'rest-days--star':starLayout}" :disabled="disabled">
     <legend>每周休息日</legend>
     <div class="weekdays"><label v-for="(label, index) in WEEKDAYS" :key="label" :class="{ selected: days.includes(index + 1) }"><input v-model="days" type="checkbox" :value="index + 1" :aria-label="label" /><span>{{ wide ? label.replace('星期','周') : label }}</span></label></div>
-    <p>可多选；不选表示没有固定休息日。休息日仍可安排任务和补做，不会删除已有任务。</p>
+    <p>{{ hint ?? '可多选；不选表示没有固定休息日。休息日仍可安排任务和补做，不会删除已有任务。' }}</p>
   </fieldset>
 </template>
 <style scoped>

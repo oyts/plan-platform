@@ -17,8 +17,8 @@ test('AI first-contact teaching is skippable and can be reopened',async({page})=
   const prompt=page.getByLabel('首次使用教学');await expect(prompt).toContainText('第一次使用AI 规划');
   await prompt.getByRole('button',{name:'稍后再看'}).click();await expect(prompt).toHaveCount(0);
   await page.reload();await expect(prompt).toHaveCount(0);
-  await page.goto('/learn');await expect(page.locator('.lesson-card')).toHaveCount(6);
-  await page.locator('.lesson-card').filter({has:page.getByRole('heading',{name:'AI 规划',exact:true})}).getByRole('link',{name:'开始练习'}).click();
+  await page.goto('/learn');await expect(page.locator('.pc-lesson-card')).toHaveCount(6);
+  await page.locator('.pc-lesson-card').filter({has:page.getByRole('heading',{name:'AI 规划',exact:true})}).getByRole('link',{name:'AI 规划：开始练习'}).click();
   await expect(page).toHaveURL(/\/learn\/ai$/);
 });
 test('four AI practice steps persist without paid calls or business writes',async({page},info)=>{

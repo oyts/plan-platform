@@ -10,7 +10,7 @@ import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-/** Joins the conversation transaction/lock. Never schedules a request by itself. */
+/** Stores manual and automatic batches inside the conversation transaction. */
 @Service
 class AiLongPlans {
     static final int MAX_SUBMISSIONS=12, MAX_CALLS=24, OUTPUT_BUDGET=98304, INPUT_BUDGET=1536000;
@@ -18,16 +18,30 @@ class AiLongPlans {
     AiLongPlans(JdbcTemplate db,ObjectMapper mapper){this.db=db;this.mapper=mapper;}
     record Batch(int number,List<String> itemIds,boolean complete,String lastState) {}
     record View(String coverage,List<Batch> batches,int submissions,int maxSubmissions,int reservedCalls,
-                int maxCalls,int reservedInputTokens,int maxInputTokens,int reservedOutputTokens,int maxOutputTokens,int reservedComputeSeconds,int maxComputeSeconds,Instant expiresAt,boolean complete) {}
-    private record Row(String coverage,String outline,String batches,String completed,int submissions,Instant expires) {}
-    private Row row(String id){var rows=db.query("SELECT coverage_text,outline_json,batches_json,completed_json,submissions,expires_at FROM ai_long_plans WHERE session_id=?",(r,n)->new Row(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getInt(5),r.getTimestamp(6).toInstant()),id);return rows.isEmpty()?null:rows.getFirst();}
+                int maxCalls,int reservedInputTokens,int maxInputTokens,int reservedOutputTokens,int maxOutputTokens,int reservedComputeSeconds,int maxComputeSeconds,Instant expiresAt,boolean complete,String autoState) {}
+    private record Row(String coverage,String outline,String batches,String completed,int submissions,Instant expires,String autoState) {}
+    private Row row(String id){var rows=db.query("SELECT coverage_text,outline_json,batches_json,completed_json,submissions,expires_at,auto_state FROM ai_long_plans WHERE session_id=?",(r,n)->new Row(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getInt(5),r.getTimestamp(6).toInstant(),r.getString(7)),id);return rows.isEmpty()?null:rows.getFirst();}
     View view(String id){
         var row=row(id);if(row==null)return null;var groups=groups(row);var done=done(row);var batches=new ArrayList<Batch>();
         for(int i=0;i<groups.size();i++){
             var states=db.query("SELECT j.state FROM ai_long_jobs l JOIN ai_jobs j ON j.id=l.job_id WHERE l.session_id=? AND l.batch_no=? ORDER BY j.created_at DESC,j.id DESC LIMIT 1",(r,n)->r.getString(1),id,i);
             batches.add(new Batch(i+1,groups.get(i),done.contains(i),states.isEmpty()?null:states.getFirst()));
         }
-        return new View(row.coverage,batches,row.submissions,MAX_SUBMISSIONS,row.submissions*2,MAX_CALLS,row.submissions*128000,INPUT_BUDGET,row.submissions*8192,OUTPUT_BUDGET,row.submissions*120,1440,row.expires,done.size()==groups.size());
+        return new View(row.coverage,batches,row.submissions,MAX_SUBMISSIONS,row.submissions*2,MAX_CALLS,row.submissions*128000,INPUT_BUDGET,row.submissions*8192,OUTPUT_BUDGET,row.submissions*120,1440,row.expires,done.size()==groups.size(),row.autoState);
+    }
+    void setAutomation(String session,boolean enabled) {
+        if(enabled) {
+            var row=active(session);
+            next(row);
+            if(row.submissions>=MAX_SUBMISSIONS)throw new ConflictException("分批总预算已用尽。");
+        }
+        db.update("UPDATE ai_long_plans SET auto_state=? WHERE session_id=?",enabled?"RUNNING":"PAUSED",session);
+    }
+    boolean automaticallyRunning(String session){
+        var row=row(session);return row!=null && "RUNNING".equals(row.autoState);
+    }
+    void pauseAutomation(String session){
+        db.update("UPDATE ai_long_plans SET auto_state='PAUSED' WHERE session_id=? AND auto_state='RUNNING'",session);
     }
     void start(String id,AiDrafts.Draft outline,Set<String> protectedIds,String coverage,boolean confirmed,Instant expiry){
         if(!confirmed||coverage==null||coverage.isBlank()||coverage.length()>1000)throw new IllegalArgumentException("请核对完整大纲并填写覆盖范围（最多1000字）。");
@@ -70,7 +84,11 @@ class AiLongPlans {
         }
         ((ObjectNode)merged).set("items",items);return adjustments.parse(snapshot,json(merged));
     }
-    void complete(String session){var row=active(session);int index=next(row);var done=new ArrayList<>(done(row));done.add(index);db.update("UPDATE ai_long_plans SET completed_json=? WHERE session_id=?",json(done),session);}
+    void complete(String session){
+        var row=active(session);int index=next(row);var done=new ArrayList<>(done(row));done.add(index);
+        db.update("UPDATE ai_long_plans SET completed_json=?,auto_state=? WHERE session_id=?",json(done),
+            done.size()==groups(row).size()?null:row.autoState,session);
+    }
     private List<List<String>> groups(Row row){try{return mapper.readValue(row.batches,new TypeReference<>(){});}catch(Exception invalid){throw new IllegalStateException("分批记录无法读取。");}}
     private List<Integer> done(Row row){try{return mapper.readValue(row.completed,new TypeReference<>(){});}catch(Exception invalid){throw new IllegalStateException("分批记录无法读取。");}}
     private String json(Object value){try{return mapper.writeValueAsString(value);}catch(Exception invalid){throw new IllegalArgumentException("分批内容无法编码。");}}

@@ -90,6 +90,15 @@ async fn clear_native_session(state: State<'_, Mutex<DesktopState>>) -> Result<(
 #[tauri::command]
 fn reminder_status()->reminders::Status{reminders::status()}
 #[tauri::command]
+fn ai_result_notification(window:tauri::WebviewWindow,turn_id:String,state:String)->Result<bool,String>{
+    if !window.is_minimized().map_err(|_|"无法读取 Windows 窗口状态。".to_string())? {
+        return Ok(false);
+    }
+    reminders::show_ai_result(&turn_id,&state)
+}
+#[tauri::command]
+fn ai_result_clear(turn_id:String){reminders::clear_ai_result(&turn_id);}
+#[tauri::command]
 fn reminder_clear()->Result<(),String>{reminders::clear()}
 #[tauri::command]
 fn reminder_refresh()->Result<(),String>{reminders::refresh()}
@@ -155,7 +164,7 @@ pub fn run() {
         };
         window.build()?;
         Ok(())
-    }).invoke_handler(tauri::generate_handler![desktop_info, desktop_save_server, desktop_probe, desktop_request, desktop_open_url, desktop_save_file, desktop_check_update, desktop_download_update, desktop_install_update, clear_native_session, reminder_status, reminder_clear, reminder_refresh, reminder_enable])
+    }).invoke_handler(tauri::generate_handler![desktop_info, desktop_save_server, desktop_probe, desktop_request, desktop_open_url, desktop_save_file, desktop_check_update, desktop_download_update, desktop_install_update, clear_native_session, reminder_status, reminder_clear, reminder_refresh, reminder_enable, ai_result_notification, ai_result_clear])
       .run(tauri::generate_context!())
       .expect("无法启动计划舱桌面客户端");
 }

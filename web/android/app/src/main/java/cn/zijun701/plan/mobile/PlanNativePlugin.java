@@ -71,6 +71,12 @@ public class PlanNativePlugin extends Plugin {
                 JSObject args = call.getObject("args", new JSObject());
                 Object result;
                 switch (command) {
+                    case "ai_result_watch": result=AiResultMonitor.watch(getContext(),server,args.getString("owner"),args.getString("sessionId"),args.getString("turnId"),args.getString("accessToken"));break;
+                    case "ai_result_stop": AiResultMonitor.stopWatching(getContext());result=true;break;
+                    case "ai_result_clear": AiResultMonitor.dismiss(getContext(),args.getString("turnId"));result=true;break;
+                    case "ai_result_diagnostics":
+                        if (!AiResultMonitor.diagnosticAllowed(getContext())) throw new IllegalArgumentException("Unsupported command");
+                        result=AiResultMonitor.diagnostics(getContext());break;
                     case "reminder_status": result=ReminderScheduler.status(getContext());break;
                     case "reminder_enable": ReminderScheduler.enable(getContext(),server,args.getString("owner"),args.getJSONObject("registration"));result=ReminderScheduler.status(getContext());break;
                     case "reminder_clear": ReminderScheduler.clear(getContext());result=true;break;
@@ -98,13 +104,14 @@ public class PlanNativePlugin extends Plugin {
                     case "desktop_probe": result = probe(args.getString("serverUrl")); break;
                     case "desktop_save_server":
                         String next = TransportRules.server(args.getString("serverUrl"), BuildConfig.DEBUG);
+                        AiResultMonitor.stopWatching(getContext());
                         ReminderScheduler.clear(getContext());
                         if (!getContext().getSharedPreferences("plan-native-settings", 0).edit().putString("server", next).commit()) throw new IllegalStateException("配置保存失败。");
                         server = next; updater.invalidate(); result = true; break;
                     case "desktop_request":
                         if (server.isEmpty()) throw new IllegalStateException("请先进入客户端设置，配置新版 Spring Boot 服务器地址。");
                         result = request(server, args.getJSObject("request"), true); break;
-                    case "clear_native_session": ReminderScheduler.clear(getContext());updater.invalidate(); if (!server.isEmpty()) vault.write(server, null); result = true; break;
+                    case "clear_native_session": AiResultMonitor.stopWatching(getContext());ReminderScheduler.clear(getContext());updater.invalidate(); if (!server.isEmpty()) vault.write(server, null); result = true; break;
                     case "desktop_open_url": openUrl(args.getString("url")); result = true; break;
                     case "share_file": shareFile(args); result = true; break;
                     default: throw new IllegalArgumentException("客户端操作不支持。");
@@ -131,6 +138,9 @@ public class PlanNativePlugin extends Plugin {
     private JSObject request(String origin, JSObject args, boolean session) throws Exception {
         URI target = TransportRules.target(origin, args.getString("path"), args.getString("query"));
         String method = TransportRules.method(args.getString("method"));
+        if (session && method.equals("POST") && Arrays.asList("/api/auth/logout", "/api/auth/logout-all", "/api/auth/login", "/api/auth/register").contains(target.getPath())) {
+            AiResultMonitor.stopWatching(getContext());
+        }
         // HttpURLConnection does not support PATCH on all Android releases; use the platform implementation.
         HttpURLConnection connection = (HttpURLConnection) target.toURL().openConnection();
         connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(15000); connection.setReadTimeout(20000);

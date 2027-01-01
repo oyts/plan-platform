@@ -28,8 +28,10 @@ class AiAttempts {
     @Transactional
     public void finish(String job,int attempt,String state,AiFailure failure,AiProvider.Result result){
         if(!java.util.Set.of("REPLIED","ACCEPTED","REJECTED","FAILED","UNKNOWN").contains(state))throw new IllegalArgumentException("Invalid state");
-        db.update("UPDATE ai_job_attempts SET state=?,reason=?,input_tokens=?,output_tokens=?,output_chars=?,completed_at=? WHERE job_id=? AND attempt_no=? AND state IN ('RUNNING','REPLIED')",
-            state,failure==null?null:failure.reason().name(),result==null?null:result.inputTokens(),result==null?null:result.outputTokens(),result==null||result.text()==null?null:result.text().length(),Timestamp.from(Instant.now()),job,attempt);
+        // Only controlled messages and allowlisted field positions are supplied by validators.
+        db.update("UPDATE ai_job_attempts SET state=?,reason=?,input_tokens=?,output_tokens=?,output_chars=?,completed_at=?,validation_hint=?,validation_path=? WHERE job_id=? AND attempt_no=? AND state IN ('RUNNING','REPLIED')",
+            state,failure==null?null:failure.reason().name(),result==null?null:result.inputTokens(),result==null?null:result.outputTokens(),result==null||result.text()==null?null:result.text().length(),Timestamp.from(Instant.now()),
+            failure==null?null:failure.validationHint(),failure==null?null:failure.validationPath(),job,attempt);
         // A late known response may arrive after maintenance marked the parent UNKNOWN.
         // Refresh only usage metadata, never outcome/quota state or business data.
         var totals=db.queryForMap("SELECT COUNT(*) AS n,COUNT(input_tokens) AS known,COALESCE(SUM(input_tokens),0) AS ins,COALESCE(SUM(output_tokens),0) AS outs FROM ai_job_attempts WHERE job_id=?",job);

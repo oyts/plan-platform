@@ -149,6 +149,32 @@ fn show(server:&str,n:&Notice)->Result<(),String>{
     }
     #[cfg(not(windows))] {let _=server;Err("不支持当前平台。".into())}
 }
+pub fn show_ai_result(turn_id:&str,state:&str)->Result<bool,String>{
+    if !uuid(turn_id)||permission()!=Some(true){return Ok(false);}
+    let title=match state{
+        "SUCCEEDED"=>"AI 规划有新回复","FAILED"=>"AI 规划需要处理",
+        "UNKNOWN"=>"AI 规划结果待核实","CANCELLED"=>"AI 规划已停止",_=>return Ok(false)
+    };
+    #[cfg(windows)]{
+        use windows::{Data::Xml::Dom::XmlDocument,UI::Notifications::ToastNotification};
+        let document=XmlDocument::new().map_err(|_|"通知初始化失败。")?;
+        document.LoadXml(&format!(r#"<toast><visual><binding template="ToastGeneric"><text>计划舱</text><text>{title}</text><text>打开计划舱查看。</text></binding></visual></toast>"#).into()).map_err(|_|"通知内容无效。")?;
+        let toast=ToastNotification::CreateToastNotification(&document).map_err(|_|"通知初始化失败。")?;
+        toast.SetTag(&turn_id[..16].into()).map_err(|_|"通知标识无效。")?;
+        toast.SetGroup(&"plan-ai-results".into()).map_err(|_|"通知分组无效。")?;
+        notifier().and_then(|value|value.Show(&toast)).map_err(|_|"系统未接受通知。")?;
+        Ok(true)
+    }
+    #[cfg(not(windows))]{let _=title;Ok(false)}
+}
+pub fn clear_ai_result(turn_id:&str) {
+    #[cfg(windows)]if uuid(turn_id){
+        if let Ok(history)=windows::UI::Notifications::ToastNotificationManager::History(){
+            let _=history.RemoveGroupedTagWithId(&turn_id[..16].into(),&"plan-ai-results".into(),&identity().into());
+        }
+    }
+    #[cfg(not(windows))]let _=turn_id;
+}
 pub fn worker_requested()->bool {std::env::args().any(|a|a=="--reminder-worker")}
 
 /// Capability probe exists only in the isolated debug identity. It has no login or server request.

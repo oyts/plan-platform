@@ -1,10 +1,34 @@
 import type {AiUsage} from './aiQuota';
 import type {AiDiagnostic} from './aiPlanning';
-export function aiDiagnosticGuidance(state:string,diagnostic?:AiDiagnostic):string{
-  if(diagnostic?.repairing && state==='RUNNING')return '正在修复本次回复，最多额外尝试一次；没有再次扣除对话次数，尚未创建或修改计划。';
+const outcomes: Record<string,[reason:string,next:string]> = {
+  OUTPUT_TRUNCATED:['模型的草稿回复因长度上限被截断','可缩小本次生成范围，或先生成大纲。'],
+  JSON_INVALID:['模型返回的草稿格式无法读取','可重新生成，或先生成一份较短的大纲。'],
+  ENVELOPE_INVALID:['模型回复缺少必要的草稿信息','可重新生成草稿。'],
+  DIALOGUE_BODY_MISSING:['模型没有返回可读的对话正文','可重发这条消息。'],
+  DRAFT_INVALID:['草稿有事项未通过日期、用时或依赖检查','可重新生成，或打开已有草稿手动调整。'],
+  COVERAGE_MISMATCH:['草稿与确认的周期安排不一致','可在覆盖检查里补齐或调整频率。'],
+  MODE_MISMATCH:['模型返回的草稿与已选规划模式不同','请核对当前模式后重新生成。'],
+  OUTPUT_INVALID:['模型回复的格式未通过检查','可重新发送，或展开诊断查看本次尝试。'],
+  USAGE_MISSING:['模型服务未返回可核实的用量','请刷新核对额度后再试。'],
+  BUDGET_EXCEEDED:['模型服务报告的用量超出本次限制','可联系管理员核对用量。'],
+  UPSTREAM_FINISH:['模型服务未正常完成回复','请稍后重试。'],
+  UPSTREAM_RESPONSE:['模型服务返回的响应无法读取','请稍后重试。'],
+  INVALID_CONFIG:['当前 AI 服务设置不满足调用条件','请联系管理员。'],
+  UPSTREAM_UNAVAILABLE:['模型服务暂时不可用','请稍后重试。'],
+  TIMEOUT:['等待模型回复超时','可刷新检查结果。'],
+  DISABLED:['AI 暂不可用','可继续手动规划。'],
+  BUSY:['模型服务正忙','请稍后重试。'],
+};
+
+export function aiTurnStatus(state:string,code:string|null,diagnostic?:AiDiagnostic):string {
+  if(state==='QUEUED')return '请求已排队，可在最近对话查看进度。';
+  if(state==='RUNNING')return diagnostic?.repairing?'正在自动修复本次回复，额度仍按一次请求计算。':'正在等待模型回复。';
+  if(state==='UNKNOWN')return '上游结果待核实，额度暂时占用。请先刷新核对。';
+  if(state==='SUCCEEDED')return (diagnostic?.attempts??0)>1?'本次回复已自动修复。':'';
   if(state!=='FAILED')return '';
-  const reason=({OUTPUT_TRUNCATED:'回复长度超出本次输出预算。可以缩小本次生成范围，或使用手动／外部AI草稿。',USAGE_MISSING:'上游未返回可信的用量信息，本次没有自动修复，请稍后重试或联系管理员。',ENVELOPE_INVALID:'回复格式不符合要求，不是你的表达有问题。',DRAFT_INVALID:'规划内容未通过日期、步骤或依赖校验；没有覆盖已有草稿。',BUDGET_EXCEEDED:'上游报告的用量超出本次请求上限，已停止且不再自动调用；请联系管理员核对费用。',MODE_MISMATCH:'回复与当前选定模式不一致，请核对模式；没有自动换模式或重建内容。',OUTPUT_INVALID:'回复未通过格式检查，不一定是需求不清楚。'} as Record<string,string>)[diagnostic?.reason??''];
-  return (reason??'本次未得到可用规划。')+(diagnostic?.replyOnly?' 上面的文字仅供参考，草稿未通过校验，不可据此当作已经生成。':'');
+  const outcome=outcomes[diagnostic?.reason??'']??outcomes[code??'']??['本次没有获得可用回复','可稍后重试。'];
+  const reason=diagnostic?.details?.at(-1)?.validationHint?.trim().replace(/[。！？；]$/,'')||outcome[0];
+  return `${reason}。本次额度已退回。${outcome[1]}`;
 }
 export function aiFailureGuidance(state:string,code:string|null):string{
   if(state==='QUEUED')return '请求已排队，无需重复发送。离开后可从“最近对话”继续查看。';

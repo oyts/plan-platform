@@ -9,6 +9,11 @@ export interface ReleaseNote {
 }
 // Authored, bundled plain text. Server versions and remote HTML never populate history.
 export const releaseHistory: ReleaseNote[] = [
+    { version: '0.1.36', date: '2027-01-01', androidCode: 40, channel: '正式发布', highlights: [
+        'AI 规划可按自然对话梳理需求，并把已明确的条件带入确认表单。',
+        '较长的计划可先核对大纲，再按预算分批细化。草稿预览可查看阶段目标、完成标准和事项明细。',
+        '改善回复定位、未读与完成提示，修复本机草稿刷新后可能恢复到空白内容的问题。'
+    ], cautions: ['生成真实计划仍需预览并确认。Android 的后台通知受系统省电策略影响，回到应用会同步结果。', 'Windows 和受邀 Android 更新保持可选。'] },
     { version: '0.1.35', date: '2026-12-30', androidCode: 39, channel: '正式发布', highlights: [
         '任务和提醒时刻统一为时分，小时与分钟可分别循环。手机横屏下仍可完整使用时刻滚轮和确认按钮。',
         '手机网页和 Android 可在原表单内选择标签及路线颜色，支持色板、色相和 HEX/RGB。',

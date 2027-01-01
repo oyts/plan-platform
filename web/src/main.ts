@@ -21,6 +21,7 @@ import { weeklyNativeResumePath, reflectionNativeResumePath } from './weeklyDraf
 import {validReminderPath} from './reminders';
 import {onQueueChange,queueCount} from './offlineQueue';
 import {currentQueueOwner} from './api/client';
+import { resumeAndroidAiActivity } from './aiActivity';
 const app = createApp(App);
 const pinia = createPinia();
 app.use(pinia);
@@ -37,7 +38,7 @@ async function bootstrap(): Promise<void> {
   if (isAndroid()) {
     const { App: androidApp } = await import('@capacitor/app');
     const openReminder=async()=>{if(!auth.user)return;const {nativeInvoke}=await import('./desktop');const path=await nativeInvoke<unknown>('reminder_take_path');if(validReminderPath(path))await router.push(path);};
-    await androidApp.addListener('appStateChange',({isActive})=>{if(isActive){void openReminder();void checkClientUpdate('automatic');}});
+    await androidApp.addListener('appStateChange',({isActive})=>{if(isActive){resumeAndroidAiActivity();void openReminder();void checkClientUpdate('automatic');}});
     window.addEventListener('plan-platform:reminder-ready',()=>{void openReminder();});
     await androidApp.addListener('backButton', async ({ canGoBack }) => {
       const path = router.currentRoute.value.path;

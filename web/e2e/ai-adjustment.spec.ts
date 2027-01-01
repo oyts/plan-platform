@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { aiDetails, aiPanel } from './aiWorkspaceControls';
 import type { AiDraft, AiMode, AiSession } from '../src/aiPlanning';
 const target = '11111111-1111-4111-8111-111111111111';
 const user = { id: 'adjustment-ui-user', email: 'adjustment-ui@example.test', displayName: '调整界面合成验收', role: 'USER', emailVerified: true };
@@ -33,13 +34,14 @@ async function fixture(page: Page, mode: AiMode, conflict = false) {
   });
   return counts;
 }
-for (const mode of ['PLAN','ROUTE','TODO'] as const) test(`consented ${mode} adjustment preserves history, previews differences and confirms once`, async ({page,isMobile},info) => {
+for (const mode of ['PLAN','ROUTE','TODO'] as const) test(`consented ${mode} adjustment preserves history, previews differences and confirms once`, async ({page},info) => {
   const counts=await fixture(page,mode);await page.goto(`/ai?mode=${mode}&target=${target}`);
   const load=page.getByRole('button',{name:'载入所选内容（不调用 AI）',exact:true});
   await expect(load).toBeDisabled();expect(counts.adjustments).toBe(0);
   await page.getByRole('checkbox',{name:/我同意将所选对象/}).check();await load.click();
-  if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();
+  await aiPanel(page,'草稿预览');
   await expect(page.getByRole('region',{name:'调整前后对照'})).toContainText('目前没有改动');
+  await aiDetails(page);
   await expect(page.getByLabel('任务标题',{exact:true}).nth(0)).toBeDisabled();
   await expect(page.getByRole('button',{name:'确认应用修改',exact:true})).toBeDisabled();
   await page.getByLabel('任务标题',{exact:true}).nth(1).fill('未开始事项－节奏调整');
@@ -47,22 +49,25 @@ for (const mode of ['PLAN','ROUTE','TODO'] as const) test(`consented ${mode} adj
   await expect(page.getByRole('region',{name:'调整前后对照'})).toContainText('未开始事项－节奏调整');
   await expect(page.getByRole('button',{name:'确认应用修改',exact:true})).toBeDisabled();
   await page.getByRole('button',{name:'保存草稿修改'}).click();
-  await page.reload();if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();await expect(page.getByLabel('任务标题',{exact:true}).nth(1)).toHaveValue('未开始事项－节奏调整');
+  await page.reload();await aiPanel(page,'草稿预览');await aiDetails(page);await expect(page.getByLabel('任务标题',{exact:true}).nth(1)).toHaveValue('未开始事项－节奏调整');
+  await aiPanel(page,'导入与协作');
   await page.getByText('给外部 AI 的格式说明',{exact:true}).click();await expect(page.getByLabel('外部 AI 格式说明',{exact:true})).toHaveValue(/existing_1/);await page.getByText('给外部 AI 的格式说明',{exact:true}).click();
+  await aiPanel(page,'草稿预览');
   await page.screenshot({path:info.outputPath(`ai-adjust-${mode.toLowerCase()}.png`),fullPage:true});
   await page.getByRole('checkbox',{name:/我已逐项核对前后差异/}).check();await page.getByRole('button',{name:'确认应用修改',exact:true}).click();
   await expect(page.locator('.ai-applied')).toContainText('已应用 1 处修改');expect(counts.applies).toBe(1);expect(counts.adjustments).toBe(1);expect(counts.jobs).toBe(0);
-  await page.reload();if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();await expect(page.locator('.ai-applied')).toContainText('执行历史保留');expect(counts.applies).toBe(1);
+  await page.reload();await aiPanel(page,'草稿预览');await expect(page.locator('.ai-applied')).toContainText('执行历史保留');expect(counts.applies).toBe(1);
 });
-test('409 retains the proposed changes and never claims they were applied', async ({page,isMobile},info) => {
+test('409 retains the proposed changes and never claims they were applied', async ({page},info) => {
   const counts=await fixture(page,'PLAN',true);await page.goto(`/ai?mode=PLAN&target=${target}`);
   await page.getByRole('checkbox',{name:/我同意将所选对象/}).check();await page.getByRole('button',{name:'载入所选内容（不调用 AI）'}).click();
-  if(isMobile)await page.getByRole('navigation',{name:'AI 工作区'}).getByRole('button',{name:/^草稿/}).click();
+  await aiPanel(page,'草稿预览');
+  await aiDetails(page);
   await page.getByLabel('任务标题',{exact:true}).nth(1).fill('必须保留的建议');await page.getByRole('button',{name:'保存草稿修改'}).click();
   await page.getByRole('checkbox',{name:/我已逐项核对前后差异/}).check();await page.getByRole('button',{name:'确认应用修改',exact:true}).click();
-  await expect(page.getByRole('alert')).toContainText('其他设备');await expect(page.getByLabel('任务标题',{exact:true}).nth(1)).toHaveValue('必须保留的建议');await expect(page.locator('.ai-applied')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('其他设备');await aiDetails(page);await expect(page.getByLabel('任务标题',{exact:true}).nth(1)).toHaveValue('必须保留的建议');await expect(page.locator('.ai-applied')).toHaveCount(0);
   expect(counts.applies).toBe(1);
-  if(isMobile)for(const width of [320,390,430,844]){await page.setViewportSize({width,height:width===844?390:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);}
+  for(const width of [320,390,430,844]){await page.setViewportSize({width,height:width===844?390:844});expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);}
   await page.screenshot({path:info.outputPath('ai-adjust-conflict-retained.png'),fullPage:true});
 });
 test('pending local operations block snapshot capture without clearing the queue', async ({page}) => {
@@ -86,6 +91,8 @@ test('pacing examples only fill the message and protect an unsent request',async
   await expect(page.getByLabel('你的目标或修改要求')).toHaveValue(/2026-11-07/);
   page.once('dialog',d=>d.accept());await guide.getByRole('button',{name:'每项缩短到15分钟'}).click();
   await expect(page.getByLabel('你的目标或修改要求')).toHaveValue(/15分钟/);
+  await aiPanel(page,'草稿预览');
+  await aiDetails(page);
   await expect(page.getByLabel('任务标题',{exact:true}).first()).toBeDisabled();
   await guide.scrollIntoViewIfNeeded();expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   await page.screenshot({path:info.outputPath('ai-pacing-guide.png'),fullPage:true});
