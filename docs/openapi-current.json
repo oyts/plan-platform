@@ -1,10 +1,10 @@
 {
   "openapi" : "3.0.3",
   "info" : {
-    "x-contract-coverage" : "all-mvc-api-routes-declared-types-and-reviewed-service-delegations; unresolved dynamic fields explicitly marked",
     "description" : "当前源码契约，实际发布状态见对应版本记录。路由、参数与声明DTO由Spring MVC及Java类型提取；已审查的包装响应从实际服务泛型提取。旧JSON按明确的宽容接收约定和标准字段指南描述，不新增严格验证器。default响应及基础设施错误不承诺穷尽结构或状态。业务限制、所有权、功能开关及事务语义见core-api.md。没有真实用户样本。",
-    "version" : "0.1.33-source",
-    "title" : "计划舱当前源码路由与声明DTO契约"
+    "x-contract-coverage" : "all-mvc-api-routes-declared-types-and-reviewed-service-delegations; unresolved dynamic fields explicitly marked",
+    "title" : "计划舱当前源码路由与声明DTO契约",
+    "version" : "0.1.36-source"
   },
   "servers" : [ {
     "url" : "/api"
@@ -6592,6 +6592,49 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/ai/sessions/{id}/long-plan/automation" : {
+      "post" : {
+        "operationId" : "AiController_longAutomation_POST",
+        "x-java-handler" : "com.oyts.planplatform.ai.AiController#longAutomation",
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "allOf" : [ {
+                  "$ref" : "#/components/schemas/ai.AiController.LongAutomation"
+                } ],
+                "nullable" : false
+              }
+            }
+          }
+        },
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "状态由控制器运行分支决定，声明类型不保证具体HTTP状态",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "x-dynamic-schema" : "java.lang.Object",
+                  "description" : "动态JSON／非record声明，未从真实数据猜测结构；见对应控制器及专题契约。",
+                  "nullable" : true
+                }
+              }
+            },
+            "x-runtime-content-type" : true
           }
         }
       }
@@ -15722,6 +15765,49 @@
         }
       }
     },
+    "/ai/sessions/{id}/title" : {
+      "put" : {
+        "operationId" : "AiController_rename_PUT",
+        "x-java-handler" : "com.oyts.planplatform.ai.AiController#rename",
+        "requestBody" : {
+          "required" : true,
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "allOf" : [ {
+                  "$ref" : "#/components/schemas/ai.AiController.Rename"
+                } ],
+                "nullable" : false
+              }
+            }
+          }
+        },
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        } ],
+        "responses" : {
+          "default" : {
+            "description" : "状态由控制器运行分支决定，声明类型不保证具体HTTP状态",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "x-dynamic-schema" : "java.lang.Object",
+                  "description" : "动态JSON／非record声明，未从真实数据猜测结构；见对应控制器及专题契约。",
+                  "nullable" : true
+                }
+              }
+            },
+            "x-runtime-content-type" : true
+          }
+        }
+      }
+    },
     "/mainlines/{id}/paused" : {
       "put" : {
         "operationId" : "MainlineController_paused_PUT",
@@ -15951,12 +16037,12 @@
     "securitySchemes" : {
       "bearerAuth" : {
         "bearerFormat" : "JWT",
-        "scheme" : "bearer",
-        "type" : "http"
+        "type" : "http",
+        "scheme" : "bearer"
       },
       "reminderKey" : {
-        "in" : "header",
         "name" : "X-Reminder-Key",
+        "in" : "header",
         "type" : "apiKey"
       }
     },
@@ -16179,6 +16265,22 @@
         },
         "required" : [ "draftJson", "version" ]
       },
+      "ai.AiController.LongAutomation" : {
+        "type" : "object",
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "confirmed" : {
+            "type" : "boolean"
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        },
+        "required" : [ "enabled", "confirmed", "version" ]
+      },
       "ai.AiController.LongPlan" : {
         "type" : "object",
         "properties" : {
@@ -16219,11 +16321,33 @@
           },
           "intent" : {
             "type" : "string",
-            "enum" : [ "AUTO", "DIALOGUE", "GENERATE", "REVISE", "OUTLINE", "BATCH" ],
+            "enum" : [ "AUTO", "CONVERSATION", "DIALOGUE", "GENERATE", "REVISE", "OUTLINE", "BATCH" ],
+            "nullable" : true
+          },
+          "coverage" : {
+            "allOf" : [ {
+              "$ref" : "#/components/schemas/ai.AiPlanCoverage.Rule"
+            } ],
             "nullable" : true
           }
         },
         "required" : [ "message", "operationKey", "version" ]
+      },
+      "ai.AiController.Rename" : {
+        "type" : "object",
+        "properties" : {
+          "title" : {
+            "type" : "string",
+            "x-not-blank" : true,
+            "minLength" : 0,
+            "maxLength" : 80
+          },
+          "version" : {
+            "type" : "integer",
+            "minimum" : 0
+          }
+        },
+        "required" : [ "title", "version" ]
       },
       "ai.AiController.Requirements" : {
         "type" : "object",
@@ -16239,6 +16363,59 @@
           }
         },
         "required" : [ "text", "version" ]
+      },
+      "ai.AiConversationMemory.Facts" : {
+        "type" : "object",
+        "properties" : {
+          "goal" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "start" : {
+            "type" : "string",
+            "format" : "date",
+            "nullable" : true
+          },
+          "end" : {
+            "type" : "string",
+            "format" : "date",
+            "nullable" : true
+          },
+          "approximateDeadline" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "durationWeeks" : {
+            "type" : "integer",
+            "nullable" : true
+          },
+          "durationMonths" : {
+            "type" : "integer",
+            "nullable" : true
+          },
+          "weeklyDays" : {
+            "type" : "integer",
+            "nullable" : true
+          },
+          "dailyMinutes" : {
+            "type" : "integer",
+            "nullable" : true
+          },
+          "restDays" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "nullable" : true
+            },
+            "nullable" : true
+          },
+          "openEnded" : {
+            "type" : "boolean"
+          },
+          "clarifications" : {
+            "type" : "integer"
+          }
+        }
       },
       "ai.AiConversationService.AttemptInfo" : {
         "type" : "object",
@@ -16273,6 +16450,30 @@
           "durationMs" : {
             "type" : "integer",
             "nullable" : true
+          },
+          "validationHint" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "fieldPath" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "ai.AiConversationService.CoverageIssue" : {
+        "type" : "object",
+        "properties" : {
+          "intent" : {
+            "type" : "string",
+            "enum" : [ "AUTO", "CONVERSATION", "DIALOGUE", "GENERATE", "REVISE", "OUTLINE", "BATCH" ],
+            "nullable" : true
+          },
+          "report" : {
+            "allOf" : [ {
+              "$ref" : "#/components/schemas/ai.AiPlanCoverage.Report"
+            } ],
+            "nullable" : true
           }
         }
       },
@@ -16302,6 +16503,23 @@
               "allOf" : [ {
                 "$ref" : "#/components/schemas/ai.AiConversationService.AttemptInfo"
               } ],
+              "nullable" : true
+            },
+            "nullable" : true
+          }
+        }
+      },
+      "ai.AiConversationService.FollowUp" : {
+        "type" : "object",
+        "properties" : {
+          "question" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "options" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
               "nullable" : true
             },
             "nullable" : true
@@ -16610,6 +16828,40 @@
           },
           "outlineOnly" : {
             "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "coverage" : {
+            "allOf" : [ {
+              "$ref" : "#/components/schemas/ai.AiPlanCoverage.Rule"
+            } ],
+            "nullable" : true
+          },
+          "draftCoverage" : {
+            "allOf" : [ {
+              "$ref" : "#/components/schemas/ai.AiPlanCoverage.Report"
+            } ],
+            "nullable" : true
+          },
+          "coverageIssue" : {
+            "allOf" : [ {
+              "$ref" : "#/components/schemas/ai.AiConversationService.CoverageIssue"
+            } ],
+            "nullable" : true
+          },
+          "planOverview" : {
+            "allOf" : [ {
+              "$ref" : "#/components/schemas/ai.AiPlanOverview.View"
+            } ],
+            "nullable" : true
+          },
+          "conversationFacts" : {
+            "allOf" : [ {
+              "$ref" : "#/components/schemas/ai.AiConversationMemory.Facts"
+            } ],
+            "nullable" : true
           }
         }
       },
@@ -16645,6 +16897,10 @@
           },
           "processing" : {
             "type" : "boolean"
+          },
+          "title" : {
+            "type" : "string",
+            "nullable" : true
           }
         }
       },
@@ -16679,6 +16935,12 @@
           "diagnostic" : {
             "allOf" : [ {
               "$ref" : "#/components/schemas/ai.AiConversationService.Diagnostic"
+            } ],
+            "nullable" : true
+          },
+          "followUp" : {
+            "allOf" : [ {
+              "$ref" : "#/components/schemas/ai.AiConversationService.FollowUp"
             } ],
             "nullable" : true
           }
@@ -16924,6 +17186,183 @@
           },
           "complete" : {
             "type" : "boolean"
+          },
+          "autoState" : {
+            "type" : "string",
+            "nullable" : true
+          }
+        }
+      },
+      "ai.AiPlanCoverage.DailyMinutes" : {
+        "type" : "object",
+        "properties" : {
+          "date" : {
+            "type" : "string",
+            "format" : "date",
+            "nullable" : true
+          },
+          "minutes" : {
+            "type" : "integer"
+          }
+        }
+      },
+      "ai.AiPlanCoverage.Report" : {
+        "type" : "object",
+        "properties" : {
+          "complete" : {
+            "type" : "boolean"
+          },
+          "scheduledDays" : {
+            "type" : "integer"
+          },
+          "expectedDays" : {
+            "type" : "integer"
+          },
+          "calendarChanged" : {
+            "type" : "boolean"
+          },
+          "missingDates" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "date",
+              "nullable" : true
+            },
+            "nullable" : true
+          },
+          "weeks" : {
+            "type" : "array",
+            "items" : {
+              "allOf" : [ {
+                "$ref" : "#/components/schemas/ai.AiPlanCoverage.Week"
+              } ],
+              "nullable" : true
+            },
+            "nullable" : true
+          },
+          "restDates" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "date",
+              "nullable" : true
+            },
+            "nullable" : true
+          },
+          "outsideDates" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "date",
+              "nullable" : true
+            },
+            "nullable" : true
+          },
+          "overLimit" : {
+            "type" : "array",
+            "items" : {
+              "allOf" : [ {
+                "$ref" : "#/components/schemas/ai.AiPlanCoverage.DailyMinutes"
+              } ],
+              "nullable" : true
+            },
+            "nullable" : true
+          }
+        }
+      },
+      "ai.AiPlanCoverage.Rule" : {
+        "type" : "object",
+        "properties" : {
+          "frequency" : {
+            "type" : "string",
+            "enum" : [ "WORKDAYS", "WEEKLY" ],
+            "nullable" : true
+          },
+          "startDate" : {
+            "type" : "string",
+            "format" : "date",
+            "nullable" : true
+          },
+          "endDate" : {
+            "type" : "string",
+            "format" : "date",
+            "nullable" : true
+          },
+          "restDays" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "nullable" : true
+            },
+            "nullable" : true
+          },
+          "weeklyDays" : {
+            "type" : "integer",
+            "nullable" : true
+          },
+          "dailyMinutes" : {
+            "type" : "integer",
+            "nullable" : true
+          }
+        }
+      },
+      "ai.AiPlanCoverage.Week" : {
+        "type" : "object",
+        "properties" : {
+          "weekStart" : {
+            "type" : "string",
+            "format" : "date",
+            "nullable" : true
+          },
+          "scheduled" : {
+            "type" : "integer"
+          },
+          "expected" : {
+            "type" : "integer"
+          }
+        }
+      },
+      "ai.AiPlanOverview.Phase" : {
+        "type" : "object",
+        "properties" : {
+          "title" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "focus" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "outcome" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "itemIds" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "nullable" : true
+            },
+            "nullable" : true
+          }
+        }
+      },
+      "ai.AiPlanOverview.View" : {
+        "type" : "object",
+        "properties" : {
+          "approach" : {
+            "type" : "string",
+            "nullable" : true
+          },
+          "phases" : {
+            "type" : "array",
+            "items" : {
+              "allOf" : [ {
+                "$ref" : "#/components/schemas/ai.AiPlanOverview.Phase"
+              } ],
+              "nullable" : true
+            },
+            "nullable" : true
           }
         }
       },
@@ -25089,5 +25528,5 @@
       }
     }
   },
-  "x-operation-count" : 208
+  "x-operation-count" : 210
 }
