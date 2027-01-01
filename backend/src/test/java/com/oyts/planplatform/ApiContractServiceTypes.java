@@ -14,6 +14,8 @@ final class ApiContractServiceTypes {
         add("AiController","draft","ai.AiConversationService","saveDraft",4);
         add("AiController","requirements","ai.AiConversationService","saveRequirements",4);
         add("AiController","longPlan","ai.AiConversationService","startLongPlan",5);
+        add("AiController","longAutomation","ai.AiConversationService","automateLongPlan",5);
+        add("AiController","rename","ai.AiConversationService","rename",4);
         add("AiController","batch","ai.AiConversationService","saveBatch",4);
         add("AiCollaborationController","export","ai.AiCollaborationService","export",5);
         add("AiCollaborationController","preview","ai.AiCollaborationService","preview",4);
